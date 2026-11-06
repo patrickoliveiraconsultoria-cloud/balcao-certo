@@ -1,17 +1,14 @@
+mod commands;
 mod db;
+mod models;
 mod sync;
 
 use rusqlite::Connection;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
 pub struct AppState {
-    pub db: Mutex<Connection>,
-}
-
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
+    pub db: Arc<Mutex<Connection>>,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -22,10 +19,22 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
             let conn = db::open(data_dir.join("pdv.sqlite"))?;
-            app.manage(AppState { db: Mutex::new(conn) });
+            let db = Arc::new(Mutex::new(conn));
+            app.manage(AppState { db: db.clone() });
+            tauri::async_runtime::spawn(sync::outbox_worker::run_forever(db));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![greet])
+        .invoke_handler(tauri::generate_handler![
+            commands::auth::login_pin,
+            commands::catalog::search_products,
+            commands::sales::create_sale,
+            commands::sales::get_today_sales,
+            commands::sales::list_open_sales,
+            commands::sales::add_item_to_sale,
+            commands::sales::close_sale,
+            commands::config::get_terminal_config,
+            commands::config::set_terminal_config,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

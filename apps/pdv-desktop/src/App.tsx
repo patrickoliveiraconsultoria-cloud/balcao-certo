@@ -1,50 +1,67 @@
 import { useState } from "react";
-import reactLogo from "./assets/react.svg";
-import { invoke } from "@tauri-apps/api/core";
-import "./App.css";
+import logo from "./assets/pata-beer-logo.jpg";
+import { DashboardScreen } from "./screens/DashboardScreen";
+import { LoginPin } from "./screens/LoginPin";
+import { OpenTabsScreen } from "./screens/OpenTabsScreen";
+import { SaleScreen } from "./screens/SaleScreen";
+import { SettingsScreen } from "./screens/SettingsScreen";
+import { StockScreen } from "./screens/StockScreen";
+import { BRAND } from "./theme";
+import type { UserSession } from "./types";
+
+type Tab = "venda" | "comandas" | "estoque" | "hoje" | "config";
 
 function App() {
-  const [greetMsg, setGreetMsg] = useState("");
-  const [name, setName] = useState("");
+  const [session, setSession] = useState<UserSession | null>(null);
+  const [tab, setTab] = useState<Tab>("venda");
 
-  async function greet() {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    setGreetMsg(await invoke("greet", { name }));
+  if (!session) {
+    return <LoginPin onLogin={setSession} />;
   }
 
   return (
-    <main className="container">
-      <h1>Welcome to Tauri + React</h1>
-
-      <div className="row">
-        <a href="https://vite.dev" target="_blank">
-          <img src="/vite.svg" className="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img src="/tauri.svg" className="logo tauri" alt="Tauri logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
-      </div>
-      <p>Click on the Tauri, Vite, and React logos to learn more.</p>
-
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          greet();
+    <div style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
+      <header
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+          padding: 8,
+          backgroundColor: BRAND.primaryColor,
+          color: "#fff",
         }}
       >
-        <input
-          id="greet-input"
-          onChange={(e) => setName(e.currentTarget.value)}
-          placeholder="Enter a name..."
-        />
-        <button type="submit">Greet</button>
-      </form>
-      <p>{greetMsg}</p>
-    </main>
+        <img src={logo} alt={BRAND.name} height={32} style={{ objectFit: "contain" }} />
+        {(["venda", "comandas", "estoque", "hoje", "config"] as Tab[]).map((t) => (
+          <button
+            key={t}
+            onClick={() => setTab(t)}
+            style={{
+              fontWeight: tab === t ? "bold" : "normal",
+              backgroundColor: tab === t ? BRAND.accentColor : "transparent",
+              color: tab === t ? BRAND.primaryColor : "#fff",
+              border: "1px solid " + BRAND.accentColor,
+            }}
+          >
+            {t === "venda" && "Venda"}
+            {t === "comandas" && "Comandas"}
+            {t === "estoque" && "Estoque"}
+            {t === "hoje" && "Hoje"}
+            {t === "config" && "Config"}
+          </button>
+        ))}
+        <span style={{ marginLeft: "auto" }}>{session.name}</span>
+        <button onClick={() => setSession(null)}>Sair</button>
+      </header>
+
+      <div style={{ flex: 1, overflow: "auto" }}>
+        {tab === "venda" && <SaleScreen session={session} />}
+        {tab === "comandas" && <OpenTabsScreen />}
+        {tab === "estoque" && <StockScreen />}
+        {tab === "hoje" && <DashboardScreen />}
+        {tab === "config" && <SettingsScreen />}
+      </div>
+    </div>
   );
 }
 

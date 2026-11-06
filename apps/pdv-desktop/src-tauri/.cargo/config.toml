@@ -1,0 +1,5 @@
+# This dev machine has very little RAM (≈4GB). Cargo's default parallelism
+# (one rustc process per CPU core) ran out of memory compiling big crates
+# like `windows`/`tokio`/`time` at once — serialize the build instead.
+[build]
+jobs = 1

@@ -190,7 +190,7 @@ CREATE TABLE IF NOT EXISTS sync_cursor (
 CREATE TABLE IF NOT EXISTS terminal_config (
   id            INTEGER PRIMARY KEY CHECK (id = 1), -- single row
   terminal_id   TEXT,
-  store_id      TEXT,
+  api_key       TEXT, -- issued once by POST /terminals — see TerminalAuthGuard on the backend
   label         TEXT,
   backend_url   TEXT
 );
