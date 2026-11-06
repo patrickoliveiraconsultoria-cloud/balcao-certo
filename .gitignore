@@ -1,0 +1,33 @@
+node_modules/
+.turbo/
+dist/
+build/
+.next/
+out/
+*.tsbuildinfo
+
+# Rust / Tauri
+target/
+apps/pdv-desktop/src-tauri/target/
+
+# Env
+.env
+.env.local
+.env.*.local
+
+# SQLite local dev data
+*.sqlite
+*.sqlite3
+*.db
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
