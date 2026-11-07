@@ -1,4 +1,4 @@
-import { Controller, Get, UseGuards } from '@nestjs/common';
+import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import type { AuthenticatedUser } from '../auth/auth.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
@@ -12,5 +12,30 @@ export class DashboardController {
   @Get('today-sales')
   todaySales(@CurrentUser() user: AuthenticatedUser) {
     return this.dashboard.todaySales(user.storeId);
+  }
+
+  @Get('summary')
+  summary(@CurrentUser() user: AuthenticatedUser) {
+    return this.dashboard.summary(user.storeId);
+  }
+
+  @Get('sales-by-day')
+  salesByDay(@CurrentUser() user: AuthenticatedUser, @Query('days') days?: string) {
+    return this.dashboard.salesByDay(user.storeId, Number(days) || 14);
+  }
+
+  @Get('top-products')
+  topProducts(@CurrentUser() user: AuthenticatedUser, @Query('days') days?: string, @Query('limit') limit?: string) {
+    return this.dashboard.topProducts(user.storeId, Number(days) || 30, Number(limit) || 6);
+  }
+
+  @Get('sales-by-method')
+  salesByMethod(@CurrentUser() user: AuthenticatedUser, @Query('days') days?: string) {
+    return this.dashboard.salesByMethod(user.storeId, Number(days) || 30);
+  }
+
+  @Get('low-stock')
+  lowStock(@CurrentUser() user: AuthenticatedUser, @Query('limit') limit?: string) {
+    return this.dashboard.lowStock(user.storeId, Number(limit) || 10);
   }
 }

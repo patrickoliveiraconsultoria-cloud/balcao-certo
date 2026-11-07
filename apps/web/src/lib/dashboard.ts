@@ -1,0 +1,56 @@
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
+
+function authHeaders() {
+  const token = typeof window !== "undefined" ? localStorage.getItem("accessToken") : null;
+  return token ? { Authorization: `Bearer ${token}` } : undefined;
+}
+
+async function get<T>(path: string): Promise<T> {
+  const res = await fetch(`${API_URL}${path}`, { headers: authHeaders() });
+  if (res.status === 401 && typeof window !== "undefined") {
+    localStorage.removeItem("accessToken");
+    window.location.href = "/login";
+    throw new Error("Sessão expirada");
+  }
+  if (!res.ok) throw new Error(`Erro ao carregar ${path} (${res.status})`);
+  return res.json();
+}
+
+export interface PeriodKpi {
+  total: number;
+  changePercent: number | null;
+}
+
+export interface DashboardSummary {
+  today: PeriodKpi;
+  thisWeek: PeriodKpi;
+  thisMonth: PeriodKpi;
+}
+
+export interface SalesByDayPoint {
+  day: string;
+  total: number;
+}
+
+export interface TopProduct {
+  name: string;
+  total: number;
+  quantity: number;
+}
+
+export interface SalesByMethod {
+  method: string;
+  total: number;
+}
+
+export interface LowStockItem {
+  name: string;
+  stock: number;
+  stockMin: number;
+}
+
+export const getSummary = () => get<DashboardSummary>("/dashboard/summary");
+export const getSalesByDay = (days = 14) => get<SalesByDayPoint[]>(`/dashboard/sales-by-day?days=${days}`);
+export const getTopProducts = (days = 30, limit = 6) => get<TopProduct[]>(`/dashboard/top-products?days=${days}&limit=${limit}`);
+export const getSalesByMethod = (days = 30) => get<SalesByMethod[]>(`/dashboard/sales-by-method?days=${days}`);
+export const getLowStock = (limit = 10) => get<LowStockItem[]>(`/dashboard/low-stock?limit=${limit}`);

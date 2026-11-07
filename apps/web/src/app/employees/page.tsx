@@ -2,21 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Header } from "@/components/Header";
-
-interface Employee {
-  id: string;
-  name: string;
-  login: string;
-  roleName: string;
-  active: boolean;
-}
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
-
-function authHeaders() {
-  const token = typeof window !== "undefined" ? localStorage.getItem("accessToken") : null;
-  return { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) };
-}
+import { createEmployee, listEmployees, type Employee } from "@/lib/api";
 
 export default function EmployeesPage() {
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -27,8 +13,11 @@ export default function EmployeesPage() {
   const [error, setError] = useState<string | null>(null);
 
   async function refresh() {
-    const res = await fetch(`${API_URL}/users`, { headers: authHeaders() });
-    if (res.ok) setEmployees(await res.json());
+    try {
+      setEmployees(await listEmployees());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao carregar funcionários");
+    }
   }
 
   useEffect(() => {
@@ -39,19 +28,14 @@ export default function EmployeesPage() {
     e.preventDefault();
     setError(null);
     try {
-      const res = await fetch(`${API_URL}/users`, {
-        method: "POST",
-        headers: authHeaders(),
-        body: JSON.stringify({ name, login, password, pin: pin || undefined, roleName: "Admin" }),
-      });
-      if (!res.ok) throw new Error((await res.json())?.message ?? "Erro ao cadastrar funcionário");
+      await createEmployee({ name, login, password, pin: pin || undefined, roleName: "Admin" });
       setName("");
       setLogin("");
       setPassword("");
       setPin("");
       await refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro");
+      setError(err instanceof Error ? err.message : "Erro ao cadastrar funcionário");
     }
   }
 

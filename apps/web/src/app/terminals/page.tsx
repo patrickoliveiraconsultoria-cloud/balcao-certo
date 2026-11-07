@@ -1,27 +1,9 @@
 "use client";
 
+import { motion } from "framer-motion";
 import { useEffect, useState } from "react";
 import { Header } from "@/components/Header";
-
-interface Terminal {
-  id: string;
-  label: string;
-  appVersion: string | null;
-  lastSyncAt: string | null;
-}
-
-interface CreatedTerminal {
-  id: string;
-  label: string;
-  apiKey: string;
-}
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
-
-function authHeaders() {
-  const token = typeof window !== "undefined" ? localStorage.getItem("accessToken") : null;
-  return { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) };
-}
+import { createTerminal, listTerminals, type CreatedTerminal, type Terminal } from "@/lib/api";
 
 export default function TerminalsPage() {
   const [terminals, setTerminals] = useState<Terminal[]>([]);
@@ -30,8 +12,11 @@ export default function TerminalsPage() {
   const [error, setError] = useState<string | null>(null);
 
   async function refresh() {
-    const res = await fetch(`${API_URL}/terminals`, { headers: authHeaders() });
-    if (res.ok) setTerminals(await res.json());
+    try {
+      setTerminals(await listTerminals());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao carregar terminais");
+    }
   }
 
   useEffect(() => {
@@ -42,17 +27,11 @@ export default function TerminalsPage() {
     e.preventDefault();
     setError(null);
     try {
-      const res = await fetch(`${API_URL}/terminals`, {
-        method: "POST",
-        headers: authHeaders(),
-        body: JSON.stringify({ label }),
-      });
-      if (!res.ok) throw new Error("Erro ao cadastrar terminal");
-      setCreated(await res.json());
+      setCreated(await createTerminal(label));
       setLabel("");
       await refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erro");
+      setError(err instanceof Error ? err.message : "Erro ao cadastrar terminal");
     }
   }
 
@@ -77,14 +56,18 @@ export default function TerminalsPage() {
       {error && <p className="text-sm text-red-600">{error}</p>}
 
       {created && (
-        <div className="card space-y-1 border-amber-300 bg-amber-50 p-4 text-sm">
+        <motion.div
+          className="card space-y-1 border-amber-300 bg-amber-50 p-4 text-sm"
+          initial={{ opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+        >
           <p className="font-medium">
             Terminal &quot;{created.label}&quot; cadastrado. Copie o ID e a chave abaixo para configurar no PDV —
             a chave não será mostrada de novo.
           </p>
           <p className="font-mono text-xs">ID: {created.id}</p>
           <p className="font-mono text-xs">Chave: {created.apiKey}</p>
-        </div>
+        </motion.div>
       )}
 
       <div className="card overflow-hidden p-0">

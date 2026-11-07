@@ -1,6 +1,8 @@
 import type {
   ConfirmImportInput,
+  CreateProductCategoryInput,
   CreateProductInput,
+  CreateUserInput,
   ImportPreviewResult,
   Product,
   ProductCategory,
@@ -92,6 +94,43 @@ export function listCategories(): Promise<ProductCategory[]> {
   return authedFetch("/categories");
 }
 
-export function todaySales(): Promise<{ total: number; salesCount: number }> {
-  return authedFetch("/dashboard/today-sales");
+export function createCategory(input: CreateProductCategoryInput): Promise<ProductCategory> {
+  return authedFetch("/categories", { method: "POST", body: JSON.stringify(input) });
+}
+
+export interface Terminal {
+  id: string;
+  label: string;
+  appVersion: string | null;
+  lastSyncAt: string | null;
+}
+
+export interface CreatedTerminal {
+  id: string;
+  label: string;
+  apiKey: string;
+}
+
+export function listTerminals(): Promise<Terminal[]> {
+  return authedFetch("/terminals");
+}
+
+export function createTerminal(label: string): Promise<CreatedTerminal> {
+  return authedFetch("/terminals", { method: "POST", body: JSON.stringify({ label }) });
+}
+
+export interface Employee {
+  id: string;
+  name: string;
+  login: string;
+  roleName: string;
+  active: boolean;
+}
+
+export function listEmployees(): Promise<Employee[]> {
+  return authedFetch("/users");
+}
+
+export function createEmployee(input: CreateUserInput): Promise<{ id: string; name: string; login: string }> {
+  return authedFetch("/users", { method: "POST", body: JSON.stringify(input) });
 }
