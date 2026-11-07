@@ -1,32 +1,77 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
-import type { CartLine, PaymentInput, Product, SaleSummary, UserSession } from "../types";
+import { IconCard, IconCash, IconPix } from "../components/Icons";
+import { useToast } from "../components/Toast";
+import type { CardBrand, CartLine, PaymentInput, Product, SaleSummary, UserSession } from "../types";
 
-const PAYMENT_METHODS: { value: PaymentInput["method"]; label: string }[] = [
-  { value: "cash", label: "Dinheiro" },
-  { value: "debit", label: "Débito" },
-  { value: "credit", label: "Crédito" },
-  { value: "pix", label: "Pix" },
+const PAYMENT_METHODS: {
+  value: PaymentInput["method"];
+  label: string;
+  shortcut: string;
+  key: string;
+  icon: (p: { className?: string }) => React.ReactElement;
+}[] = [
+  { value: "cash", label: "Dinheiro", shortcut: "F1", key: "F1", icon: IconCash },
+  { value: "pix", label: "Pix", shortcut: "F2", key: "F2", icon: IconPix },
+  { value: "debit", label: "Débito", shortcut: "F3", key: "F3", icon: IconCard },
+  { value: "credit", label: "Crédito", shortcut: "F4", key: "F4", icon: IconCard },
 ];
+
+const CARD_BRANDS: { value: CardBrand; label: string }[] = [
+  { value: "visa", label: "Visa" },
+  { value: "mastercard", label: "Mastercard" },
+  { value: "elo", label: "Elo" },
+  { value: "amex", label: "Amex" },
+  { value: "hipercard", label: "Hipercard" },
+  { value: "outra", label: "Outra" },
+];
+
+const METHOD_LABELS: Record<PaymentInput["method"], string> = {
+  cash: "Dinheiro",
+  pix: "Pix",
+  debit: "Débito",
+  credit: "Crédito",
+  on_account: "Fiado",
+};
 
 export function SaleScreen({ session }: { session: UserSession }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Product[]>([]);
+  const [quickProducts, setQuickProducts] = useState<Product[]>([]);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [saleType, setSaleType] = useState<"avulsa" | "comanda">("avulsa");
   const [tabLabel, setTabLabel] = useState("");
   const [payments, setPayments] = useState<PaymentInput[]>([]);
-  const [paymentAmount, setPaymentAmount] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<PaymentInput["method"]>("cash");
+  const [pendingCardMethod, setPendingCardMethod] = useState<"debit" | "credit" | null>(null);
+  const [manualMethod, setManualMethod] = useState<PaymentInput["method"]>("cash");
+  const [manualAmount, setManualAmount] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const toast = useToast();
 
   useEffect(() => {
     inputRef.current?.focus();
+    invoke<Product[]>("list_quick_products").then(setQuickProducts);
   }, []);
 
   const total = cart.reduce((sum, line) => sum + line.quantity * line.unitPrice - line.discount, 0);
   const paid = payments.reduce((sum, p) => sum + p.amount, 0);
+  const remaining = Math.max(0, total - paid);
+
+  // Atalhos de teclado pro atendimento rápido: F1-F4 escolhem a forma de
+  // pagamento direto, sem precisar tirar a mão do teclado/leitor.
+  useEffect(() => {
+    if (saleType !== "avulsa") return;
+    function handler(e: KeyboardEvent) {
+      const method = PAYMENT_METHODS.find((m) => m.key === e.key);
+      if (!method) return;
+      e.preventDefault();
+      selectMethod(method.value);
+    }
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saleType, remaining]);
 
   async function handleSearchChange(value: string) {
     setQuery(value);
@@ -73,11 +118,37 @@ export function SaleScreen({ session }: { session: UserSession }) {
     setCart((prev) => prev.filter((l) => l.product.id !== productId));
   }
 
-  function addPayment() {
-    const amount = Number(paymentAmount);
+  // Botão/atalho de forma de pagamento: dinheiro e pix lançam na hora o
+  // valor que falta (o caso mais comum — um único pagamento fecha a
+  // venda); débito/crédito pedem a bandeira antes de lançar.
+  function selectMethod(method: PaymentInput["method"]) {
+    if (remaining <= 0) return;
+    if (method === "debit" || method === "credit") {
+      setPendingCardMethod(method);
+      return;
+    }
+    addPaymentEntry({ method, amount: remaining });
+  }
+
+  function selectBrand(brand: CardBrand) {
+    if (!pendingCardMethod) return;
+    addPaymentEntry({ method: pendingCardMethod, amount: remaining, cardBrand: brand });
+    setPendingCardMethod(null);
+  }
+
+  function addPaymentEntry(payment: PaymentInput) {
+    setPayments((prev) => [...prev, payment]);
+  }
+
+  function addManualPayment() {
+    const amount = Number(manualAmount);
     if (!amount || amount <= 0) return;
-    setPayments((prev) => [...prev, { method: paymentMethod, amount }]);
-    setPaymentAmount("");
+    addPaymentEntry({ method: manualMethod, amount });
+    setManualAmount("");
+  }
+
+  function removePayment(index: number) {
+    setPayments((prev) => prev.filter((_, i) => i !== index));
   }
 
   async function finalizeSale() {
@@ -95,7 +166,7 @@ export function SaleScreen({ session }: { session: UserSession }) {
             closeNow: false,
           },
         });
-        setMessage(`Comanda aberta (#${summary.saleId.slice(0, 8)}) — total parcial R$ ${summary.total.toFixed(2)}`);
+        toast(`Comanda aberta (#${summary.saleId.slice(0, 8)}) — total parcial R$ ${summary.total.toFixed(2)}`, "success");
       } else {
         if (paid < total) {
           setMessage("O total pago é menor que o valor da venda.");
@@ -112,13 +183,19 @@ export function SaleScreen({ session }: { session: UserSession }) {
             closeNow: true,
           },
         });
-        setMessage(`Venda finalizada — total R$ ${summary.total.toFixed(2)}`);
+        toast(`Venda finalizada — total R$ ${summary.total.toFixed(2)}`, "success");
       }
       setCart([]);
       setPayments([]);
+      setPendingCardMethod(null);
       setTabLabel("");
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "Erro ao finalizar venda");
+      // Comandos Tauri com Result<T, String> rejeitam com a string crua, não
+      // um Error — "err instanceof Error" nunca é true aqui, e por isso a
+      // mensagem real do erro nunca aparecia (sempre caía no texto genérico).
+      const text = typeof err === "string" ? err : err instanceof Error ? err.message : "Erro ao finalizar venda";
+      setMessage(text);
+      toast(text, "error");
     } finally {
       inputRef.current?.focus();
     }
@@ -159,6 +236,17 @@ export function SaleScreen({ session }: { session: UserSession }) {
           )}
         </div>
 
+        {quickProducts.length > 0 && (
+          <div className="product-grid">
+            {quickProducts.map((p) => (
+              <button key={p.id} className="product-tile" onClick={() => addToCart(p)}>
+                <span className="name">{p.name}</span>
+                <span className="price">R$ {p.priceSale.toFixed(2)}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
         <div className="card" style={{ padding: 0, overflow: "hidden" }}>
           <table>
             <thead>
@@ -174,7 +262,7 @@ export function SaleScreen({ session }: { session: UserSession }) {
               {cart.length === 0 && (
                 <tr>
                   <td colSpan={5} style={{ textAlign: "center", color: "var(--text-muted)", padding: 24 }}>
-                    Carrinho vazio — bipe um produto pra começar.
+                    Carrinho vazio — bipe ou toque um produto pra começar.
                   </td>
                 </tr>
               )}
@@ -212,7 +300,7 @@ export function SaleScreen({ session }: { session: UserSession }) {
         </div>
       </div>
 
-      <div style={{ flex: 1 }} className="card stack">
+      <div style={{ flex: 1, minWidth: 340 }} className="card stack">
         <div className="row" style={{ gap: 16 }}>
           <label style={{ margin: 0, display: "flex", alignItems: "center", gap: 6, fontWeight: 500, color: "var(--text)" }}>
             <input type="radio" checked={saleType === "avulsa"} onChange={() => setSaleType("avulsa")} /> Venda avulsa
@@ -231,42 +319,94 @@ export function SaleScreen({ session }: { session: UserSession }) {
           />
         ) : (
           <div className="stack">
-            <h3>Pagamento</h3>
-            <div className="row">
-              <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as PaymentInput["method"])}>
-                {PAYMENT_METHODS.map((m) => (
-                  <option key={m.value} value={m.value}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="number"
-                placeholder="Valor"
-                value={paymentAmount}
-                onChange={(e) => setPaymentAmount(e.target.value)}
-                style={{ width: 110 }}
-              />
-              <button onClick={addPayment}>Adicionar</button>
+            <div className="row" style={{ justifyContent: "space-between" }}>
+              <h3>Pagamento</h3>
+              <span style={{ color: "var(--text-muted)", fontSize: "0.85rem" }}>Falta: R$ {remaining.toFixed(2)}</span>
             </div>
+
+            {pendingCardMethod ? (
+              <div className="stack">
+                <p style={{ margin: 0, fontWeight: 600 }}>
+                  Bandeira — {pendingCardMethod === "debit" ? "Débito" : "Crédito"}
+                </p>
+                <div className="row" style={{ flexWrap: "wrap" }}>
+                  {CARD_BRANDS.map((b) => (
+                    <button key={b.value} className="brand-chip" onClick={() => selectBrand(b.value)}>
+                      {b.label}
+                    </button>
+                  ))}
+                </div>
+                <button className="btn-ghost" onClick={() => setPendingCardMethod(null)}>
+                  ← Cancelar
+                </button>
+              </div>
+            ) : (
+              <div className="method-grid">
+                {PAYMENT_METHODS.map((m) => (
+                  <button
+                    key={m.value}
+                    className="method-btn"
+                    disabled={remaining <= 0}
+                    onClick={() => selectMethod(m.value)}
+                  >
+                    <m.icon className="icon" />
+                    <span>{m.label}</span>
+                    <span className="shortcut">{m.shortcut}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
             {payments.length > 0 && (
               <div className="stack" style={{ gap: 4 }}>
                 {payments.map((p, i) => (
                   <div key={i} className="row" style={{ justifyContent: "space-between" }}>
-                    <span>{PAYMENT_METHODS.find((m) => m.value === p.method)?.label}</span>
-                    <span style={{ fontWeight: 600 }}>R$ {p.amount.toFixed(2)}</span>
+                    <span>
+                      {METHOD_LABELS[p.method]}
+                      {p.cardBrand ? ` · ${CARD_BRANDS.find((b) => b.value === p.cardBrand)?.label}` : ""}
+                    </span>
+                    <span className="row" style={{ gap: 8 }}>
+                      <span style={{ fontWeight: 600 }}>R$ {p.amount.toFixed(2)}</span>
+                      <button className="btn-ghost" onClick={() => removePayment(i)}>
+                        ✕
+                      </button>
+                    </span>
                   </div>
                 ))}
               </div>
             )}
-            <div className="row" style={{ justifyContent: "space-between", color: "var(--text-muted)" }}>
-              <span>Pago: R$ {paid.toFixed(2)}</span>
-              <span>Falta: R$ {Math.max(0, total - paid).toFixed(2)}</span>
-            </div>
+
+            <details>
+              <summary style={{ cursor: "pointer", color: "var(--text-muted)", fontSize: "0.85rem" }}>
+                Pagamento parcial / valor diferente
+              </summary>
+              <div className="row" style={{ marginTop: 8 }}>
+                <select value={manualMethod} onChange={(e) => setManualMethod(e.target.value as PaymentInput["method"])}>
+                  {PAYMENT_METHODS.map((m) => (
+                    <option key={m.value} value={m.value}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  placeholder="Valor"
+                  value={manualAmount}
+                  onChange={(e) => setManualAmount(e.target.value)}
+                  style={{ width: 100 }}
+                />
+                <button onClick={addManualPayment}>Adicionar</button>
+              </div>
+            </details>
           </div>
         )}
 
-        <button className="btn-primary" onClick={finalizeSale} disabled={cart.length === 0} style={{ marginTop: "auto" }}>
+        <button
+          className="btn-primary"
+          onClick={finalizeSale}
+          disabled={cart.length === 0 || (saleType === "avulsa" && remaining > 0)}
+          style={{ marginTop: "auto" }}
+        >
           {saleType === "comanda" ? "Abrir / lançar na comanda" : "Finalizar venda"}
         </button>
 

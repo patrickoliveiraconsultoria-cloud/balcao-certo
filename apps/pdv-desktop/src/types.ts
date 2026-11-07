@@ -22,10 +22,13 @@ export interface CartLine {
   discount: number;
 }
 
+export type CardBrand = "visa" | "mastercard" | "elo" | "amex" | "hipercard" | "outra";
+
 export interface PaymentInput {
   method: "cash" | "debit" | "credit" | "pix" | "on_account";
   amount: number;
   acquirerId?: string | null;
+  cardBrand?: CardBrand | null;
   installments?: number | null;
   grossAmount?: number | null;
   feePercentSnapshot?: number | null;
@@ -40,4 +43,28 @@ export interface SaleSummary {
 export interface TodaySummary {
   total: number;
   salesCount: number;
+}
+
+export interface CashLine {
+  method: PaymentInput["method"];
+  cardBrand: CardBrand | null;
+  expectedAmount: number;
+}
+
+export interface CashSummary {
+  periodStart: string;
+  periodEnd: string;
+  lines: CashLine[];
+}
+
+export interface CashClosingLineResult extends CashLine {
+  countedAmount: number;
+  difference: number;
+}
+
+export interface CloseRegisterResult {
+  id: string;
+  periodStart: string;
+  periodEnd: string;
+  lines: CashClosingLineResult[];
 }

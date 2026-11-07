@@ -35,10 +35,22 @@ pub struct CartItemInput {
 pub struct PaymentInput {
     pub method: String, // cash | debit | credit | pix | on_account
     pub amount: f64,
+    // #[serde(default)] matters here: the frontend omits these keys entirely
+    // for a plain cash/pix payment (TS optional props aren't sent as null) —
+    // without `default`, serde requires the key to be *present* even for an
+    // Option field, and every finalize_sale call without a card would fail
+    // to deserialize with "missing field".
+    #[serde(default)]
     pub acquirer_id: Option<String>,
+    #[serde(default)]
+    pub card_brand: Option<String>, // visa | mastercard | elo | amex | hipercard | outra
+    #[serde(default)]
     pub installments: Option<i64>,
+    #[serde(default)]
     pub gross_amount: Option<f64>,
+    #[serde(default)]
     pub fee_percent_snapshot: Option<f64>,
+    #[serde(default)]
     pub net_amount: Option<f64>,
 }
 
@@ -68,4 +80,56 @@ pub struct SaleSummary {
 pub struct TodaySummary {
     pub total: f64,
     pub sales_count: i64,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct CashLine {
+    pub method: String,
+    pub card_brand: Option<String>,
+    pub expected_amount: f64,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct CashSummary {
+    pub period_start: String,
+    pub period_end: String,
+    pub lines: Vec<CashLine>,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct CountedLineInput {
+    pub method: String,
+    #[serde(default)]
+    pub card_brand: Option<String>,
+    pub counted_amount: f64,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct CloseRegisterInput {
+    #[serde(default)]
+    pub employee_id: Option<String>,
+    pub lines: Vec<CountedLineInput>,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct CashClosingLineResult {
+    pub method: String,
+    pub card_brand: Option<String>,
+    pub expected_amount: f64,
+    pub counted_amount: f64,
+    pub difference: f64, // counted - expected: positivo = sobra, negativo = falta
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct CloseRegisterResult {
+    pub id: String,
+    pub period_start: String,
+    pub period_end: String,
+    pub lines: Vec<CashClosingLineResult>,
 }

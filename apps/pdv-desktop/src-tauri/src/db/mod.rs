@@ -9,5 +9,22 @@ const SCHEMA: &str = include_str!("schema.sql");
 pub fn open(db_path: PathBuf) -> rusqlite::Result<Connection> {
     let conn = Connection::open(db_path)?;
     conn.execute_batch(SCHEMA)?;
+    run_migrations(&conn)?;
     Ok(conn)
+}
+
+/// `CREATE TABLE IF NOT EXISTS` in schema.sql only applies to a brand-new
+/// database — an existing pdv.sqlite from before a column was added needs
+/// an explicit ALTER. SQLite has no "ADD COLUMN IF NOT EXISTS", so each
+/// migration here just ignores the "duplicate column" error on a re-run.
+fn run_migrations(conn: &Connection) -> rusqlite::Result<()> {
+    let migrations = ["ALTER TABLE sale_payment ADD COLUMN card_brand TEXT"];
+    for sql in migrations {
+        if let Err(err) = conn.execute(sql, []) {
+            if !err.to_string().contains("duplicate column name") {
+                return Err(err);
+            }
+        }
+    }
+    Ok(())
 }

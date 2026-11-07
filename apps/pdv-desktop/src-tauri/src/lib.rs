@@ -27,6 +27,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::auth::login_pin,
             commands::catalog::search_products,
+            commands::catalog::list_quick_products,
             commands::sales::create_sale,
             commands::sales::get_today_sales,
             commands::sales::list_open_sales,
@@ -34,6 +35,8 @@ pub fn run() {
             commands::sales::close_sale,
             commands::config::get_terminal_config,
             commands::config::set_terminal_config,
+            commands::cash_closing::get_cash_summary,
+            commands::cash_closing::close_register,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

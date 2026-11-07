@@ -83,11 +83,11 @@ fn insert_sale_item(tx: &Transaction, sale_id: &str, item: &CartItemInput) -> Re
 fn insert_sale_payment(tx: &Transaction, sale_id: &str, payment: &PaymentInput) -> Result<(), String> {
     let payment_id = Uuid::now_v7();
     tx.execute(
-        "INSERT INTO sale_payment (id, sale_id, method, amount, acquirer_id, installments, gross_amount, fee_percent_snapshot, net_amount)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        "INSERT INTO sale_payment (id, sale_id, method, amount, acquirer_id, card_brand, installments, gross_amount, fee_percent_snapshot, net_amount)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             payment_id.to_string(), sale_id, payment.method, payment.amount, payment.acquirer_id,
-            payment.installments, payment.gross_amount, payment.fee_percent_snapshot, payment.net_amount,
+            payment.card_brand, payment.installments, payment.gross_amount, payment.fee_percent_snapshot, payment.net_amount,
         ],
     )
     .map_err(|e| e.to_string())?;
@@ -100,7 +100,7 @@ fn insert_sale_payment(tx: &Transaction, sale_id: &str, payment: &PaymentInput) 
             aggregate_id: payment_id,
             payload: json!({
                 "saleId": sale_id, "method": payment.method, "amount": payment.amount,
-                "acquirerId": payment.acquirer_id, "installments": payment.installments,
+                "acquirerId": payment.acquirer_id, "cardBrand": payment.card_brand, "installments": payment.installments,
                 "grossAmount": payment.gross_amount, "feePercentSnapshot": payment.fee_percent_snapshot,
                 "netAmount": payment.net_amount,
             }),

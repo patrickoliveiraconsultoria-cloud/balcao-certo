@@ -99,10 +99,21 @@ export class SyncService {
       case 'sale_payment': {
         const p = SalePaymentEventPayloadSchema.parse(event.payload);
         await client.query(
-          `INSERT INTO sale_payment (id, sale_id, method, amount, acquirer_id, installments, gross_amount, fee_percent_snapshot, net_amount)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+          `INSERT INTO sale_payment (id, sale_id, method, amount, acquirer_id, card_brand, installments, gross_amount, fee_percent_snapshot, net_amount)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
            ON CONFLICT (id) DO NOTHING`,
-          [event.aggregateId, p.saleId, p.method, p.amount, p.acquirerId, p.installments, p.grossAmount, p.feePercentSnapshot, p.netAmount],
+          [
+            event.aggregateId,
+            p.saleId,
+            p.method,
+            p.amount,
+            p.acquirerId,
+            p.cardBrand ?? null,
+            p.installments,
+            p.grossAmount,
+            p.feePercentSnapshot,
+            p.netAmount,
+          ],
         );
         return;
       }

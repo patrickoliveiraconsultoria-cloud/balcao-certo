@@ -86,6 +86,9 @@ button:disabled {
 }
 
 .btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   background: transparent;
   border-color: transparent;
   color: var(--text-muted);
@@ -189,6 +192,9 @@ tr:hover td {
 }
 
 .tab-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   background: transparent;
   border: 1px solid rgba(255, 255, 255, 0.25);
   color: rgba(255, 255, 255, 0.85);
@@ -246,6 +252,144 @@ tr:hover td {
 
 .numpad button:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.16);
+}
+
+/* ---- Quick product grid ---- */
+
+.product-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 10px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.product-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 12px;
+  text-align: left;
+  min-height: 72px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.product-tile:hover:not(:disabled) {
+  border-color: var(--brand-accent);
+  box-shadow: var(--shadow);
+}
+
+.product-tile .name {
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.product-tile .price {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--brand-primary);
+}
+
+/* ---- Payment methods ---- */
+
+.method-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.method-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 14px 8px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  border-width: 2px;
+}
+
+.method-btn .shortcut {
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: var(--surface-muted);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+.method-btn.selected {
+  border-color: var(--brand-accent);
+  background: color-mix(in srgb, var(--brand-accent) 15%, var(--surface));
+}
+
+.method-btn.selected .shortcut {
+  background: var(--brand-accent);
+  color: var(--brand-primary);
+}
+
+.brand-chip {
+  padding: 8px 14px;
+  border-radius: 999px;
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+.brand-chip.selected {
+  background: var(--brand-primary);
+  border-color: var(--brand-primary);
+  color: #fff;
+}
+
+/* ---- Toasts ---- */
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.toast {
+  min-width: 260px;
+  max-width: 360px;
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  background: var(--brand-primary);
+  color: #fff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  font-weight: 500;
+  font-size: 0.9rem;
+  animation: toast-in 0.2s ease-out;
+  border-left: 4px solid var(--brand-accent);
+}
+
+.toast[data-kind="success"] {
+  border-left-color: var(--success);
+}
+
+.toast[data-kind="error"] {
+  border-left-color: #ff6b5e;
+}
+
+/* ---- Icons ---- */
+
+.icon {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
 }
 
 /* ---- Stat tiles ---- */

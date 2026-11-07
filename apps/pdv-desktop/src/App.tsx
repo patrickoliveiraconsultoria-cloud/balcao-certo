@@ -1,5 +1,7 @@
 import { useState } from "react";
 import logo from "./assets/pata-beer-logo.jpg";
+import { IconBox, IconCart, IconChart, IconLogout, IconRegister, IconSettings, IconTab } from "./components/Icons";
+import { CashClosingScreen } from "./screens/CashClosingScreen";
 import { DashboardScreen } from "./screens/DashboardScreen";
 import { LoginPin } from "./screens/LoginPin";
 import { OpenTabsScreen } from "./screens/OpenTabsScreen";
@@ -9,15 +11,16 @@ import { StockScreen } from "./screens/StockScreen";
 import { BRAND } from "./theme";
 import type { UserSession } from "./types";
 
-type Tab = "venda" | "comandas" | "estoque" | "hoje" | "config";
+type Tab = "venda" | "comandas" | "estoque" | "hoje" | "caixa" | "config";
 
-const TAB_LABELS: Record<Tab, string> = {
-  venda: "Venda",
-  comandas: "Comandas",
-  estoque: "Estoque",
-  hoje: "Hoje",
-  config: "Config",
-};
+const TABS: { key: Tab; label: string; icon: (p: { className?: string }) => React.ReactElement }[] = [
+  { key: "venda", label: "Venda", icon: IconCart },
+  { key: "comandas", label: "Comandas", icon: IconTab },
+  { key: "estoque", label: "Estoque", icon: IconBox },
+  { key: "hoje", label: "Hoje", icon: IconChart },
+  { key: "caixa", label: "Fechar Caixa", icon: IconRegister },
+  { key: "config", label: "Config", icon: IconSettings },
+];
 
 function App() {
   const [session, setSession] = useState<UserSession | null>(null);
@@ -45,14 +48,15 @@ function App() {
     <div style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
       <header className="app-header">
         <img src={logo} alt={BRAND.name} className="app-logo" />
-        {(Object.keys(TAB_LABELS) as Tab[]).map((t) => (
-          <button key={t} className={`tab-btn ${tab === t ? "active" : ""}`} onClick={() => setTab(t)}>
-            {TAB_LABELS[t]}
+        {TABS.map(({ key, label, icon: Icon }) => (
+          <button key={key} className={`tab-btn ${tab === key ? "active" : ""}`} onClick={() => setTab(key)}>
+            <Icon className="icon" />
+            {label}
           </button>
         ))}
         <span style={{ marginLeft: "auto", opacity: 0.9 }}>{session.name}</span>
         <button className="btn-ghost" style={{ color: "#fff" }} onClick={() => setSession(null)}>
-          Sair
+          <IconLogout className="icon" /> Sair
         </button>
       </header>
 
@@ -61,6 +65,7 @@ function App() {
         {tab === "comandas" && <OpenTabsScreen />}
         {tab === "estoque" && <StockScreen />}
         {tab === "hoje" && <DashboardScreen />}
+        {tab === "caixa" && <CashClosingScreen />}
         {tab === "config" && <SettingsScreen />}
       </div>
     </div>

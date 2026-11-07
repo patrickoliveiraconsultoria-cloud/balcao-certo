@@ -87,6 +87,8 @@ export const SalePaymentEventPayloadSchema = z.object({
   method: z.enum(['cash', 'debit', 'credit', 'pix', 'on_account']),
   amount: z.number(),
   acquirerId: z.string().uuid().nullable(),
+  // Bandeira do cartão (visa/mastercard/elo/...) — só faz sentido pra debit/credit.
+  cardBrand: z.string().nullable().optional(),
   installments: z.number().int().nullable(),
   grossAmount: z.number().nullable(),
   feePercentSnapshot: z.number().nullable(),

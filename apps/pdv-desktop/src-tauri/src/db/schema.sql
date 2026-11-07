@@ -110,6 +110,7 @@ CREATE TABLE IF NOT EXISTS sale_payment (
   method                TEXT NOT NULL,
   amount                REAL NOT NULL,
   acquirer_id           TEXT,
+  card_brand            TEXT, -- visa|mastercard|elo|amex|hipercard|outra — só débito/crédito
   installments          INTEGER,
   gross_amount          REAL,
   fee_percent_snapshot  REAL,
@@ -127,6 +128,31 @@ CREATE TABLE IF NOT EXISTS acquirer_fee_rule (
   payment_method  TEXT NOT NULL,
   fee_percent     REAL NOT NULL,
   valid_from      TEXT NOT NULL
+);
+
+-- ============================================================
+-- Fechamento de caixa — reconciliação local deste terminal. Compara o
+-- esperado (soma de sale_payment por forma/bandeira desde o último
+-- fechamento) com o que o caixa contou de verdade, guardando a diferença
+-- por linha pra apontar exatamente onde "não bateu".
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS cash_closing (
+  id            TEXT PRIMARY KEY,
+  period_start  TEXT NOT NULL,
+  period_end    TEXT NOT NULL,
+  employee_id   TEXT,
+  created_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS cash_closing_line (
+  id               TEXT PRIMARY KEY,
+  cash_closing_id  TEXT NOT NULL REFERENCES cash_closing(id),
+  method           TEXT NOT NULL,
+  card_brand       TEXT,
+  expected_amount  REAL NOT NULL,
+  counted_amount   REAL NOT NULL,
+  difference       REAL NOT NULL
 );
 
 -- ============================================================
