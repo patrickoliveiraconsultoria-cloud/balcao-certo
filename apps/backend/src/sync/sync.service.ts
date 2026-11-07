@@ -170,8 +170,11 @@ export class SyncService {
       [storeId],
     );
 
+    // login/passwordHash viajam pro PDV pra que o login usuário+senha
+    // funcione 100% offline (mesma lógica de "nunca depender da rede pra
+    // operações do dia a dia" que já vale pro catálogo e pro PIN).
     const { rows: users } = await this.pool.query(
-      `SELECT u.id, u.name, u.pin_hash AS "pinHash", r.name AS "roleName", u.active
+      `SELECT u.id, u.name, u.login, u.password_hash AS "passwordHash", u.pin_hash AS "pinHash", r.name AS "roleName", u.active
        FROM app_user u
        JOIN role r ON r.id = u.role_id
        WHERE u.store_id = $1 AND u.active = true`,

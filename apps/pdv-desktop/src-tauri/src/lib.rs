@@ -26,6 +26,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::auth::login_pin,
+            commands::auth::login_password,
             commands::catalog::search_products,
             commands::catalog::list_quick_products,
             commands::sales::create_sale,

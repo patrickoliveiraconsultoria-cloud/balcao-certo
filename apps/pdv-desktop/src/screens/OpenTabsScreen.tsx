@@ -14,6 +14,7 @@ export function OpenTabsScreen() {
   const [selected, setSelected] = useState<OpenSale | null>(null);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Product[]>([]);
+  const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [paymentAmount, setPaymentAmount] = useState("");
   const [message, setMessage] = useState<string | null>(null);
 
@@ -27,11 +28,28 @@ export function OpenTabsScreen() {
 
   async function handleSearch(value: string) {
     setQuery(value);
+    setHighlightedIndex(0);
     if (value.trim().length < 2) {
       setResults([]);
       return;
     }
     setResults(await invoke<Product[]>("search_products", { query: value }));
+  }
+
+  // Mesma navegação por seta/Enter da tela de venda — ver SaleScreen.tsx.
+  function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (results.length === 0) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      setHighlightedIndex((prev) => {
+        const next = e.key === "ArrowDown" ? prev + 1 : prev - 1;
+        return Math.max(0, Math.min(results.length - 1, next));
+      });
+      return;
+    }
+    if (e.key === "Enter") {
+      addItem(results[highlightedIndex] ?? results[0]);
+    }
   }
 
   async function addItem(product: Product) {
@@ -42,6 +60,7 @@ export function OpenTabsScreen() {
     });
     setQuery("");
     setResults([]);
+    setHighlightedIndex(0);
     await refresh();
   }
 
@@ -88,6 +107,7 @@ export function OpenTabsScreen() {
               placeholder="Bipe o código de barras ou digite o nome..."
               value={query}
               onChange={(e) => handleSearch(e.target.value)}
+              onKeyDown={handleKeyDown}
               style={{ width: "100%" }}
             />
             {results.length > 0 && (
@@ -95,12 +115,20 @@ export function OpenTabsScreen() {
                 className="card"
                 style={{ position: "absolute", top: "100%", left: 0, right: 0, zIndex: 10, padding: 6, marginTop: 4 }}
               >
-                {results.map((p) => (
+                {results.map((p, i) => (
                   <button
                     key={p.id}
                     className="btn-ghost"
                     onClick={() => addItem(p)}
-                    style={{ width: "100%", textAlign: "left", display: "flex", justifyContent: "space-between" }}
+                    onMouseEnter={() => setHighlightedIndex(i)}
+                    style={{
+                      width: "100%",
+                      textAlign: "left",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      background: i === highlightedIndex ? "var(--surface-muted)" : undefined,
+                      borderColor: i === highlightedIndex ? "var(--brand-accent)" : undefined,
+                    }}
                   >
                     <span>{p.name}</span>
                     <span style={{ color: "var(--text-muted)" }}>R$ {p.priceSale.toFixed(2)}</span>

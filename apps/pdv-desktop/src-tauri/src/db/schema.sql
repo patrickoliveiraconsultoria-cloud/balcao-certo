@@ -178,15 +178,17 @@ CREATE TABLE IF NOT EXISTS customer_ledger (
 );
 
 -- ============================================================
--- Auth cache (pulled from server so PIN login works offline)
+-- Auth cache (pulled from server so login/PIN work offline)
 -- ============================================================
 
 CREATE TABLE IF NOT EXISTS app_user (
-  id        TEXT PRIMARY KEY,
-  name      TEXT NOT NULL,
-  pin_hash  TEXT,
-  role_name TEXT,
-  active    INTEGER NOT NULL DEFAULT 1
+  id             TEXT PRIMARY KEY,
+  name           TEXT NOT NULL,
+  login          TEXT,
+  password_hash  TEXT,
+  pin_hash       TEXT,
+  role_name      TEXT,
+  active         INTEGER NOT NULL DEFAULT 1
 );
 
 -- ============================================================

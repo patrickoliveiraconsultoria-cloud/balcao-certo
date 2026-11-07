@@ -3,7 +3,7 @@ import logo from "./assets/pata-beer-logo.jpg";
 import { IconBox, IconCart, IconChart, IconLogout, IconRegister, IconSettings, IconTab } from "./components/Icons";
 import { CashClosingScreen } from "./screens/CashClosingScreen";
 import { DashboardScreen } from "./screens/DashboardScreen";
-import { LoginPin } from "./screens/LoginPin";
+import { LoginForm } from "./screens/LoginForm";
 import { OpenTabsScreen } from "./screens/OpenTabsScreen";
 import { SaleScreen } from "./screens/SaleScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
@@ -41,7 +41,7 @@ function App() {
         </div>
       );
     }
-    return <LoginPin onLogin={setSession} onShowSettings={() => setShowSettingsBeforeLogin(true)} />;
+    return <LoginForm onLogin={setSession} onShowSettings={() => setShowSettingsBeforeLogin(true)} />;
   }
 
   return (

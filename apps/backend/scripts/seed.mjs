@@ -27,7 +27,7 @@ async function main() {
 
     const { rows: storeRows } = await client.query(
       `INSERT INTO store (name, logo_url, primary_color, accent_color) VALUES ($1, $2, $3, $4) RETURNING id`,
-      ['Pata Beer', '/static/branding/pata-beer-logo.jpg', '#3C1D00', '#F3B500'],
+      ['Pata Beer', '/static/branding/pata-beer-logo.jpg', '#141414', '#F3B500'],
     );
     const storeId = storeRows[0].id;
 

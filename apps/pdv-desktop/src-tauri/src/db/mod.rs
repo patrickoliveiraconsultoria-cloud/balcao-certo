@@ -18,7 +18,11 @@ pub fn open(db_path: PathBuf) -> rusqlite::Result<Connection> {
 /// an explicit ALTER. SQLite has no "ADD COLUMN IF NOT EXISTS", so each
 /// migration here just ignores the "duplicate column" error on a re-run.
 fn run_migrations(conn: &Connection) -> rusqlite::Result<()> {
-    let migrations = ["ALTER TABLE sale_payment ADD COLUMN card_brand TEXT"];
+    let migrations = [
+        "ALTER TABLE sale_payment ADD COLUMN card_brand TEXT",
+        "ALTER TABLE app_user ADD COLUMN login TEXT",
+        "ALTER TABLE app_user ADD COLUMN password_hash TEXT",
+    ];
     for sql in migrations {
         if let Err(err) = conn.execute(sql, []) {
             if !err.to_string().contains("duplicate column name") {

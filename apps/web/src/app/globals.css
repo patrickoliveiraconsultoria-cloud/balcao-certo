@@ -1,11 +1,11 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f7f5f1;
-  --foreground: #221406;
+  --background: #f5f5f5;
+  --foreground: #141414;
   /* Overwritten at runtime from the store's branding — see BrandingProvider.
      Defaults here only matter before that fetch resolves. */
-  --color-brand-primary: #3c1d00;
+  --color-brand-primary: #141414;
   --color-brand-accent: #f3b500;
 }
 

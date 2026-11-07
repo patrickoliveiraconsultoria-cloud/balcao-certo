@@ -37,6 +37,7 @@ const METHOD_LABELS: Record<PaymentInput["method"], string> = {
 export function SaleScreen({ session }: { session: UserSession }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Product[]>([]);
+  const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [quickProducts, setQuickProducts] = useState<Product[]>([]);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [saleType, setSaleType] = useState<"avulsa" | "comanda">("avulsa");
@@ -75,6 +76,7 @@ export function SaleScreen({ session }: { session: UserSession }) {
 
   async function handleSearchChange(value: string) {
     setQuery(value);
+    setHighlightedIndex(0);
     if (value.trim().length < 2) {
       setResults([]);
       return;
@@ -84,9 +86,25 @@ export function SaleScreen({ session }: { session: UserSession }) {
   }
 
   // A USB/HID barcode scanner just types the code fast and sends Enter —
-  // this handles both that and manually typing + pressing Enter.
+  // this handles that, manually typing + Enter (pega a opção destacada,
+  // não só a primeira), e navegação por seta ↑/↓ na lista de resultados.
   async function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (results.length > 0 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      e.preventDefault();
+      setHighlightedIndex((prev) => {
+        const next = e.key === "ArrowDown" ? prev + 1 : prev - 1;
+        return Math.max(0, Math.min(results.length - 1, next));
+      });
+      return;
+    }
+
     if (e.key !== "Enter" || query.trim().length === 0) return;
+
+    if (results.length > 0) {
+      addToCart(results[highlightedIndex] ?? results[0]);
+      return;
+    }
+
     const found = await invoke<Product[]>("search_products", { query });
     if (found.length > 0) {
       addToCart(found[0]);
@@ -107,6 +125,7 @@ export function SaleScreen({ session }: { session: UserSession }) {
     });
     setQuery("");
     setResults([]);
+    setHighlightedIndex(0);
     inputRef.current?.focus();
   }
 
@@ -219,12 +238,20 @@ export function SaleScreen({ session }: { session: UserSession }) {
               className="card"
               style={{ position: "absolute", top: "100%", left: 0, right: 0, zIndex: 10, padding: 6, marginTop: 4 }}
             >
-              {results.map((p) => (
+              {results.map((p, i) => (
                 <button
                   key={p.id}
                   className="btn-ghost"
                   onClick={() => addToCart(p)}
-                  style={{ width: "100%", textAlign: "left", display: "flex", justifyContent: "space-between" }}
+                  onMouseEnter={() => setHighlightedIndex(i)}
+                  style={{
+                    width: "100%",
+                    textAlign: "left",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    background: i === highlightedIndex ? "var(--surface-muted)" : undefined,
+                    borderColor: i === highlightedIndex ? "var(--brand-accent)" : undefined,
+                  }}
                 >
                   <span>{p.name}</span>
                   <span style={{ color: "var(--text-muted)" }}>

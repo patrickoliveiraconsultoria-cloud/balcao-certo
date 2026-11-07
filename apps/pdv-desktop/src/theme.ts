@@ -5,6 +5,6 @@
 // with their own logo.jpg + colors here, not a runtime fetch.
 export const BRAND = {
   name: "Pata Beer",
-  primaryColor: "#3C1D00",
+  primaryColor: "#141414",
   accentColor: "#F3B500",
 };

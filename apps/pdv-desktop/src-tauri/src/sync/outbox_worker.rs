@@ -25,7 +25,7 @@ pub struct OutboxEvent {
 pub fn enqueue(conn: &Connection, event: &OutboxEvent) -> rusqlite::Result<()> {
     conn.execute(
         "INSERT INTO outbox_event (id, aggregate_type, aggregate_id, payload_json, idempotency_key, sync_status, retry_count, created_at)
-         VALUES (?1, ?2, ?3, ?4, 'pending', 0, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+         VALUES (?1, ?2, ?3, ?4, ?5, 'pending', 0, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
         params![
             event.id.to_string(),
             event.aggregate_type,
@@ -218,13 +218,14 @@ async fn pull_catalog(
 
     for u in body.get("users").and_then(|v| v.as_array()).unwrap_or(&vec![]) {
         conn.execute(
-            "INSERT INTO app_user (id, name, pin_hash, role_name, active)
-             VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT (id) DO UPDATE SET name = excluded.name, pin_hash = excluded.pin_hash,
+            "INSERT INTO app_user (id, name, login, password_hash, pin_hash, role_name, active)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT (id) DO UPDATE SET name = excluded.name, login = excluded.login,
+               password_hash = excluded.password_hash, pin_hash = excluded.pin_hash,
                role_name = excluded.role_name, active = excluded.active",
             params![
-                u["id"].as_str(), u["name"].as_str(), u["pinHash"].as_str(), u["roleName"].as_str(),
-                u["active"].as_bool().unwrap_or(true) as i64,
+                u["id"].as_str(), u["name"].as_str(), u["login"].as_str(), u["passwordHash"].as_str(),
+                u["pinHash"].as_str(), u["roleName"].as_str(), u["active"].as_bool().unwrap_or(true) as i64,
             ],
         )
         .map_err(|e| e.to_string())?;
