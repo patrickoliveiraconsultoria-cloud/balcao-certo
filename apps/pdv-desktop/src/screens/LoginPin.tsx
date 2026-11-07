@@ -4,7 +4,13 @@ import logo from "../assets/pata-beer-logo.jpg";
 import { BRAND } from "../theme";
 import type { UserSession } from "../types";
 
-export function LoginPin({ onLogin }: { onLogin: (session: UserSession) => void }) {
+export function LoginPin({
+  onLogin,
+  onShowSettings,
+}: {
+  onLogin: (session: UserSession) => void;
+  onShowSettings: () => void;
+}) {
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -28,42 +34,40 @@ export function LoginPin({ onLogin }: { onLogin: (session: UserSession) => void 
   }
 
   return (
-    <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        gap: 16,
-        padding: 32,
-        minHeight: "100vh",
-        backgroundColor: BRAND.primaryColor,
-        color: "#fff",
-      }}
-    >
-      <img src={logo} alt={BRAND.name} width={160} style={{ objectFit: "contain", marginTop: 24 }} />
-      <h1>{BRAND.name} — PDV</h1>
-      <div style={{ fontSize: 32, letterSpacing: 8, minHeight: 40 }}>{"•".repeat(pin.length)}</div>
-      {error && <p style={{ color: "#ff8a8a" }}>{error}</p>}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 70px)", gap: 8 }}>
+    <div className="login-screen">
+      <img src={logo} alt={BRAND.name} width={150} style={{ objectFit: "contain", borderRadius: 12 }} />
+      <h1 style={{ fontWeight: 700, letterSpacing: 0.2 }}>{BRAND.name} — PDV</h1>
+      <div className="pin-dots">{"•".repeat(pin.length) || "– – – –"}</div>
+      {error && (
+        <p style={{ color: "#ffb4a8", background: "rgba(0,0,0,0.2)", padding: "6px 14px", borderRadius: 999 }}>
+          {error}
+        </p>
+      )}
+      <div className="numpad">
         {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => (
-          <button key={d} onClick={() => pressDigit(d)} style={{ fontSize: 20, padding: 16 }}>
+          <button key={d} onClick={() => pressDigit(d)}>
             {d}
           </button>
         ))}
-        <button onClick={() => setPin("")} style={{ fontSize: 16, padding: 16 }}>
-          Limpar
-        </button>
-        <button onClick={() => pressDigit("0")} style={{ fontSize: 20, padding: 16 }}>
-          0
-        </button>
-        <button
-          disabled={loading || pin.length === 0}
-          onClick={() => submit(pin)}
-          style={{ fontSize: 16, padding: 16, backgroundColor: BRAND.accentColor, fontWeight: "bold" }}
-        >
+        <button onClick={() => setPin("")}>Limpar</button>
+        <button onClick={() => pressDigit("0")}>0</button>
+        <button className="btn-primary" disabled={loading || pin.length === 0} onClick={() => submit(pin)}>
           OK
         </button>
       </div>
+      <button
+        onClick={onShowSettings}
+        style={{
+          marginTop: 8,
+          background: "none",
+          border: "none",
+          color: "rgba(255,255,255,0.65)",
+          textDecoration: "underline",
+          boxShadow: "none",
+        }}
+      >
+        Configurar este caixa
+      </button>
     </div>
   );
 }

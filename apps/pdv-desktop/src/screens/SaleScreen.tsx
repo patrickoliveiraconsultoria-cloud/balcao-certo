@@ -125,73 +125,100 @@ export function SaleScreen({ session }: { session: UserSession }) {
   }
 
   return (
-    <div style={{ display: "flex", gap: 16, padding: 16 }}>
-      <div style={{ flex: 2 }}>
-        <input
-          ref={inputRef}
-          placeholder="Bipe o código de barras ou digite o nome..."
-          value={query}
-          onChange={(e) => handleSearchChange(e.target.value)}
-          onKeyDown={handleKeyDown}
-          style={{ width: "100%", fontSize: 18, padding: 8 }}
-          autoFocus
-        />
-        {results.length > 0 && (
-          <ul style={{ border: "1px solid #ccc", margin: 0, padding: 0, listStyle: "none" }}>
-            {results.map((p) => (
-              <li key={p.id}>
-                <button onClick={() => addToCart(p)} style={{ width: "100%", textAlign: "left", padding: 8 }}>
-                  {p.name} — R$ {p.priceSale.toFixed(2)} (estoque: {p.stockQty})
+    <div style={{ display: "flex", gap: 20, padding: 20 }}>
+      <div style={{ flex: 2 }} className="stack">
+        <div style={{ position: "relative" }}>
+          <input
+            ref={inputRef}
+            placeholder="Bipe o código de barras ou digite o nome..."
+            value={query}
+            onChange={(e) => handleSearchChange(e.target.value)}
+            onKeyDown={handleKeyDown}
+            style={{ width: "100%", fontSize: "1.1rem", padding: "14px 16px" }}
+            autoFocus
+          />
+          {results.length > 0 && (
+            <div
+              className="card"
+              style={{ position: "absolute", top: "100%", left: 0, right: 0, zIndex: 10, padding: 6, marginTop: 4 }}
+            >
+              {results.map((p) => (
+                <button
+                  key={p.id}
+                  className="btn-ghost"
+                  onClick={() => addToCart(p)}
+                  style={{ width: "100%", textAlign: "left", display: "flex", justifyContent: "space-between" }}
+                >
+                  <span>{p.name}</span>
+                  <span style={{ color: "var(--text-muted)" }}>
+                    R$ {p.priceSale.toFixed(2)} · estoque {p.stockQty}
+                  </span>
                 </button>
-              </li>
-            ))}
-          </ul>
-        )}
+              ))}
+            </div>
+          )}
+        </div>
 
-        <table style={{ width: "100%", marginTop: 16 }}>
-          <thead>
-            <tr>
-              <th style={{ textAlign: "left" }}>Produto</th>
-              <th>Qtd</th>
-              <th>Unitário</th>
-              <th>Total</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {cart.map((line) => (
-              <tr key={line.product.id}>
-                <td>{line.product.name}</td>
-                <td>
-                  <input
-                    type="number"
-                    min={0.001}
-                    step={1}
-                    value={line.quantity}
-                    onChange={(e) => updateQuantity(line.product.id, Number(e.target.value))}
-                    style={{ width: 60 }}
-                  />
-                </td>
-                <td>R$ {line.unitPrice.toFixed(2)}</td>
-                <td>R$ {(line.quantity * line.unitPrice - line.discount).toFixed(2)}</td>
-                <td>
-                  <button onClick={() => removeLine(line.product.id)}>x</button>
-                </td>
+        <div className="card" style={{ padding: 0, overflow: "hidden" }}>
+          <table>
+            <thead>
+              <tr>
+                <th>Produto</th>
+                <th>Qtd</th>
+                <th>Unitário</th>
+                <th>Total</th>
+                <th></th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {cart.length === 0 && (
+                <tr>
+                  <td colSpan={5} style={{ textAlign: "center", color: "var(--text-muted)", padding: 24 }}>
+                    Carrinho vazio — bipe um produto pra começar.
+                  </td>
+                </tr>
+              )}
+              {cart.map((line) => (
+                <tr key={line.product.id}>
+                  <td>{line.product.name}</td>
+                  <td>
+                    <input
+                      type="number"
+                      min={0.001}
+                      step={1}
+                      value={line.quantity}
+                      onChange={(e) => updateQuantity(line.product.id, Number(e.target.value))}
+                      style={{ width: 64 }}
+                    />
+                  </td>
+                  <td>R$ {line.unitPrice.toFixed(2)}</td>
+                  <td style={{ fontWeight: 600 }}>R$ {(line.quantity * line.unitPrice - line.discount).toFixed(2)}</td>
+                  <td>
+                    <button className="btn-ghost" onClick={() => removeLine(line.product.id)}>
+                      ✕
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
 
-        <h2>Total: R$ {total.toFixed(2)}</h2>
+        <div className="card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <span style={{ color: "var(--text-muted)", fontWeight: 600 }}>Total</span>
+          <span style={{ fontSize: "1.8rem", fontWeight: 700, color: "var(--brand-primary)" }}>
+            R$ {total.toFixed(2)}
+          </span>
+        </div>
       </div>
 
-      <div style={{ flex: 1, borderLeft: "1px solid #ccc", paddingLeft: 16 }}>
-        <div>
-          <label>
+      <div style={{ flex: 1 }} className="card stack">
+        <div className="row" style={{ gap: 16 }}>
+          <label style={{ margin: 0, display: "flex", alignItems: "center", gap: 6, fontWeight: 500, color: "var(--text)" }}>
             <input type="radio" checked={saleType === "avulsa"} onChange={() => setSaleType("avulsa")} /> Venda avulsa
           </label>
-          <label style={{ marginLeft: 12 }}>
-            <input type="radio" checked={saleType === "comanda"} onChange={() => setSaleType("comanda")} /> Comanda (consumo no local)
+          <label style={{ margin: 0, display: "flex", alignItems: "center", gap: 6, fontWeight: 500, color: "var(--text)" }}>
+            <input type="radio" checked={saleType === "comanda"} onChange={() => setSaleType("comanda")} /> Comanda
           </label>
         </div>
 
@@ -200,44 +227,50 @@ export function SaleScreen({ session }: { session: UserSession }) {
             placeholder="Nome do cliente / mesa"
             value={tabLabel}
             onChange={(e) => setTabLabel(e.target.value)}
-            style={{ width: "100%", marginTop: 12, padding: 6 }}
+            style={{ width: "100%" }}
           />
         ) : (
-          <div style={{ marginTop: 12 }}>
+          <div className="stack">
             <h3>Pagamento</h3>
-            <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as PaymentInput["method"])}>
-              {PAYMENT_METHODS.map((m) => (
-                <option key={m.value} value={m.value}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-            <input
-              type="number"
-              placeholder="Valor"
-              value={paymentAmount}
-              onChange={(e) => setPaymentAmount(e.target.value)}
-              style={{ width: 100, marginLeft: 8 }}
-            />
-            <button onClick={addPayment} style={{ marginLeft: 8 }}>
-              Adicionar
-            </button>
-            <ul>
-              {payments.map((p, i) => (
-                <li key={i}>
-                  {PAYMENT_METHODS.find((m) => m.value === p.method)?.label}: R$ {p.amount.toFixed(2)}
-                </li>
-              ))}
-            </ul>
-            <p>Pago: R$ {paid.toFixed(2)} / Falta: R$ {Math.max(0, total - paid).toFixed(2)}</p>
+            <div className="row">
+              <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as PaymentInput["method"])}>
+                {PAYMENT_METHODS.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="number"
+                placeholder="Valor"
+                value={paymentAmount}
+                onChange={(e) => setPaymentAmount(e.target.value)}
+                style={{ width: 110 }}
+              />
+              <button onClick={addPayment}>Adicionar</button>
+            </div>
+            {payments.length > 0 && (
+              <div className="stack" style={{ gap: 4 }}>
+                {payments.map((p, i) => (
+                  <div key={i} className="row" style={{ justifyContent: "space-between" }}>
+                    <span>{PAYMENT_METHODS.find((m) => m.value === p.method)?.label}</span>
+                    <span style={{ fontWeight: 600 }}>R$ {p.amount.toFixed(2)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="row" style={{ justifyContent: "space-between", color: "var(--text-muted)" }}>
+              <span>Pago: R$ {paid.toFixed(2)}</span>
+              <span>Falta: R$ {Math.max(0, total - paid).toFixed(2)}</span>
+            </div>
           </div>
         )}
 
-        <button onClick={finalizeSale} disabled={cart.length === 0} style={{ marginTop: 16, width: "100%", padding: 12 }}>
+        <button className="btn-primary" onClick={finalizeSale} disabled={cart.length === 0} style={{ marginTop: "auto" }}>
           {saleType === "comanda" ? "Abrir / lançar na comanda" : "Finalizar venda"}
         </button>
 
-        {message && <p>{message}</p>}
+        {message && <p style={{ color: "var(--brand-primary)", fontWeight: 500 }}>{message}</p>}
       </div>
     </div>
   );

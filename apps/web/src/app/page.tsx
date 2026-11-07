@@ -20,12 +20,12 @@ export default function Home() {
 
       {error && <p className="text-sm text-red-600">{error}</p>}
 
-      <div className="rounded border p-6">
-        <p className="text-sm text-zinc-500">Venda de hoje</p>
-        <p className="text-3xl font-semibold">
+      <div className="card w-fit min-w-64 p-6">
+        <p className="text-xs font-medium tracking-wide text-zinc-500 uppercase">Venda de hoje</p>
+        <p className="mt-1 text-4xl font-bold" style={{ color: "var(--color-brand-primary)" }}>
           {summary ? `R$ ${summary.total.toFixed(2)}` : "—"}
         </p>
-        {summary && <p className="text-sm text-zinc-500">{summary.salesCount} venda(s) fechada(s)</p>}
+        {summary && <p className="mt-1 text-sm text-zinc-500">{summary.salesCount} venda(s) fechada(s)</p>}
       </div>
     </main>
   );

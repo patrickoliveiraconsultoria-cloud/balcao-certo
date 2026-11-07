@@ -12,35 +12,41 @@ export function StockScreen() {
   }
 
   return (
-    <div style={{ padding: 16 }}>
+    <div style={{ padding: 20, maxWidth: 720 }}>
       <h2>Consulta de estoque</h2>
       <input
         placeholder="Bipe o código de barras ou digite o nome..."
         value={query}
         onChange={(e) => handleSearch(e.target.value)}
-        style={{ width: "100%", padding: 8, fontSize: 16 }}
+        style={{ width: "100%", fontSize: "1.05rem" }}
         autoFocus
       />
-      <table style={{ width: "100%", marginTop: 16 }}>
-        <thead>
-          <tr>
-            <th style={{ textAlign: "left" }}>Produto</th>
-            <th>Custo médio</th>
-            <th>Preço de venda</th>
-            <th>Estoque</th>
-          </tr>
-        </thead>
-        <tbody>
-          {results.map((p) => (
-            <tr key={p.id} style={{ color: p.stockQty <= 0 ? "red" : undefined }}>
-              <td>{p.name}</td>
-              <td>R$ {p.costAvg.toFixed(2)}</td>
-              <td>R$ {p.priceSale.toFixed(2)}</td>
-              <td>{p.stockQty}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      {results.length > 0 && (
+        <div className="card" style={{ marginTop: 16, padding: 0, overflow: "hidden" }}>
+          <table>
+            <thead>
+              <tr>
+                <th>Produto</th>
+                <th>Custo médio</th>
+                <th>Preço de venda</th>
+                <th>Estoque</th>
+              </tr>
+            </thead>
+            <tbody>
+              {results.map((p) => (
+                <tr key={p.id}>
+                  <td>{p.name}</td>
+                  <td>R$ {p.costAvg.toFixed(2)}</td>
+                  <td>R$ {p.priceSale.toFixed(2)}</td>
+                  <td style={{ color: p.stockQty <= 0 ? "var(--danger)" : undefined, fontWeight: 600 }}>
+                    {p.stockQty}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

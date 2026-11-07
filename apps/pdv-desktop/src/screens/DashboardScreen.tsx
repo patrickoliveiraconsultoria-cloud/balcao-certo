@@ -14,11 +14,13 @@ export function DashboardScreen() {
   }, []);
 
   return (
-    <div style={{ padding: 16 }}>
-      <h2>Venda de hoje (neste caixa)</h2>
-      <p style={{ fontSize: 32 }}>{summary ? `R$ ${summary.total.toFixed(2)}` : "—"}</p>
-      {summary && <p>{summary.salesCount} venda(s) fechada(s)</p>}
-      <p style={{ color: "#888" }}>
+    <div style={{ padding: 20, maxWidth: 420 }}>
+      <div className="card stat-tile">
+        <span className="label">Venda de hoje (neste caixa)</span>
+        <span className="value">{summary ? `R$ ${summary.total.toFixed(2)}` : "—"}</span>
+        {summary && <span style={{ color: "var(--text-muted)" }}>{summary.salesCount} venda(s) fechada(s)</span>}
+      </div>
+      <p style={{ color: "var(--text-muted)", fontSize: "0.85rem", marginTop: 12 }}>
         Esse número é só deste caixa. O painel web mostra a loja inteira, já sincronizada.
       </p>
     </div>

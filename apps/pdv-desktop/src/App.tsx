@@ -11,47 +11,49 @@ import type { UserSession } from "./types";
 
 type Tab = "venda" | "comandas" | "estoque" | "hoje" | "config";
 
+const TAB_LABELS: Record<Tab, string> = {
+  venda: "Venda",
+  comandas: "Comandas",
+  estoque: "Estoque",
+  hoje: "Hoje",
+  config: "Config",
+};
+
 function App() {
   const [session, setSession] = useState<UserSession | null>(null);
   const [tab, setTab] = useState<Tab>("venda");
+  // Config precisa ficar acessível mesmo deslogado: é justamente o que
+  // configura a sincronização que traz os usuários/PINs pra cá — sem essa
+  // porta de saída da tela de login, um caixa novo nunca conseguiria logar.
+  const [showSettingsBeforeLogin, setShowSettingsBeforeLogin] = useState(false);
 
   if (!session) {
-    return <LoginPin onLogin={setSession} />;
+    if (showSettingsBeforeLogin) {
+      return (
+        <div>
+          <button className="btn-ghost" onClick={() => setShowSettingsBeforeLogin(false)} style={{ margin: 16 }}>
+            ← Voltar para o login
+          </button>
+          <SettingsScreen />
+        </div>
+      );
+    }
+    return <LoginPin onLogin={setSession} onShowSettings={() => setShowSettingsBeforeLogin(true)} />;
   }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
-      <header
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          padding: 8,
-          backgroundColor: BRAND.primaryColor,
-          color: "#fff",
-        }}
-      >
-        <img src={logo} alt={BRAND.name} height={32} style={{ objectFit: "contain" }} />
-        {(["venda", "comandas", "estoque", "hoje", "config"] as Tab[]).map((t) => (
-          <button
-            key={t}
-            onClick={() => setTab(t)}
-            style={{
-              fontWeight: tab === t ? "bold" : "normal",
-              backgroundColor: tab === t ? BRAND.accentColor : "transparent",
-              color: tab === t ? BRAND.primaryColor : "#fff",
-              border: "1px solid " + BRAND.accentColor,
-            }}
-          >
-            {t === "venda" && "Venda"}
-            {t === "comandas" && "Comandas"}
-            {t === "estoque" && "Estoque"}
-            {t === "hoje" && "Hoje"}
-            {t === "config" && "Config"}
+      <header className="app-header">
+        <img src={logo} alt={BRAND.name} className="app-logo" />
+        {(Object.keys(TAB_LABELS) as Tab[]).map((t) => (
+          <button key={t} className={`tab-btn ${tab === t ? "active" : ""}`} onClick={() => setTab(t)}>
+            {TAB_LABELS[t]}
           </button>
         ))}
-        <span style={{ marginLeft: "auto" }}>{session.name}</span>
-        <button onClick={() => setSession(null)}>Sair</button>
+        <span style={{ marginLeft: "auto", opacity: 0.9 }}>{session.name}</span>
+        <button className="btn-ghost" style={{ color: "#fff" }} onClick={() => setSession(null)}>
+          Sair
+        </button>
       </header>
 
       <div style={{ flex: 1, overflow: "auto" }}>

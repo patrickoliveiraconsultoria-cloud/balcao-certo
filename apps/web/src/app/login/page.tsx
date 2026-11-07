@@ -33,11 +33,11 @@ export default function LoginPage() {
       className="flex min-h-screen items-center justify-center p-6"
       style={{ backgroundColor: "var(--color-brand-primary, #18181b)" }}
     >
-      <form onSubmit={handleSubmit} className="w-full max-w-sm space-y-4 rounded-lg bg-white p-8 shadow-lg">
-        <div className="flex flex-col items-center gap-2">
+      <form onSubmit={handleSubmit} className="card w-full max-w-sm space-y-4 p-8">
+        <div className="flex flex-col items-center gap-3">
           {logoSrc && (
             // eslint-disable-next-line @next/next/no-img-element -- external, store-configurable URL
-            <img src={logoSrc} alt={branding?.name ?? "Logo"} width={140} height={100} className="object-contain" />
+            <img src={logoSrc} alt={branding?.name ?? "Logo"} width={140} height={100} className="rounded-lg object-contain" />
           )}
           <h1 className="text-lg font-semibold">{branding?.name ?? "Painel de gestão"}</h1>
         </div>
@@ -73,12 +73,7 @@ export default function LoginPage() {
 
         {error && <p className="text-sm text-red-600">{error}</p>}
 
-        <button
-          type="submit"
-          disabled={loading}
-          className="w-full rounded px-3 py-2 font-medium text-white disabled:opacity-50"
-          style={{ backgroundColor: "var(--color-brand-accent, #000)" }}
-        >
+        <button type="submit" disabled={loading} className="btn-brand w-full">
           {loading ? "Entrando..." : "Entrar"}
         </button>
       </form>

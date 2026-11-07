@@ -61,15 +61,15 @@ export default function TerminalsPage() {
       <Header />
       <h1 className="text-xl font-semibold">Terminais (caixas)</h1>
 
-      <form onSubmit={handleCreate} className="flex gap-2">
+      <form onSubmit={handleCreate} className="card flex gap-2 p-5">
         <input
           placeholder="Nome do caixa (ex: Caixa 1)"
           value={label}
           onChange={(e) => setLabel(e.target.value)}
-          className="flex-1 rounded border px-2 py-1"
+          className="flex-1 rounded border px-3 py-2"
           required
         />
-        <button type="submit" className="rounded bg-black px-3 py-1 text-white">
+        <button type="submit" className="btn-brand">
           Cadastrar
         </button>
       </form>
@@ -77,32 +77,34 @@ export default function TerminalsPage() {
       {error && <p className="text-sm text-red-600">{error}</p>}
 
       {created && (
-        <div className="rounded border border-amber-400 bg-amber-50 p-4 text-sm">
+        <div className="card space-y-1 border-amber-300 bg-amber-50 p-4 text-sm">
           <p className="font-medium">
             Terminal &quot;{created.label}&quot; cadastrado. Copie o ID e a chave abaixo para configurar no PDV —
             a chave não será mostrada de novo.
           </p>
-          <p className="mt-2 font-mono">ID: {created.id}</p>
-          <p className="font-mono">Chave: {created.apiKey}</p>
+          <p className="font-mono text-xs">ID: {created.id}</p>
+          <p className="font-mono text-xs">Chave: {created.apiKey}</p>
         </div>
       )}
 
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b text-left">
-            <th className="py-1">Nome</th>
-            <th className="py-1">Último sync</th>
-          </tr>
-        </thead>
-        <tbody>
-          {terminals.map((t) => (
-            <tr key={t.id} className="border-b">
-              <td className="py-1">{t.label}</td>
-              <td className="py-1">{t.lastSyncAt ? new Date(t.lastSyncAt).toLocaleString("pt-BR") : "nunca"}</td>
+      <div className="card overflow-hidden p-0">
+        <table className="w-full">
+          <thead>
+            <tr className="border-b bg-zinc-50 text-left">
+              <th className="px-3 py-2">Nome</th>
+              <th className="px-3 py-2">Último sync</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {terminals.map((t) => (
+              <tr key={t.id} className="border-b last:border-0">
+                <td className="px-3 py-2">{t.label}</td>
+                <td className="px-3 py-2">{t.lastSyncAt ? new Date(t.lastSyncAt).toLocaleString("pt-BR") : "nunca"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </main>
   );
 }

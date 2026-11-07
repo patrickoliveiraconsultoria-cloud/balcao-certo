@@ -57,62 +57,75 @@ export function OpenTabsScreen() {
   }
 
   return (
-    <div style={{ display: "flex", gap: 16, padding: 16 }}>
-      <div style={{ flex: 1 }}>
+    <div style={{ display: "flex", gap: 20, padding: 20 }}>
+      <div style={{ flex: 1 }} className="card stack">
         <h2>Comandas abertas</h2>
-        <ul style={{ listStyle: "none", padding: 0 }}>
-          {sales.map((s) => (
-            <li key={s.id}>
-              <button
-                onClick={() => setSelected(s)}
-                style={{ width: "100%", textAlign: "left", padding: 8, fontWeight: selected?.id === s.id ? "bold" : "normal" }}
-              >
-                {s.tabLabel ?? "Comanda"} — R$ {s.runningTotal.toFixed(2)}
-              </button>
-            </li>
-          ))}
-          {sales.length === 0 && <p>Nenhuma comanda aberta.</p>}
-        </ul>
+        {sales.length === 0 && <p style={{ color: "var(--text-muted)" }}>Nenhuma comanda aberta.</p>}
+        {sales.map((s) => (
+          <button
+            key={s.id}
+            onClick={() => setSelected(s)}
+            className={selected?.id === s.id ? "btn-primary" : undefined}
+            style={{ width: "100%", textAlign: "left", display: "flex", justifyContent: "space-between" }}
+          >
+            <span>{s.tabLabel ?? "Comanda"}</span>
+            <span style={{ fontWeight: 700 }}>R$ {s.runningTotal.toFixed(2)}</span>
+          </button>
+        ))}
       </div>
 
       {selected && (
-        <div style={{ flex: 2, borderLeft: "1px solid #ccc", paddingLeft: 16 }}>
-          <h2>{selected.tabLabel ?? "Comanda"}</h2>
-          <p>Total parcial: R$ {selected.runningTotal.toFixed(2)}</p>
+        <div style={{ flex: 2 }} className="card stack">
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <h2>{selected.tabLabel ?? "Comanda"}</h2>
+            <span style={{ fontSize: "1.4rem", fontWeight: 700, color: "var(--brand-primary)" }}>
+              R$ {selected.runningTotal.toFixed(2)}
+            </span>
+          </div>
 
-          <input
-            placeholder="Bipe o código de barras ou digite o nome..."
-            value={query}
-            onChange={(e) => handleSearch(e.target.value)}
-            style={{ width: "100%", padding: 8 }}
-          />
-          {results.length > 0 && (
-            <ul style={{ border: "1px solid #ccc", margin: 0, padding: 0, listStyle: "none" }}>
-              {results.map((p) => (
-                <li key={p.id}>
-                  <button onClick={() => addItem(p)} style={{ width: "100%", textAlign: "left", padding: 8 }}>
-                    {p.name} — R$ {p.priceSale.toFixed(2)}
+          <div style={{ position: "relative" }}>
+            <input
+              placeholder="Bipe o código de barras ou digite o nome..."
+              value={query}
+              onChange={(e) => handleSearch(e.target.value)}
+              style={{ width: "100%" }}
+            />
+            {results.length > 0 && (
+              <div
+                className="card"
+                style={{ position: "absolute", top: "100%", left: 0, right: 0, zIndex: 10, padding: 6, marginTop: 4 }}
+              >
+                {results.map((p) => (
+                  <button
+                    key={p.id}
+                    className="btn-ghost"
+                    onClick={() => addItem(p)}
+                    style={{ width: "100%", textAlign: "left", display: "flex", justifyContent: "space-between" }}
+                  >
+                    <span>{p.name}</span>
+                    <span style={{ color: "var(--text-muted)" }}>R$ {p.priceSale.toFixed(2)}</span>
                   </button>
-                </li>
-              ))}
-            </ul>
-          )}
+                ))}
+              </div>
+            )}
+          </div>
 
-          <div style={{ marginTop: 16 }}>
+          <div className="row">
             <input
               type="number"
               placeholder={`Valor recebido (padrão R$ ${selected.runningTotal.toFixed(2)})`}
               value={paymentAmount}
               onChange={(e) => setPaymentAmount(e.target.value)}
+              style={{ flex: 1 }}
             />
-            <button onClick={closeTab} style={{ marginLeft: 8 }}>
+            <button className="btn-primary" onClick={closeTab}>
               Fechar comanda e pagar
             </button>
           </div>
         </div>
       )}
 
-      {message && <p>{message}</p>}
+      {message && <p style={{ color: "var(--brand-primary)", fontWeight: 500 }}>{message}</p>}
     </div>
   );
 }
