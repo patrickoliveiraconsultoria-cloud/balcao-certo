@@ -107,6 +107,32 @@ pub struct CashSummary {
     pub lines: Vec<CashLine>,
     /// Troco inicial do turno aberto (já somado na linha "cash"); 0 se não há abertura.
     pub opening_amount: f64,
+    /// Como o esperado em dinheiro foi composto (troco + vendas + aportes − retiradas).
+    pub cash_breakdown: CashBreakdown,
+    /// Aportes/retiradas do turno, um por um, pro atendente conferir.
+    pub movements: Vec<CashMovementRow>,
+    /// Fiado lançado no turno — fora da conferência (não é dinheiro na gaveta).
+    pub on_account_total: f64,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct CashBreakdown {
+    pub opening: f64,
+    pub cash_sales: f64,
+    pub deposits: f64,
+    pub withdrawals: f64,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct CashMovementRow {
+    #[serde(rename = "type")]
+    pub movement_type: String,
+    pub amount: f64,
+    pub description: Option<String>,
+    pub created_at: String,
+    pub employee_name: Option<String>,
 }
 
 #[derive(Debug, Serialize, Clone)]
@@ -151,6 +177,9 @@ pub struct CloseRegisterInput {
     #[serde(default)]
     pub employee_id: Option<String>,
     pub lines: Vec<CountedLineInput>,
+    /// Justificativa — obrigatória quando alguma linha tem diferença.
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Serialize, Clone)]

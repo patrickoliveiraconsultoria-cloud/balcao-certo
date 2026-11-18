@@ -53,7 +53,7 @@ const SECTIONS: { label: string; items: { href: string; label: string; icon: typ
       { href: "/reconciliation", label: "Conciliação", icon: Landmark },
       { href: "/dre", label: "DRE", icon: PieChart },
       { href: "/reports", label: "Relatórios", icon: BarChart3 },
-      { href: "/financial-settings", label: "Plano de contas e taxas", icon: Settings },
+      { href: "/financial-settings", label: "Configurações", icon: Settings },
     ],
   },
   {

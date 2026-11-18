@@ -3,6 +3,7 @@
 import type { AccountPayableReceivable } from "@pata-beer/shared-types";
 import { useEffect, useState } from "react";
 import { useBranding } from "@/components/BrandingProvider";
+import { CashDiscrepancyCard } from "@/components/dashboard/CashDiscrepancyCard";
 import { KpiCard } from "@/components/dashboard/KpiCard";
 import { LowStockCard } from "@/components/dashboard/LowStockCard";
 import { PaymentMethodChart } from "@/components/dashboard/PaymentMethodChart";
@@ -11,17 +12,21 @@ import { TopProductsChart } from "@/components/dashboard/TopProductsChart";
 import { UpcomingAccountsCard } from "@/components/dashboard/UpcomingAccountsCard";
 import { getAccountsSummary, listAccounts, type AccountsSummary } from "@/lib/api";
 import {
+  getCashDiscrepancies,
   getLowStock,
   getSalesByDay,
   getSalesByMethod,
   getSummary,
   getTopProducts,
+  type CashDiscrepancy,
   type DashboardSummary,
   type LowStockItem,
   type SalesByDayPoint,
   type SalesByMethod,
   type TopProduct,
 } from "@/lib/dashboard";
+
+const DISCREPANCY_DAYS = 30;
 
 function greeting() {
   const hour = new Date().getHours();
@@ -40,6 +45,7 @@ export default function Home() {
   const [accountsSummary, setAccountsSummary] = useState<AccountsSummary | null>(null);
   const [upcomingAccounts, setUpcomingAccounts] = useState<AccountPayableReceivable[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [discrepancies, setDiscrepancies] = useState<CashDiscrepancy[] | null>(null);
 
   useEffect(() => {
     Promise.all([
@@ -61,6 +67,10 @@ export default function Home() {
         setUpcomingAccounts(accounts.slice(0, 5));
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Erro ao carregar o dashboard"));
+    // Separado do Promise.all: um alerta que falhe não pode derrubar o dashboard inteiro.
+    getCashDiscrepancies(DISCREPANCY_DAYS)
+      .then(setDiscrepancies)
+      .catch(() => setDiscrepancies(null));
   }, []);
 
   const todayRaw = new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
@@ -78,6 +88,8 @@ export default function Home() {
       </div>
 
       {error && <p className="text-sm text-red-600">{error}</p>}
+
+      <CashDiscrepancyCard items={discrepancies} days={DISCREPANCY_DAYS} />
 
       {summary && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

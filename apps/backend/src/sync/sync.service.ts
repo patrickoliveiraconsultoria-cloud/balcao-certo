@@ -147,8 +147,8 @@ export class SyncService {
         if (!storeId) throw new Error(`Terminal ${terminalId} não encontrado`);
 
         await client.query(
-          `INSERT INTO cash_closing (id, store_id, terminal_id, employee_id, period_start, period_end, created_at, opening_id, opening_amount)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+          `INSERT INTO cash_closing (id, store_id, terminal_id, employee_id, period_start, period_end, created_at, opening_id, opening_amount, note)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
            ON CONFLICT (id) DO NOTHING`,
           [
             event.aggregateId,
@@ -160,6 +160,7 @@ export class SyncService {
             p.createdAt,
             p.openingId ?? null,
             p.openingAmount ?? null,
+            p.note ?? null,
           ],
         );
 

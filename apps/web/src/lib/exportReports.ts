@@ -143,7 +143,7 @@ export async function exportReportsToExcel(data: ReportExportData) {
 
   addSheet(
     "Fechamento de caixa",
-    ["Data", "Terminal", "Aberto por", "Troco inicial", "Fechado por", "Forma", "Bandeira", "Esperado", "Contado", "Diferença"],
+    ["Data", "Terminal", "Aberto por", "Troco inicial", "Fechado por", "Forma", "Bandeira", "Esperado", "Contado", "Diferença", "Justificativa"],
     data.cashClosings.flatMap((c) =>
       c.lines.map((l) => [
         new Date(c.createdAt).toLocaleString("pt-BR"),
@@ -156,6 +156,7 @@ export async function exportReportsToExcel(data: ReportExportData) {
         l.expectedAmount,
         l.countedAmount,
         l.difference,
+        c.note ?? "",
       ]),
     ),
   );

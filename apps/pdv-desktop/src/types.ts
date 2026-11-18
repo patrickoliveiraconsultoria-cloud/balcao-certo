@@ -101,6 +101,10 @@ export interface CashSummary {
   lines: CashLine[];
   /** Troco inicial do turno aberto — já incluído no esperado da linha Dinheiro. */
   openingAmount: number;
+  cashBreakdown: { opening: number; cashSales: number; deposits: number; withdrawals: number };
+  movements: { type: "deposit" | "withdrawal"; amount: number; description: string | null; createdAt: string; employeeName: string | null }[];
+  /** Fiado do turno — fora da conferência. */
+  onAccountTotal: number;
 }
 
 export interface CashOpening {

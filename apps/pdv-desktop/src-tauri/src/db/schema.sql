@@ -170,7 +170,8 @@ CREATE TABLE IF NOT EXISTS cash_closing (
   period_end    TEXT NOT NULL,
   employee_id   TEXT,
   created_at    TEXT NOT NULL,
-  opening_id    TEXT REFERENCES cash_opening(id)
+  opening_id    TEXT REFERENCES cash_opening(id),
+  note          TEXT -- justificativa, obrigatória quando há diferença
 );
 
 CREATE TABLE IF NOT EXISTS cash_closing_line (

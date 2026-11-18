@@ -318,12 +318,13 @@ export class ReportsService {
       opened_by_name: string | null;
       opened_at: Date | null;
       opening_amount: string | null;
+      note: string | null;
       period_start: Date;
       period_end: Date;
       created_at: Date;
     }>(
       `SELECT cc.id, t.label AS terminal_label, u.name AS employee_name,
-              ou.name AS opened_by_name, co.opened_at, COALESCE(cc.opening_amount, co.amount) AS opening_amount,
+              ou.name AS opened_by_name, co.opened_at, COALESCE(cc.opening_amount, co.amount) AS opening_amount, cc.note,
               cc.period_start, cc.period_end, cc.created_at
        FROM cash_closing cc
        JOIN terminal t ON t.id = cc.terminal_id
@@ -356,6 +357,7 @@ export class ReportsService {
       openedByName: c.opened_by_name,
       openedAt: c.opened_at?.toISOString() ?? null,
       openingAmount: c.opening_amount != null ? Number(c.opening_amount) : null,
+      note: c.note,
       periodStart: c.period_start.toISOString(),
       periodEnd: c.period_end.toISOString(),
       createdAt: c.created_at.toISOString(),

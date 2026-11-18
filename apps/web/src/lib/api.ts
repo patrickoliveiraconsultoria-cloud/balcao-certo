@@ -536,3 +536,25 @@ export function getPurchasesBySupplier(filters?: { from?: string; to?: string })
   const query = params.toString();
   return authedFetch(`/reports/purchases-by-supplier${query ? `?${query}` : ""}`);
 }
+
+// ---- E-mail automático do fechamento de caixa ----
+
+export interface ClosingEmailSettings {
+  recipients: string[];
+  /** SMTP_HOST/USER/PASS presentes no .env do backend. */
+  smtpConfigured: boolean;
+  /** Fechamentos que esgotaram as tentativas de envio. */
+  failedCount: number;
+  lastError: string | null;
+}
+
+export const getClosingEmailSettings = (): Promise<ClosingEmailSettings> => authedFetch("/settings/closing-email");
+
+export const updateClosingEmailRecipients = (recipients: string[]): Promise<ClosingEmailSettings> =>
+  authedFetch("/settings/closing-email", { method: "PUT", body: JSON.stringify({ recipients }) });
+
+export const sendClosingEmailTest = (): Promise<{ sentTo: string[] }> =>
+  authedFetch("/settings/closing-email/test", { method: "POST" });
+
+export const retryFailedClosingEmails = (): Promise<{ requeued: number }> =>
+  authedFetch("/settings/closing-email/retry", { method: "POST" });

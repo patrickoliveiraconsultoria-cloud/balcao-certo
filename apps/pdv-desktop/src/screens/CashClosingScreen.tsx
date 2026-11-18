@@ -1,34 +1,30 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
+import { CARD_BRANDS, METHOD_LABELS, paymentLabel } from "../components/PaymentPanel";
 import type { CardBrand, CashSummary, CloseRegisterResult, PaymentInput, UserSession } from "../types";
-
-const METHOD_LABELS: Record<PaymentInput["method"], string> = {
-  cash: "Dinheiro",
-  pix: "Pix",
-  debit: "Débito",
-  credit: "Crédito",
-  on_account: "Fiado",
-};
-
-const BRAND_LABELS: Record<CardBrand, string> = {
-  visa: "Visa",
-  mastercard: "Mastercard",
-  elo: "Elo",
-  amex: "Amex",
-  hipercard: "Hipercard",
-  outra: "Outra",
-};
 
 interface Row {
   method: PaymentInput["method"];
   cardBrand: CardBrand | null;
   expectedAmount: number;
+  /** Vazio até o atendente contar — contagem cega, sem o esperado pré-preenchido. */
   countedAmount: string;
+  /** Linha adicionada à mão (forma que o sistema não esperava). */
+  manual?: boolean;
 }
 
-function rowLabel(r: { method: PaymentInput["method"]; cardBrand: CardBrand | null }) {
-  const method = METHOD_LABELS[r.method] ?? r.method;
-  return r.cardBrand ? `${method} · ${BRAND_LABELS[r.cardBrand] ?? r.cardBrand}` : method;
+const brl = (n: number) => `R$ ${n.toFixed(2)}`;
+const time = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+const parseAmount = (v: string) => Number(v.replace(",", "."));
+
+function diffText(diff: number) {
+  if (Math.abs(diff) < 0.005) return "bateu";
+  return diff < 0 ? `falta ${brl(Math.abs(diff))}` : `sobra ${brl(diff)}`;
+}
+
+function diffColor(diff: number) {
+  if (Math.abs(diff) < 0.005) return "var(--success)";
+  return "var(--danger)";
 }
 
 export function CashClosingScreen({ session, onClosed }: { session: UserSession | null; onClosed?: () => void }) {
@@ -36,6 +32,7 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
   const [rows, setRows] = useState<Row[]>([]);
   const [addMethod, setAddMethod] = useState<PaymentInput["method"]>("cash");
   const [addBrand, setAddBrand] = useState<CardBrand | "">("");
+  const [note, setNote] = useState("");
   const [result, setResult] = useState<CloseRegisterResult | null>(null);
   const [closing, setClosing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,12 +44,17 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
   const [movementError, setMovementError] = useState<string | null>(null);
   const [movementDone, setMovementDone] = useState<string | null>(null);
 
-  async function refresh() {
+  async function refresh(keepCounted = false) {
     try {
       const s = await invoke<CashSummary>("get_cash_summary");
       setSummary(s);
-      setRows(s.lines.map((l) => ({ ...l, countedAmount: l.expectedAmount.toFixed(2) })));
-      setResult(null);
+      setRows((prev) => {
+        const counted = (m: string, b: CardBrand | null) =>
+          keepCounted ? prev.find((r) => r.method === m && r.cardBrand === b)?.countedAmount ?? "" : "";
+        const expected: Row[] = s.lines.map((l) => ({ ...l, countedAmount: counted(l.method, l.cardBrand) }));
+        const manual = keepCounted ? prev.filter((r) => r.manual && !expected.some((e) => e.method === r.method && e.cardBrand === r.cardBrand)) : [];
+        return [...expected, ...manual];
+      });
       setError(null);
     } catch (err) {
       setError(typeof err === "string" ? err : "Erro ao carregar resumo do caixa");
@@ -70,7 +72,10 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
   function addRow() {
     const cardBrand = addMethod === "debit" || addMethod === "credit" ? (addBrand || "outra") : null;
     if (rows.some((r) => r.method === addMethod && r.cardBrand === cardBrand)) return;
-    setRows((prev) => [...prev, { method: addMethod, cardBrand: cardBrand as CardBrand | null, expectedAmount: 0, countedAmount: "0" }]);
+    setRows((prev) => [
+      ...prev,
+      { method: addMethod, cardBrand: cardBrand as CardBrand | null, expectedAmount: 0, countedAmount: "", manual: true },
+    ]);
     setAddBrand("");
   }
 
@@ -78,12 +83,14 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
     setRows((prev) => prev.filter((_, i) => i !== index));
   }
 
+  const allCounted = rows.length > 0 && rows.every((r) => r.countedAmount.trim() !== "" && Number.isFinite(parseAmount(r.countedAmount)));
   const totalExpected = rows.reduce((sum, r) => sum + r.expectedAmount, 0);
-  const totalCounted = rows.reduce((sum, r) => sum + (Number(r.countedAmount) || 0), 0);
-  const totalDiff = totalCounted - totalExpected;
+  const totalCounted = rows.reduce((sum, r) => sum + (parseAmount(r.countedAmount) || 0), 0);
+  const hasDifference = allCounted && rows.some((r) => Math.abs(parseAmount(r.countedAmount) - r.expectedAmount) >= 0.005);
+  const canClose = allCounted && (!hasDifference || note.trim().length > 0) && !closing;
 
   async function handleMovementSubmit() {
-    const amount = Number(movementAmount.replace(",", "."));
+    const amount = parseAmount(movementAmount);
     if (!amount || amount <= 0) {
       setMovementError("Informe um valor maior que zero");
       return;
@@ -105,12 +112,12 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
       });
       setMovementDone(
         movementType === "deposit"
-          ? `Aporte de R$ ${amount.toFixed(2)} registrado.`
-          : `Retirada de R$ ${amount.toFixed(2)} registrada${movementDescription.trim() ? " e lançada no financeiro" : ""}.`,
+          ? `Aporte de ${brl(amount)} registrado.`
+          : `Retirada de ${brl(amount)} registrada${movementDescription.trim() ? " e lançada no financeiro" : ""}.`,
       );
       setMovementAmount("");
       setMovementDescription("");
-      await refresh();
+      await refresh(true);
     } catch (err) {
       setMovementError(typeof err === "string" ? err : "Erro ao registrar movimento de caixa");
     } finally {
@@ -125,14 +132,16 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
       const closeResult = await invoke<CloseRegisterResult>("close_register", {
         input: {
           employeeId: session?.id ?? null,
+          note: note.trim() || null,
           lines: rows.map((r) => ({
             method: r.method,
             cardBrand: r.cardBrand,
-            countedAmount: Number(r.countedAmount) || 0,
+            countedAmount: parseAmount(r.countedAmount) || 0,
           })),
         },
       });
       await refresh();
+      setNote("");
       setResult(closeResult);
       onClosed?.();
     } catch (err) {
@@ -142,46 +151,95 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
     }
   }
 
+  const b = summary?.cashBreakdown;
+
   return (
-    <div style={{ padding: 20, maxWidth: 720 }} className="stack">
+    <div style={{ padding: 20, maxWidth: 820 }} className="stack">
       <h2>Fechamento de caixa</h2>
       {summary && (
         <p style={{ color: "var(--text-muted)", fontSize: "0.85rem", margin: 0 }}>
-          Período: {new Date(summary.periodStart).toLocaleString("pt-BR")} até{" "}
-          {new Date(summary.periodEnd).toLocaleString("pt-BR")}
+          Período: {new Date(summary.periodStart).toLocaleString("pt-BR")} até {new Date(summary.periodEnd).toLocaleString("pt-BR")}
         </p>
       )}
-      {summary && summary.openingAmount > 0 && (
-        <p style={{ fontSize: "0.85rem", margin: 0 }}>
-          O esperado em <strong>Dinheiro</strong> já inclui o troco inicial de{" "}
-          <strong>R$ {summary.openingAmount.toFixed(2)}</strong> da abertura do caixa.
-        </p>
+
+      {result && (
+        <div className="card" style={{ borderColor: "var(--brand-accent)" }}>
+          <p style={{ fontWeight: 700, margin: 0 }}>Caixa fechado ✓</p>
+          <div className="stack" style={{ gap: 4, marginTop: 8 }}>
+            {result.lines.map((l, i) => (
+              <div key={i} className="row" style={{ justifyContent: "space-between" }}>
+                <span>{paymentLabel(l)}</span>
+                <span style={{ color: diffColor(l.difference), fontWeight: 600 }}>{diffText(l.difference)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
 
       {error && <p style={{ color: "var(--danger)" }}>{error}</p>}
 
+      {/* 1. Como o dinheiro esperado na gaveta foi composto */}
+      {b && (
+        <div className="card stack" style={{ gap: 6 }}>
+          <h3 style={{ margin: 0 }}>Dinheiro esperado na gaveta</h3>
+          <BreakdownLine label="Troco inicial (abertura)" value={b.opening} />
+          <BreakdownLine label="Vendas em dinheiro" value={b.cashSales} sign="+" />
+          <BreakdownLine label="Aportes" value={b.deposits} sign="+" />
+          <BreakdownLine label="Retiradas" value={b.withdrawals} sign="−" />
+          <div className="row" style={{ justifyContent: "space-between", borderTop: "1px solid var(--border)", paddingTop: 6, fontWeight: 700 }}>
+            <span>Esperado em dinheiro</span>
+            <span>{brl(b.opening + b.cashSales + b.deposits - b.withdrawals)}</span>
+          </div>
+        </div>
+      )}
+
+      {/* 2. Aportes e retiradas do turno, um por um, + lançar novo */}
       <div className="card stack" style={{ gap: 10 }}>
+        <h3 style={{ margin: 0 }}>Aportes e retiradas do turno</h3>
+        {summary && summary.movements.length === 0 && (
+          <p style={{ margin: 0, color: "var(--text-muted)" }}>Nenhum aporte ou retirada neste turno.</p>
+        )}
+        {summary && summary.movements.length > 0 && (
+          <table>
+            <thead>
+              <tr>
+                <th>Hora</th>
+                <th>Tipo</th>
+                <th>Descrição</th>
+                <th>Por</th>
+                <th className="num">Valor</th>
+              </tr>
+            </thead>
+            <tbody>
+              {summary.movements.map((m, i) => (
+                <tr key={i}>
+                  <td>{time(m.createdAt)}</td>
+                  <td>{m.type === "deposit" ? "Aporte" : "Retirada"}</td>
+                  <td>{m.description ?? "—"}</td>
+                  <td>{m.employeeName ?? "—"}</td>
+                  <td className="num" style={{ fontWeight: 600 }}>
+                    {m.type === "deposit" ? "+" : "−"} {brl(m.amount)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+
         <div className="row" style={{ gap: 8 }}>
-          <button
-            className={movementType === "deposit" ? "btn-primary" : "btn-ghost"}
-            onClick={() => {
-              setMovementType("deposit");
-              setMovementDone(null);
-              setMovementError(null);
-            }}
-          >
-            Aporte
-          </button>
-          <button
-            className={movementType === "withdrawal" ? "btn-primary" : "btn-ghost"}
-            onClick={() => {
-              setMovementType("withdrawal");
-              setMovementDone(null);
-              setMovementError(null);
-            }}
-          >
-            Retirada
-          </button>
+          {(["deposit", "withdrawal"] as const).map((t) => (
+            <button
+              key={t}
+              className={movementType === t ? "btn-primary" : "btn-ghost"}
+              onClick={() => {
+                setMovementType(t);
+                setMovementDone(null);
+                setMovementError(null);
+              }}
+            >
+              {t === "deposit" ? "Aporte" : "Retirada"}
+            </button>
+          ))}
         </div>
         <div className="row" style={{ gap: 8, alignItems: "flex-start" }}>
           <input
@@ -194,9 +252,7 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
           />
           <input
             type="text"
-            placeholder={
-              movementType === "withdrawal" ? "Descrição (ex.: pagamento fornecedor gelo)" : "Descrição (opcional)"
-            }
+            placeholder={movementType === "withdrawal" ? "Descrição (ex.: pagamento fornecedor gelo)" : "Descrição (opcional)"}
             value={movementDescription}
             onChange={(e) => setMovementDescription(e.target.value)}
             style={{ flex: 1, minWidth: 220 }}
@@ -214,119 +270,159 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
         {movementDone && <p style={{ color: "var(--success)", margin: 0 }}>{movementDone}</p>}
       </div>
 
-      <div className="card" style={{ padding: 0, overflow: "hidden" }}>
-        <table>
-          <thead>
-            <tr>
-              <th>Forma</th>
-              <th>Esperado</th>
-              <th>Contado</th>
-              <th>Diferença</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 && (
+      {/* 3. Conferência — contagem cega */}
+      <div className="card stack" style={{ gap: 10 }}>
+        <h3 style={{ margin: 0 }}>Conferência</h3>
+        <p style={{ margin: 0, color: "var(--text-muted)", fontSize: "0.85rem" }}>
+          Conte a gaveta e some os comprovantes da maquininha por forma e bandeira, e digite o que contou. A diferença
+          aparece depois que você digita.
+        </p>
+        <div style={{ overflow: "hidden", border: "1px solid var(--border)", borderRadius: "var(--radius)" }}>
+          <table>
+            <thead>
               <tr>
-                <td colSpan={5} style={{ textAlign: "center", color: "var(--text-muted)", padding: 24 }}>
-                  Nenhuma venda nesse período ainda.
-                </td>
+                <th>Forma</th>
+                <th className="num">Esperado</th>
+                <th>Contado</th>
+                <th>Diferença</th>
+                <th></th>
               </tr>
-            )}
-            {rows.map((r, i) => {
-              const diff = (Number(r.countedAmount) || 0) - r.expectedAmount;
-              return (
-                <tr key={`${r.method}-${r.cardBrand ?? ""}`}>
-                  <td>{rowLabel(r)}</td>
-                  <td>R$ {r.expectedAmount.toFixed(2)}</td>
-                  <td>
-                    <input
-                      type="number"
-                      step="0.01"
-                      value={r.countedAmount}
-                      onChange={(e) => updateCounted(i, e.target.value)}
-                      style={{ width: 100 }}
-                    />
-                  </td>
-                  <td
-                    style={{
-                      fontWeight: 700,
-                      color: diff === 0 ? "var(--success)" : diff < 0 ? "var(--danger)" : "var(--brand-primary)",
-                    }}
-                  >
-                    {diff === 0 ? "bateu" : diff < 0 ? `falta R$ ${Math.abs(diff).toFixed(2)}` : `sobra R$ ${diff.toFixed(2)}`}
-                  </td>
-                  <td>
-                    <button className="btn-ghost" onClick={() => removeRow(i)}>
-                      ✕
-                    </button>
+            </thead>
+            <tbody>
+              {rows.length === 0 && (
+                <tr>
+                  <td colSpan={5} style={{ textAlign: "center", color: "var(--text-muted)", padding: 24 }}>
+                    Nada a conferir neste turno ainda.
                   </td>
                 </tr>
-              );
-            })}
-          </tbody>
-          {rows.length > 0 && (
-            <tfoot>
-              <tr style={{ fontWeight: 700 }}>
-                <td>Total</td>
-                <td>R$ {totalExpected.toFixed(2)}</td>
-                <td>R$ {totalCounted.toFixed(2)}</td>
-                <td style={{ color: totalDiff === 0 ? "var(--success)" : "var(--danger)" }}>
-                  {totalDiff === 0 ? "bateu" : totalDiff < 0 ? `falta R$ ${Math.abs(totalDiff).toFixed(2)}` : `sobra R$ ${totalDiff.toFixed(2)}`}
-                </td>
-                <td></td>
-              </tr>
-            </tfoot>
-          )}
-        </table>
-      </div>
+              )}
+              {rows.map((r, i) => {
+                const filled = r.countedAmount.trim() !== "";
+                const diff = (parseAmount(r.countedAmount) || 0) - r.expectedAmount;
+                return (
+                  <tr key={`${r.method}-${r.cardBrand ?? ""}`}>
+                    <td>
+                      {paymentLabel(r)}
+                      {r.manual && <small style={{ display: "block", color: "var(--text-muted)" }}>adicionada à mão</small>}
+                    </td>
+                    <td className="num">{brl(r.expectedAmount)}</td>
+                    <td>
+                      <input
+                        type="number"
+                        step="0.01"
+                        placeholder="contado"
+                        value={r.countedAmount}
+                        onChange={(e) => updateCounted(i, e.target.value)}
+                        style={{ width: 110 }}
+                      />
+                    </td>
+                    <td style={{ fontWeight: 700, color: filled ? diffColor(diff) : "var(--text-muted)" }}>
+                      {filled ? diffText(diff) : "—"}
+                    </td>
+                    <td>
+                      {r.manual && (
+                        <button className="btn-ghost" onClick={() => removeRow(i)} title="Remover linha adicionada">
+                          ✕
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            {allCounted && (
+              <tfoot>
+                <tr style={{ fontWeight: 700 }}>
+                  <td>Total</td>
+                  <td className="num">{brl(totalExpected)}</td>
+                  <td>{brl(totalCounted)}</td>
+                  <td style={{ color: diffColor(totalCounted - totalExpected) }}>{diffText(totalCounted - totalExpected)}</td>
+                  <td></td>
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
 
-      <div className="row">
-        <select value={addMethod} onChange={(e) => setAddMethod(e.target.value as PaymentInput["method"])}>
-          {(Object.keys(METHOD_LABELS) as PaymentInput["method"][])
-            .filter((m) => m !== "on_account")
-            .map((m) => (
-              <option key={m} value={m}>
-                {METHOD_LABELS[m]}
-              </option>
-            ))}
-        </select>
-        {(addMethod === "debit" || addMethod === "credit") && (
-          <select value={addBrand} onChange={(e) => setAddBrand(e.target.value as CardBrand)}>
-            <option value="">Bandeira...</option>
-            {(Object.keys(BRAND_LABELS) as CardBrand[]).map((b) => (
-              <option key={b} value={b}>
-                {BRAND_LABELS[b]}
-              </option>
-            ))}
-          </select>
-        )}
-        <button onClick={addRow}>+ Adicionar linha</button>
-      </div>
-
-      <button className="btn-primary" onClick={handleClose} disabled={closing || rows.length === 0}>
-        {closing ? "Fechando..." : "Fechar caixa"}
-      </button>
-
-      {result && (
-        <div className="card" style={{ borderColor: "var(--brand-accent)" }}>
-          <p style={{ fontWeight: 700, margin: 0 }}>Caixa fechado ✓</p>
-          <div className="stack" style={{ gap: 4, marginTop: 8 }}>
-            {result.lines.map((l, i) => (
-              <div key={i} className="row" style={{ justifyContent: "space-between" }}>
-                <span>{rowLabel(l)}</span>
-                <span style={{ color: l.difference === 0 ? "var(--success)" : "var(--danger)", fontWeight: 600 }}>
-                  {l.difference === 0
-                    ? "bateu"
-                    : l.difference < 0
-                      ? `falta R$ ${Math.abs(l.difference).toFixed(2)}`
-                      : `sobra R$ ${l.difference.toFixed(2)}`}
-                </span>
-              </div>
-            ))}
+        <details>
+          <summary style={{ cursor: "pointer", color: "var(--text-muted)", fontSize: "0.85rem" }}>
+            Contei uma forma que não está na lista
+          </summary>
+          <p style={{ color: "var(--text-muted)", fontSize: "0.8rem", margin: "6px 0" }}>
+            Use quando a maquininha mostra um valor numa forma/bandeira que o sistema não esperava (ex.: venda lançada
+            como Visa, mas passou como Elo). O esperado dela é R$ 0,00 — a diferença fica registrada.
+          </p>
+          <div className="row">
+            <select value={addMethod} onChange={(e) => setAddMethod(e.target.value as PaymentInput["method"])}>
+              {(Object.keys(METHOD_LABELS) as PaymentInput["method"][])
+                .filter((m) => m !== "on_account")
+                .map((m) => (
+                  <option key={m} value={m}>
+                    {METHOD_LABELS[m]}
+                  </option>
+                ))}
+            </select>
+            {(addMethod === "debit" || addMethod === "credit") && (
+              <select value={addBrand} onChange={(e) => setAddBrand(e.target.value as CardBrand)}>
+                <option value="">Bandeira...</option>
+                {CARD_BRANDS.map((brand) => (
+                  <option key={brand.value} value={brand.value}>
+                    {brand.label}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button onClick={addRow}>+ Adicionar linha</button>
           </div>
+        </details>
+
+        {summary && summary.onAccountTotal > 0 && (
+          <p style={{ margin: 0, fontSize: "0.85rem", color: "var(--text-muted)" }}>
+            Fiado lançado no turno: <strong>{brl(summary.onAccountTotal)}</strong> — não entra na conferência (não é
+            dinheiro na gaveta); fica no saldo de cada cliente.
+          </p>
+        )}
+      </div>
+
+      {hasDifference && (
+        <div className="card stack" style={{ gap: 6, borderColor: "var(--danger)" }}>
+          <label htmlFor="closing-note" style={{ fontWeight: 600 }}>
+            O caixa tem diferença — explique o que aconteceu (obrigatório)
+          </label>
+          <textarea
+            id="closing-note"
+            rows={3}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Ex.: dei troco a mais de R$ 5,00 numa venda das 14h; venda no Elo foi registrada como Visa"
+            style={{ width: "100%", fontFamily: "inherit", fontSize: "0.95rem", padding: 8 }}
+          />
+          <span style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
+            A justificativa vai junto com o fechamento pro painel (alerta de quebra de caixa).
+          </span>
         </div>
       )}
+
+      <button className="btn-primary" onClick={handleClose} disabled={!canClose}>
+        {closing
+          ? "Fechando..."
+          : !allCounted
+            ? "Preencha o contado de todas as linhas"
+            : hasDifference && !note.trim()
+              ? "Escreva a justificativa da diferença"
+              : "Fechar caixa"}
+      </button>
+    </div>
+  );
+}
+
+function BreakdownLine({ label, value, sign }: { label: string; value: number; sign?: "+" | "−" }) {
+  return (
+    <div className="row" style={{ justifyContent: "space-between" }}>
+      <span style={{ color: "var(--text-muted)" }}>{label}</span>
+      <span style={{ fontVariantNumeric: "tabular-nums" }}>
+        {sign ?? ""} {brl(value)}
+      </span>
     </div>
   );
 }

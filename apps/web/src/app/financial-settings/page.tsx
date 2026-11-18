@@ -2,6 +2,7 @@
 
 import type { Acquirer, AcquirerFeeRule, ChartOfAccount } from "@pata-beer/shared-types";
 import { motion } from "framer-motion";
+import { ClosingEmailSection } from "@/components/ClosingEmailSection";
 import { useEffect, useState } from "react";
 import {
   createAcquirer,
@@ -40,11 +41,11 @@ const CARD_BRAND_LABEL: Record<string, string> = {
 const BRAND_METHODS = new Set(["debit", "credit_1x", "credit_installments"]);
 
 export default function FinancialSettingsPage() {
-  const [tab, setTab] = useState<"chart" | "acquirers">("chart");
+  const [tab, setTab] = useState<"chart" | "acquirers" | "closingEmail">("chart");
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 p-6 md:p-8">
-      <h1 className="font-display text-2xl">Configurações financeiras</h1>
+      <h1 className="font-display text-2xl">Configurações</h1>
 
       <div className="flex gap-2">
         <button
@@ -59,9 +60,17 @@ export default function FinancialSettingsPage() {
         >
           Adquirentes e taxas
         </button>
+        <button
+          onClick={() => setTab("closingEmail")}
+          className={`rounded px-3 py-1.5 text-sm ${tab === "closingEmail" ? "btn-brand" : "border hover:bg-zinc-50"}`}
+        >
+          E-mail do fechamento
+        </button>
       </div>
 
-      {tab === "chart" ? <ChartOfAccountsSection /> : <AcquirersSection />}
+      {tab === "chart" && <ChartOfAccountsSection />}
+      {tab === "acquirers" && <AcquirersSection />}
+      {tab === "closingEmail" && <ClosingEmailSection />}
     </div>
   );
 }

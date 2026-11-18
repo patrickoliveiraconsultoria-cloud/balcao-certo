@@ -100,6 +100,8 @@ export interface CashClosingHistoryRow {
   openedByName: string | null;
   openedAt: string | null;
   openingAmount: number | null;
+  /** Justificativa escrita no PDV quando o fechamento teve diferença. */
+  note: string | null;
   periodStart: string;
   periodEnd: string;
   createdAt: string;

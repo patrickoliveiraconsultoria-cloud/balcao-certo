@@ -142,6 +142,7 @@ export const CashClosingEventPayloadSchema = z.object({
   // Opcionais: fechamentos de PDVs anteriores à abertura de caixa não têm.
   openingId: z.string().uuid().nullable().optional(),
   openingAmount: z.number().optional(),
+  note: z.string().nullable().optional(),
 });
 
 export type CashClosingEventPayload = z.infer<typeof CashClosingEventPayloadSchema>;

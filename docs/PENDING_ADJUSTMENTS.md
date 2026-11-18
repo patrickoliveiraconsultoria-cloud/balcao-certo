@@ -18,15 +18,19 @@ Nova aba "Vendas efetuadas" no PDV: avulsas + comandas fechadas, com hora, atend
 ### 3. Tela "Hoje" (dashboard do PDV) - RESOLVIDO (2026-11-18)
 Nova tela (DashboardScreen + comando get_today_dashboard em commands/dashboard.rs): total do dia em destaque com variacao vs. ontem ate o mesmo horario, vendas fechadas, ticket medio, comandas em aberto (valor que ainda nao entrou no caixa), barras por forma de pagamento (valor + %), colunas de vendas por hora (com hover) e top 5 produtos do dia. Datas em horario local (antes vendas apos 21h caiam no dia seguinte).
 
-### 4. Fechamento de caixa - varios pontos
-- **Aporte/retirada**: precisam aparecer na propria tabela/relatorio do fechamento (hoje ficam em `cash_movement`, mas o atendente nao ve isso listado junto das formas de pagamento no momento de fechar/conferir) - incluir descricao e valor na tabela, pro atendente confirmar visualmente que o aporte/retirada foi lancado certo antes de fechar.
-- **Taxas por bandeira no fechamento**: o usuario pergunta se a tabela de formas de pagamento do fechamento realmente usa a bandeira pra abater a taxa certa, ou se agrupa tudo por "debito"/"credito" sem diferenciar. [`expected_lines()` em cash_closing.rs ja agrupa por `sp.method, sp.card_brand` - a taxa em si (Onda das "taxas por bandeira") e aplicada no momento do pagamento (ver catalog.rs `get_acquirer_fee`), nao no fechamento. Vale confirmar ao vivo que a bandeira aparece certinho na tela de fechamento e que a taxa aplicada bate com a bandeira escolhida.]
-- **Fiado na tabela de fechamento**: fiado aparece na tabela de conferencia de caixa, mas fiado nao e dinheiro que entrou no caixa fisico naquele dia - isso pode causar diferenca "falsa" no fechamento. Avaliar se fiado deveria sair da tabela de conferencia (ou ficar separado, so informativo).
-- **Botao "+ adicionar mais uma linha"**: usuario perguntou pra que serve - revisar/explicar ou remover se nao fizer sentido no fluxo atual.
-- **Fechar com diferenca**: hoje o fechamento finaliza normalmente mesmo com diferenca (sobra ou falta). Confirmar se esse e o comportamento desejado.
-- **Historico de fechamentos**: usuario perguntou se da pra acompanhar os fechamentos pelo painel. [Ja existe: Relatorios > Financeiro > "Historico de fechamento de caixa" - so confirmar que esta sendo usado/encontrado.]
-- **Red flag de quebra de caixa**: alerta no painel principal quando um fechamento der diferenca, explicando onde foi a diferenca e se foi pra mais ou pra menos, com um registro historico de "quebra de caixa" pra cruzar com a contagem de estoque depois.
-- **Envio automatico do fechamento por WhatsApp/e-mail**: toda vez que um fechamento for finalizado, enviar automaticamente. Importante: a loja tem **2 aberturas e 2 fechamentos por dia, com funcionarios diferentes** - o envio/controle precisa identificar qual turno/funcionario fechou cada um.
+### 4. Fechamento de caixa - varios pontos - RESOLVIDO (2026-11-18)
+Feito:
+- **Aporte/retirada**: listados na tela de fechamento (hora, tipo, descricao, quem lancou, valor) + bloco "Dinheiro esperado na gaveta" (troco inicial + vendas em dinheiro + aportes - retiradas).
+- **Taxas por bandeira**: confirmado - a conferencia agrupa por forma + bandeira (ex.: Credito Mastercard e Credito Visa em linhas separadas). A taxa nao entra no fechamento de proposito: confere-se o valor BRUTO, que e o que a maquininha mostra no relatorio do dia; a taxa e aplicada no sale_payment (liquido) e aparece no DRE/conciliacao.
+- **Fiado**: saiu da conferencia (nao e dinheiro na gaveta); aparece so como linha informativa.
+- **"+ adicionar linha"**: servia pra registrar forma/bandeira que a maquininha mostra e o sistema nao esperava. Mantido, mas recolhido em "Contei uma forma que nao esta na lista" com explicacao; o X so aparece em linha adicionada a mao (remover linha esperada zerava o contado sem avisar).
+- **Contagem cega**: o contado vinha pre-preenchido com o esperado - bastava clicar Fechar pra "bater", entao quebra nunca aparecia. Agora comeca vazio e todas as linhas precisam ser preenchidas.
+- **Fechar com diferenca**: continua permitido (o turno precisa terminar), mas exige justificativa escrita (validado no Rust), que sincroniza (migration 019) e aparece no historico e no alerta.
+- **Historico**: Relatorios > Financeiro > "Historico de fechamento de caixa" (agora com abertura, quem fechou e justificativa).
+- **Red flag de quebra de caixa**: card no topo do painel principal com fechamentos com diferenca nos ultimos 30 dias - onde foi (forma/bandeira, esperado x contado), sobra/falta, quem abriu/fechou e justificativa.
+- **Envio automatico por e-mail**: cada fechamento sincronizado vira um e-mail (turno, quem abriu/fechou, troco, conferencia por forma/bandeira, aportes/retiradas, justificativa; assunto ja diz se bateu). Fila no backend (notifications/closing-email.service.ts) a cada 1 min, fora do sync, ate 5 tentativas. Destinatarios em Configuracoes > "E-mail do fechamento" (com e-mail de teste e reenvio). Migration 020.
+  [ACAO DO USUARIO: preencher SMTP_HOST/PORT/USER/PASS no apps/backend/.env (ver .env.example) e reiniciar o backend; depois cadastrar os destinatarios no painel e clicar em "Enviar e-mail de teste".]
+  [WhatsApp ficou pra depois - so via API oficial da Meta (WhatsApp Business), que exige verificacao da empresa e templates aprovados.]
 
 ### 5. Vendas com estoque negativo
 Hoje o PDV libera a venda mesmo com estoque negativo (decisao de arquitetura: nunca bloquear venda por estoque desatualizado). Pedido: aparecer uma red flag no painel principal listando produtos vendidos com estoque negativo, pra conferir o estoque real desses itens.

@@ -492,6 +492,11 @@ export default function ReportsPage() {
                       {expandedClosing === c.id && (
                         <tr className="border-b bg-zinc-50">
                           <td colSpan={6} className="px-3 py-3">
+                            {c.note && (
+                              <p className="mb-2 text-xs text-zinc-600">
+                                <span className="font-medium">Justificativa:</span> <span className="italic">“{c.note}”</span>
+                              </p>
+                            )}
                             <table className="w-full text-xs">
                               <thead>
                                 <tr className="text-left text-zinc-500">

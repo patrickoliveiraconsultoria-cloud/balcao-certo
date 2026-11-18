@@ -50,6 +50,18 @@ export interface LowStockItem {
   stockMin: number;
 }
 
+export interface CashDiscrepancy {
+  id: string;
+  createdAt: string;
+  terminalLabel: string;
+  closedBy: string | null;
+  openedBy: string | null;
+  note: string | null;
+  totalDifference: number;
+  lines: { method: string; cardBrand: string | null; expectedAmount: number; countedAmount: number; difference: number }[];
+}
+
+export const getCashDiscrepancies = (days = 30) => get<CashDiscrepancy[]>(`/dashboard/cash-discrepancies?days=${days}`);
 export const getSummary = () => get<DashboardSummary>("/dashboard/summary");
 export const getSalesByDay = (days = 14) => get<SalesByDayPoint[]>(`/dashboard/sales-by-day?days=${days}`);
 export const getTopProducts = (days = 30, limit = 6) => get<TopProduct[]>(`/dashboard/top-products?days=${days}&limit=${limit}`);

@@ -113,4 +113,58 @@ export class DashboardService {
     );
     return rows.map((r) => ({ name: r.name, stock: Number(r.stock), stockMin: Number(r.stock_min) }));
   }
+
+  /**
+   * Quebras de caixa: fechamentos com diferença (sobra ou falta) em alguma
+   * linha, nos últimos `days` dias — o alerta do painel principal. Cada um
+   * traz onde foi a diferença (forma/bandeira), quem abriu/fechou o turno
+   * e a justificativa escrita no PDV. É também o histórico pra cruzar com
+   * a contagem de estoque depois.
+   */
+  async cashDiscrepancies(storeId: string, days: number) {
+    const { rows } = await this.pool.query<{
+      id: string;
+      created_at: Date;
+      terminal_label: string;
+      closed_by: string | null;
+      opened_by: string | null;
+      note: string | null;
+      lines: { method: string; cardBrand: string | null; expectedAmount: string; countedAmount: string; difference: string }[];
+    }>(
+      `SELECT cc.id, cc.created_at, t.label AS terminal_label, u.name AS closed_by, ou.name AS opened_by, cc.note,
+              json_agg(json_build_object(
+                'method', l.method, 'cardBrand', l.card_brand, 'expectedAmount', l.expected_amount,
+                'countedAmount', l.counted_amount, 'difference', l.difference
+              ) ORDER BY l.method, l.card_brand) AS lines
+       FROM cash_closing cc
+       JOIN terminal t ON t.id = cc.terminal_id
+       JOIN cash_closing_line l ON l.cash_closing_id = cc.id AND abs(l.difference) >= 0.01
+       LEFT JOIN app_user u ON u.id = cc.employee_id
+       LEFT JOIN cash_opening co ON co.id = cc.opening_id
+       LEFT JOIN app_user ou ON ou.id = co.employee_id
+       WHERE cc.store_id = $1 AND cc.created_at >= now() - make_interval(days => $2)
+       GROUP BY cc.id, t.label, u.name, ou.name
+       ORDER BY cc.created_at DESC`,
+      [storeId, days],
+    );
+    return rows.map((r) => {
+      const lines = r.lines.map((l) => ({
+        method: l.method,
+        cardBrand: l.cardBrand,
+        expectedAmount: Number(l.expectedAmount),
+        countedAmount: Number(l.countedAmount),
+        difference: Number(l.difference),
+      }));
+      return {
+        id: r.id,
+        createdAt: r.created_at.toISOString(),
+        terminalLabel: r.terminal_label,
+        closedBy: r.closed_by,
+        openedBy: r.opened_by,
+        note: r.note,
+        totalDifference: lines.reduce((sum, l) => sum + l.difference, 0),
+        lines,
+      };
+    });
+  }
 }

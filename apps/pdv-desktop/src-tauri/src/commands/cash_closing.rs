@@ -5,8 +5,8 @@ use tauri::State;
 use uuid::Uuid;
 
 use crate::models::{
-    CashClosingLineResult, CashLine, CashOpening, CashSessionState, CashSummary, CloseRegisterInput,
-    CloseRegisterResult, CreateCashMovementInput, OpenRegisterInput,
+    CashBreakdown, CashClosingLineResult, CashLine, CashMovementRow, CashOpening, CashSessionState, CashSummary,
+    CloseRegisterInput, CloseRegisterResult, CreateCashMovementInput, OpenRegisterInput,
 };
 use crate::sync::outbox_worker::{enqueue, OutboxEvent};
 use crate::AppState;
@@ -153,6 +153,7 @@ fn expected_lines(conn: &Connection, since: &str, until: &str, opening_amount: f
              FROM sale_payment sp
              JOIN sale s ON s.id = sp.sale_id
              WHERE s.status = 'closed' AND s.closed_at > ?1 AND s.closed_at <= ?2
+               AND sp.method <> 'on_account' -- fiado não entra no caixa físico: fica só informativo
              GROUP BY sp.method, sp.card_brand
              ORDER BY sp.method, sp.card_brand",
         )
@@ -181,6 +182,64 @@ fn expected_lines(conn: &Connection, since: &str, until: &str, opening_amount: f
     Ok(lines)
 }
 
+/// Aportes/retiradas do turno, um por um — o atendente confere na tela de
+/// fechamento se cada um foi lançado certo antes de fechar.
+fn shift_movements(conn: &Connection, since: &str, until: &str) -> Result<Vec<CashMovementRow>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT m.type, m.amount, m.description, m.created_at, u.name
+             FROM cash_movement m LEFT JOIN app_user u ON u.id = m.employee_id
+             WHERE m.created_at > ?1 AND m.created_at <= ?2
+             ORDER BY m.created_at",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![since, until], |r| {
+            Ok(CashMovementRow {
+                movement_type: r.get(0)?,
+                amount: r.get(1)?,
+                description: r.get(2)?,
+                created_at: r.get(3)?,
+                employee_name: r.get(4)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+fn sum_payments(conn: &Connection, since: &str, until: &str, method: &str) -> Result<f64, String> {
+    conn.query_row(
+        "SELECT COALESCE(SUM(sp.amount), 0) FROM sale_payment sp JOIN sale s ON s.id = sp.sale_id
+         WHERE s.status = 'closed' AND s.closed_at > ?1 AND s.closed_at <= ?2 AND sp.method = ?3",
+        params![since, until, method],
+        |r| r.get(0),
+    )
+    .map_err(|e| e.to_string())
+}
+
+fn build_summary(conn: &Connection, since: String, until: String) -> Result<CashSummary, String> {
+    let opening_amount = open_session(conn)?.map(|o| o.amount).unwrap_or(0.0);
+    let lines = expected_lines(conn, &since, &until, opening_amount)?;
+    let movements = shift_movements(conn, &since, &until)?;
+    let sum_type = |t: &str| movements.iter().filter(|m| m.movement_type == t).map(|m| m.amount).sum::<f64>();
+    let cash_breakdown = CashBreakdown {
+        opening: opening_amount,
+        cash_sales: sum_payments(conn, &since, &until, "cash")?,
+        deposits: sum_type("deposit"),
+        withdrawals: sum_type("withdrawal"),
+    };
+    let on_account_total = sum_payments(conn, &since, &until, "on_account")?;
+    Ok(CashSummary {
+        period_start: since,
+        period_end: until,
+        lines,
+        opening_amount,
+        cash_breakdown,
+        movements,
+        on_account_total,
+    })
+}
+
 /// O que o sistema espera encontrar no caixa, desde o último fechamento —
 /// base pra conferência antes de efetivamente fechar (get_cash_summary não
 /// grava nada, só mostra).
@@ -189,9 +248,19 @@ pub fn get_cash_summary(state: State<AppState>) -> Result<CashSummary, String> {
     let conn = state.db.lock().map_err(|e| e.to_string())?;
     let since = period_start(&conn)?;
     let until = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
-    let opening_amount = open_session(&conn)?.map(|o| o.amount).unwrap_or(0.0);
-    let lines = expected_lines(&conn, &since, &until, opening_amount)?;
-    Ok(CashSummary { period_start: since, period_end: until, lines, opening_amount })
+    build_summary(&conn, since, until)
+}
+
+/// Fechar com diferença é permitido (o turno precisa terminar), mas não
+/// em silêncio: sobra ou falta exige uma justificativa, que vai junto pro
+/// painel (alerta de quebra de caixa).
+fn require_note_on_difference(lines: &[CashClosingLineResult], note: Option<&str>) -> Result<(), String> {
+    let has_difference = lines.iter().any(|l| l.difference.abs() >= 0.005);
+    let has_note = note.map(|n| !n.trim().is_empty()).unwrap_or(false);
+    if has_difference && !has_note {
+        return Err("O caixa tem diferença: escreva uma justificativa antes de fechar.".to_string());
+    }
+    Ok(())
 }
 
 /// Fecha o caixa de verdade: compara o contado informado com o esperado
@@ -232,24 +301,41 @@ pub fn close_register(state: State<AppState>, input: CloseRegisterInput) -> Resu
         }
     }
 
+    let result_lines: Vec<CashClosingLineResult> = keys
+        .into_iter()
+        .map(|(method, brand)| {
+            let expected_amount = expected
+                .iter()
+                .find(|l| l.method == method && l.card_brand == brand)
+                .map(|l| l.expected_amount)
+                .unwrap_or(0.0);
+            let counted_amount = find_counted(&method, brand.as_deref());
+            CashClosingLineResult {
+                method,
+                card_brand: brand,
+                expected_amount,
+                counted_amount,
+                difference: counted_amount - expected_amount,
+            }
+        })
+        .collect();
+
+    let note = input.note.as_deref().map(str::trim).filter(|n| !n.is_empty()).map(str::to_string);
+    require_note_on_difference(&result_lines, note.as_deref())?;
+
     let closing_id = Uuid::now_v7().to_string();
     let created_at = until.clone();
     tx.execute(
-        "INSERT INTO cash_closing (id, period_start, period_end, employee_id, created_at, opening_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![closing_id, since, until, input.employee_id, created_at, opening_id],
+        "INSERT INTO cash_closing (id, period_start, period_end, employee_id, created_at, opening_id, note)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![closing_id, since, until, input.employee_id, created_at, opening_id, note],
     )
     .map_err(|e| e.to_string())?;
 
-    let mut result_lines = Vec::new();
     let mut payload_lines = Vec::new();
-    for (method, brand) in keys {
-        let expected_amount = expected
-            .iter()
-            .find(|l| l.method == method && l.card_brand == brand)
-            .map(|l| l.expected_amount)
-            .unwrap_or(0.0);
-        let counted_amount = find_counted(&method, brand.as_deref());
-        let difference = counted_amount - expected_amount;
+    for line in &result_lines {
+        let (method, brand) = (&line.method, &line.card_brand);
+        let (expected_amount, counted_amount, difference) = (line.expected_amount, line.counted_amount, line.difference);
         let line_id = Uuid::now_v7().to_string();
 
         tx.execute(
@@ -263,14 +349,6 @@ pub fn close_register(state: State<AppState>, input: CloseRegisterInput) -> Resu
             "id": line_id, "method": method, "cardBrand": brand,
             "expectedAmount": expected_amount, "countedAmount": counted_amount, "difference": difference,
         }));
-
-        result_lines.push(CashClosingLineResult {
-            method,
-            card_brand: brand,
-            expected_amount,
-            counted_amount,
-            difference,
-        });
     }
 
     enqueue(
@@ -282,7 +360,7 @@ pub fn close_register(state: State<AppState>, input: CloseRegisterInput) -> Resu
             payload: json!({
                 "periodStart": since, "periodEnd": until, "employeeId": input.employee_id,
                 "createdAt": created_at, "lines": payload_lines,
-                "openingId": opening_id, "openingAmount": opening_amount,
+                "openingId": opening_id, "openingAmount": opening_amount, "note": note,
             }),
             idempotency_key: format!("{closing_id}:0"),
         },
@@ -386,5 +464,45 @@ mod tests {
 
         assert!(open_session(&conn).unwrap().is_none(), "fechamento encerra o turno");
         assert_eq!(last_counted_cash(&conn).unwrap(), Some(148.0), "sugestão = dinheiro contado no fechamento");
+    }
+
+    #[test]
+    fn fiado_stays_out_of_the_count_and_movements_are_listed() {
+        let conn = db();
+        conn.execute_batch(
+            "INSERT INTO cash_opening (id, amount, opened_at) VALUES ('o1', 100.0, '2026-11-18T08:00:00.000Z');
+             INSERT INTO sale (id, status, type, opened_at, closed_at) VALUES ('s1', 'closed', 'avulsa', '2026-11-18T09:00:00.000Z', '2026-11-18T09:00:00.000Z');
+             INSERT INTO sale_payment (id, sale_id, method, amount) VALUES
+               ('p1', 's1', 'cash', 30.0), ('p2', 's1', 'on_account', 20.0), ('p3', 's1', 'debit', 15.0);
+             INSERT INTO cash_movement (id, type, amount, description, created_at) VALUES
+               ('m1', 'deposit', 50.0, 'troco extra', '2026-11-18T10:00:00.000Z'),
+               ('m2', 'withdrawal', 25.0, 'gelo', '2026-11-18T11:00:00.000Z');",
+        )
+        .unwrap();
+
+        let s = build_summary(&conn, "1970-01-01T00:00:00.000Z".into(), "2026-11-18T12:00:00.000Z".into()).unwrap();
+        assert!(s.lines.iter().all(|l| l.method != "on_account"), "fiado fora da conferência");
+        assert_eq!(s.on_account_total, 20.0);
+        assert_eq!(cash_expected(&s.lines), 155.0); // 100 troco + 30 vendas + 50 aporte - 25 retirada
+        assert_eq!(
+            (s.cash_breakdown.opening, s.cash_breakdown.cash_sales, s.cash_breakdown.deposits, s.cash_breakdown.withdrawals),
+            (100.0, 30.0, 50.0, 25.0)
+        );
+        assert_eq!(s.movements.iter().map(|m| m.description.as_deref().unwrap()).collect::<Vec<_>>(), vec!["troco extra", "gelo"]);
+    }
+
+    #[test]
+    fn difference_requires_a_note() {
+        let line = |difference: f64| CashClosingLineResult {
+            method: "cash".into(),
+            card_brand: None,
+            expected_amount: 100.0,
+            counted_amount: 100.0 + difference,
+            difference,
+        };
+        assert!(require_note_on_difference(&[line(0.0)], None).is_ok());
+        assert!(require_note_on_difference(&[line(-5.0)], None).is_err());
+        assert!(require_note_on_difference(&[line(-5.0)], Some("   ")).is_err());
+        assert!(require_note_on_difference(&[line(-5.0)], Some("troco errado pra cliente")).is_ok());
     }
 }
