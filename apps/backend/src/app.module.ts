@@ -13,6 +13,7 @@ import { InventoryCountsModule } from './inventory-counts/inventory-counts.modul
 import { ProductsModule } from './products/products.module.js';
 import { PurchasesModule } from './purchases/purchases.module.js';
 import { ReconciliationModule } from './reconciliation/reconciliation.module.js';
+import { MoneyAccountsModule } from './money-accounts/money-accounts.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { ReportsModule } from './reports/reports.module.js';
 import { SuppliersModule } from './suppliers/suppliers.module.js';
@@ -40,6 +41,7 @@ import { UsersModule } from './users/users.module.js';
     InventoryCountsModule,
     ReconciliationModule,
     NotificationsModule,
+    MoneyAccountsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
