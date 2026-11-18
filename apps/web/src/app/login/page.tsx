@@ -33,13 +33,13 @@ export default function LoginPage() {
       className="flex min-h-screen items-center justify-center p-6"
       style={{ backgroundColor: "var(--color-brand-primary, #18181b)" }}
     >
-      <form onSubmit={handleSubmit} className="card w-full max-w-sm space-y-4 p-8">
+      <form onSubmit={handleSubmit} className="card-hero w-full max-w-sm space-y-4 p-8">
         <div className="flex flex-col items-center gap-3">
           {logoSrc && (
             // eslint-disable-next-line @next/next/no-img-element -- external, store-configurable URL
             <img src={logoSrc} alt={branding?.name ?? "Logo"} width={140} height={100} className="rounded-lg object-contain" />
           )}
-          <h1 className="text-lg font-semibold">{branding?.name ?? "Painel de gestão"}</h1>
+          <h1 className="font-display text-xl">{branding?.name ?? "Painel de gestão"}</h1>
         </div>
 
         <div className="space-y-1">

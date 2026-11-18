@@ -16,6 +16,9 @@ export const SyncEventSchema = z.object({
     "purchase_item",
     "customer_ledger",
     "inventory_count",
+    "cash_opening",
+    "cash_closing",
+    "cash_movement",
   ]),
   aggregateId: z.string().uuid(),
   payload: z.record(z.string(), z.unknown()),
@@ -51,6 +54,11 @@ export const SyncPullResponseSchema = z.object({
   products: z.array(z.record(z.string(), z.unknown())),
   barcodes: z.array(z.record(z.string(), z.unknown())),
   users: z.array(z.record(z.string(), z.unknown())),
+  comboItems: z.array(z.record(z.string(), z.unknown())),
+  customers: z.array(z.record(z.string(), z.unknown())),
+  promotions: z.array(z.record(z.string(), z.unknown())),
+  acquirers: z.array(z.record(z.string(), z.unknown())),
+  acquirerFeeRules: z.array(z.record(z.string(), z.unknown())),
 });
 
 export type SyncPullResponse = z.infer<typeof SyncPullResponseSchema>;
@@ -116,4 +124,55 @@ export const StockMovementEventPayloadSchema = z.object({
   createdAtClient: z.string().datetime(),
 });
 
+export const CashClosingLineEventPayloadSchema = z.object({
+  id: z.string().uuid(),
+  method: z.string(),
+  cardBrand: z.string().nullable(),
+  expectedAmount: z.number(),
+  countedAmount: z.number(),
+  difference: z.number(),
+});
+
+export const CashClosingEventPayloadSchema = z.object({
+  periodStart: z.string().datetime(),
+  periodEnd: z.string().datetime(),
+  employeeId: z.string().uuid().nullable(),
+  createdAt: z.string().datetime(),
+  lines: z.array(CashClosingLineEventPayloadSchema),
+  // Opcionais: fechamentos de PDVs anteriores à abertura de caixa não têm.
+  openingId: z.string().uuid().nullable().optional(),
+  openingAmount: z.number().optional(),
+});
+
+export type CashClosingEventPayload = z.infer<typeof CashClosingEventPayloadSchema>;
+
 export type StockMovementEventPayload = z.infer<typeof StockMovementEventPayloadSchema>;
+
+export const CustomerLedgerEventPayloadSchema = z.object({
+  customerId: z.string().uuid(),
+  type: z.enum(['charge', 'payment']),
+  amount: z.number(),
+  referenceSaleId: z.string().uuid().nullable(),
+  createdAt: z.string().datetime(),
+});
+
+export type CustomerLedgerEventPayload = z.infer<typeof CustomerLedgerEventPayloadSchema>;
+
+export const CashMovementEventPayloadSchema = z.object({
+  employeeId: z.string().uuid().nullable(),
+  type: z.enum(['deposit', 'withdrawal']),
+  amount: z.number().positive(),
+  description: z.string().nullable(),
+  createdAt: z.string().datetime(),
+});
+
+export type CashMovementEventPayload = z.infer<typeof CashMovementEventPayloadSchema>;
+
+export const CashOpeningEventPayloadSchema = z.object({
+  employeeId: z.string().uuid().nullable(),
+  amount: z.number().nonnegative(),
+  suggestedAmount: z.number().nullable(),
+  openedAt: z.string().datetime(),
+});
+
+export type CashOpeningEventPayload = z.infer<typeof CashOpeningEventPayloadSchema>;

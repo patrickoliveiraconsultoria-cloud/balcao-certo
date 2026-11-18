@@ -1,5 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  CashClosingEventPayloadSchema,
+  CashMovementEventPayloadSchema,
+  CashOpeningEventPayloadSchema,
+  CustomerLedgerEventPayloadSchema,
   SaleEventPayloadSchema,
   SaleItemEventPayloadSchema,
   SalePaymentEventPayloadSchema,
@@ -81,7 +85,8 @@ export class SyncService {
         await client.query(
           `INSERT INTO sale (id, store_id, terminal_id, employee_id, customer_id, status, type, tab_label, opened_at, closed_at)
            SELECT $1, t.store_id, $2, $3, $4, $5, $6, $7, $8, $9 FROM terminal t WHERE t.id = $2
-           ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, closed_at = EXCLUDED.closed_at`,
+           ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, closed_at = EXCLUDED.closed_at,
+             customer_id = COALESCE(EXCLUDED.customer_id, sale.customer_id)`,
           [event.aggregateId, terminalId, p.employeeId, p.customerId, p.status, p.type, p.tabLabel, p.openedAt, p.closedAt],
         );
         return;
@@ -132,6 +137,115 @@ export class SyncService {
         ]);
         return;
       }
+      case 'cash_closing': {
+        const p = CashClosingEventPayloadSchema.parse(event.payload);
+        const { rows: terminalRows } = await client.query<{ store_id: string }>(
+          `SELECT store_id FROM terminal WHERE id = $1`,
+          [terminalId],
+        );
+        const storeId = terminalRows[0]?.store_id;
+        if (!storeId) throw new Error(`Terminal ${terminalId} não encontrado`);
+
+        await client.query(
+          `INSERT INTO cash_closing (id, store_id, terminal_id, employee_id, period_start, period_end, created_at, opening_id, opening_amount)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+           ON CONFLICT (id) DO NOTHING`,
+          [
+            event.aggregateId,
+            storeId,
+            terminalId,
+            p.employeeId,
+            p.periodStart,
+            p.periodEnd,
+            p.createdAt,
+            p.openingId ?? null,
+            p.openingAmount ?? null,
+          ],
+        );
+
+        for (const line of p.lines) {
+          await client.query(
+            `INSERT INTO cash_closing_line (id, cash_closing_id, method, card_brand, expected_amount, counted_amount, difference)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
+             ON CONFLICT (id) DO NOTHING`,
+            [line.id, event.aggregateId, line.method, line.cardBrand, line.expectedAmount, line.countedAmount, line.difference],
+          );
+        }
+        return;
+      }
+      case 'cash_opening': {
+        const p = CashOpeningEventPayloadSchema.parse(event.payload);
+        const { rows: terminalRows } = await client.query<{ store_id: string }>(
+          `SELECT store_id FROM terminal WHERE id = $1`,
+          [terminalId],
+        );
+        const storeId = terminalRows[0]?.store_id;
+        if (!storeId) throw new Error(`Terminal ${terminalId} não encontrado`);
+
+        await client.query(
+          `INSERT INTO cash_opening (id, store_id, terminal_id, employee_id, amount, suggested_amount, opened_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           ON CONFLICT (id) DO NOTHING`,
+          [event.aggregateId, storeId, terminalId, p.employeeId, p.amount, p.suggestedAmount, p.openedAt],
+        );
+        return;
+      }
+      case 'customer_ledger': {
+        const p = CustomerLedgerEventPayloadSchema.parse(event.payload);
+        const delta = p.type === 'charge' ? p.amount : -p.amount;
+
+        await client.query(
+          `INSERT INTO customer_ledger (id, customer_id, type, amount, reference_sale_id, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           ON CONFLICT (id) DO NOTHING`,
+          [event.aggregateId, p.customerId, p.type, p.amount, p.referenceSaleId, p.createdAt],
+        );
+        // balance_cached é projeção — mesmo padrão do stock_qty_cached (ver caso 'stock_movement' acima).
+        await client.query(`UPDATE customer SET balance_cached = balance_cached + $2 WHERE id = $1`, [
+          p.customerId,
+          delta,
+        ]);
+        return;
+      }
+      case 'cash_movement': {
+        const p = CashMovementEventPayloadSchema.parse(event.payload);
+        const { rows: terminalRows } = await client.query<{ store_id: string }>(
+          `SELECT store_id FROM terminal WHERE id = $1`,
+          [terminalId],
+        );
+        const storeId = terminalRows[0]?.store_id;
+        if (!storeId) throw new Error(`Terminal ${terminalId} não encontrado`);
+
+        // Retirada com descrição já é uma despesa: nasce paga (saiu do
+        // caixa agora) e entra no financeiro sozinha, sem o lojista
+        // precisar lançar de novo — mesma ideia do "cadastrar despesa a
+        // partir de uma linha do extrato" na conciliação bancária.
+        let accountId: string | null = null;
+        if (p.type === 'withdrawal' && p.description) {
+          // origin_reference segue o mesmo padrão usado em conciliação/recorrência
+          // ("bank_line:<id>", "recurring:<id>") — a descrição livre do caixa fica
+          // no campo description, não na dre_category (que é só a classificação fixa).
+          const { rows: accountRows } = await client.query<{ id: string }>(
+            `INSERT INTO account_payable_receivable (store_id, type, counterparty_type, due_date, amount, paid_amount, status, origin_reference, dre_category, description)
+             VALUES ($1, 'payable', 'other', $2::date, $3, $3, 'paid', $4, 'variable_expense', $5)
+             RETURNING id`,
+            [storeId, p.createdAt, p.amount, `cash_movement:${event.aggregateId}`, p.description],
+          );
+          accountId = accountRows[0].id;
+          await client.query(
+            `INSERT INTO financial_transaction (account_id, amount, paid_at, method) VALUES ($1, $2, $3, 'cash')`,
+            [accountId, p.amount, p.createdAt],
+          );
+        }
+
+        await client.query(
+          `INSERT INTO cash_movement (id, store_id, terminal_id, employee_id, type, amount, description, account_payable_receivable_id, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+           ON CONFLICT (id) DO NOTHING`,
+          [event.aggregateId, storeId, terminalId, p.employeeId, p.type, p.amount, p.description, accountId, p.createdAt],
+        );
+        return;
+      }
       default:
         throw new Error(`Aggregate type "${event.aggregateType}" ainda não suportado (fora da Fase 1)`);
     }
@@ -144,7 +258,17 @@ export class SyncService {
     );
     const storeId = terminalRows[0]?.store_id;
     if (!storeId) {
-      return { serverTime: new Date().toISOString(), products: [], barcodes: [], users: [] };
+      return {
+        serverTime: new Date().toISOString(),
+        products: [],
+        barcodes: [],
+        users: [],
+        comboItems: [],
+        customers: [],
+        promotions: [],
+        acquirers: [],
+        acquirerFeeRules: [],
+      };
     }
 
     const since = request.since;
@@ -170,6 +294,22 @@ export class SyncService {
       [storeId],
     );
 
+    const { rows: comboItems } = await this.pool.query(
+      `SELECT ci.id, ci.combo_product_id AS "comboProductId", ci.component_product_id AS "componentProductId",
+              ci.quantity::float8 AS "quantity"
+       FROM combo_item ci
+       JOIN product p ON p.id = ci.combo_product_id
+       WHERE p.store_id = $1`,
+      [storeId],
+    );
+
+    const { rows: customers } = await this.pool.query(
+      `SELECT id, name, document, phone, credit_limit::float8 AS "creditLimit",
+              balance_cached::float8 AS "balanceCached", employee_user_id AS "employeeUserId"
+       FROM customer WHERE store_id = $1`,
+      [storeId],
+    );
+
     // login/passwordHash viajam pro PDV pra que o login usuário+senha
     // funcione 100% offline (mesma lógica de "nunca depender da rede pra
     // operações do dia a dia" que já vale pro catálogo e pro PIN).
@@ -181,11 +321,40 @@ export class SyncService {
       [storeId],
     );
 
+    // Snapshot completo das promoções ativas — mesma lógica do comboItems:
+    // o PDV zera e reinsere, então uma promoção desativada desaparece no
+    // próximo pull sem precisar de soft-delete explícito aqui.
+    const { rows: promotions } = await this.pool.query(
+      `SELECT id, product_id AS "productId", discount_type AS "discountType",
+              discount_value::float8 AS "discountValue", starts_at AS "startsAt", ends_at AS "endsAt"
+       FROM promotion
+       WHERE store_id = $1 AND active = true`,
+      [storeId],
+    );
+
+    // Adquirentes e taxas — snapshot completo, igual promotions/comboItems.
+    // O PDV calcula bruto/líquido/taxa sozinho na hora da venda, sem
+    // depender de ida e volta ao servidor.
+    const { rows: acquirers } = await this.pool.query(`SELECT id, name FROM acquirer WHERE store_id = $1`, [storeId]);
+    const { rows: acquirerFeeRules } = await this.pool.query(
+      `SELECT fr.id, fr.acquirer_id AS "acquirerId", fr.payment_method AS "paymentMethod", fr.card_brand AS "cardBrand",
+              fr.fee_percent::float8 AS "feePercent", fr.valid_from AS "validFrom"
+       FROM acquirer_fee_rule fr
+       JOIN acquirer a ON a.id = fr.acquirer_id
+       WHERE a.store_id = $1`,
+      [storeId],
+    );
+
     return {
       serverTime: new Date().toISOString(),
       products,
       barcodes,
       users,
+      comboItems,
+      customers,
+      promotions,
+      acquirers,
+      acquirerFeeRules,
     };
   }
 }

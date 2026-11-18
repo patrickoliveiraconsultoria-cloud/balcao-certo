@@ -1,0 +1,96 @@
+import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import type { AuthenticatedUser } from '../auth/auth.service.js';
+import { CurrentUser } from '../auth/current-user.decorator.js';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { ReportsService } from './reports.service.js';
+
+@Controller('reports')
+@UseGuards(JwtAuthGuard)
+export class ReportsController {
+  constructor(private readonly reports: ReportsService) {}
+
+  @Get('sales-summary')
+  salesSummary(@CurrentUser() user: AuthenticatedUser, @Query('from') from?: string, @Query('to') to?: string) {
+    return this.reports.salesSummary(user.storeId, { from, to });
+  }
+
+  @Get('sales-by-employee')
+  salesByEmployee(@CurrentUser() user: AuthenticatedUser, @Query('from') from?: string, @Query('to') to?: string) {
+    return this.reports.salesByEmployee(user.storeId, { from, to });
+  }
+
+  @Get('sales-by-hour')
+  salesByHour(@CurrentUser() user: AuthenticatedUser, @Query('from') from?: string, @Query('to') to?: string) {
+    return this.reports.salesByHour(user.storeId, { from, to });
+  }
+
+  @Get('sales-by-weekday')
+  salesByWeekday(@CurrentUser() user: AuthenticatedUser, @Query('from') from?: string, @Query('to') to?: string) {
+    return this.reports.salesByWeekday(user.storeId, { from, to });
+  }
+
+  @Get('abc-curve')
+  abcCurve(@CurrentUser() user: AuthenticatedUser, @Query('from') from?: string, @Query('to') to?: string) {
+    return this.reports.abcCurve(user.storeId, { from, to });
+  }
+
+  @Get('payment-methods')
+  paymentMethods(@CurrentUser() user: AuthenticatedUser, @Query('from') from?: string, @Query('to') to?: string) {
+    return this.reports.paymentMethods(user.storeId, { from, to });
+  }
+
+  @Get('acquirer-fees')
+  acquirerFees(@CurrentUser() user: AuthenticatedUser, @Query('from') from?: string, @Query('to') to?: string) {
+    return this.reports.acquirerFees(user.storeId, { from, to });
+  }
+
+  @Get('supplier-payments')
+  supplierPayments(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('supplierId') supplierId?: string,
+  ) {
+    return this.reports.supplierPayments(user.storeId, { from, to }, supplierId);
+  }
+
+  @Get('cash-closing-history')
+  cashClosingHistory(@CurrentUser() user: AuthenticatedUser, @Query('from') from?: string, @Query('to') to?: string) {
+    return this.reports.cashClosingHistory(user.storeId, { from, to });
+  }
+
+  @Get('sales-by-category')
+  salesByCategory(@CurrentUser() user: AuthenticatedUser, @Query('from') from?: string, @Query('to') to?: string) {
+    return this.reports.salesByCategory(user.storeId, { from, to });
+  }
+
+  @Get('purchase-suggestions')
+  purchaseSuggestions(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('days') days?: string,
+    @Query('supplierId') supplierId?: string,
+    @Query('productId') productId?: string,
+  ) {
+    return this.reports.purchaseSuggestions(user.storeId, Number(days) || 30, { supplierId, productId });
+  }
+
+  @Get('turnover-margin')
+  turnoverMargin(@CurrentUser() user: AuthenticatedUser, @Query('from') from?: string, @Query('to') to?: string) {
+    return this.reports.turnoverMargin(user.storeId, { from, to });
+  }
+
+  @Get('dre')
+  dre(@CurrentUser() user: AuthenticatedUser, @Query('month') month?: string) {
+    return this.reports.dre(user.storeId, month);
+  }
+
+  @Get('by-chart-of-account')
+  byChartOfAccount(@CurrentUser() user: AuthenticatedUser, @Query('from') from?: string, @Query('to') to?: string) {
+    return this.reports.byChartOfAccount(user.storeId, { from, to });
+  }
+
+  @Get('purchases-by-supplier')
+  purchasesBySupplier(@CurrentUser() user: AuthenticatedUser, @Query('from') from?: string, @Query('to') to?: string) {
+    return this.reports.purchasesBySupplier(user.storeId, { from, to });
+  }
+}

@@ -1,0 +1,496 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { Pool } from 'pg';
+import { PG_POOL } from '../database/database.module.js';
+
+interface Period {
+  from?: string;
+  to?: string;
+}
+
+/** Default window when no range is given: last 30 days up to now. */
+function resolveRange({ from, to }: Period): { from: string; to: string } {
+  return {
+    from: from ?? new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
+    to: to ? `${to}T23:59:59.999Z` : new Date().toISOString(),
+  };
+}
+
+function pctChange(current: number, previous: number): number | null {
+  if (previous === 0) return current === 0 ? 0 : null; // null = "sem base de comparação", não 0%/∞%
+  return ((current - previous) / previous) * 100;
+}
+
+/** "YYYY-MM" -> limites do mês inteiro; sem argumento, o mês corrente. */
+function monthRange(month?: string): { from: string; to: string; month: string } {
+  const now = new Date();
+  const [year, mon] = (month ?? `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`)
+    .split('-')
+    .map(Number);
+  const from = new Date(Date.UTC(year, mon - 1, 1, 0, 0, 0)).toISOString();
+  // dia 0 do mês seguinte = último dia deste mês
+  const to = new Date(Date.UTC(year, mon, 0, 23, 59, 59, 999)).toISOString();
+  return { from, to, month: `${year}-${String(mon).padStart(2, '0')}` };
+}
+
+@Injectable()
+export class ReportsService {
+  constructor(@Inject(PG_POOL) private readonly pool: Pool) {}
+
+  private async sumClosedSales(storeId: string, from: string, to: string) {
+    const { rows } = await this.pool.query<{ total: string | null; sale_count: string }>(
+      `SELECT COALESCE(SUM(si.total), 0) AS total, COUNT(DISTINCT s.id) AS sale_count
+       FROM sale s JOIN sale_item si ON si.sale_id = s.id
+       WHERE s.store_id = $1 AND s.status = 'closed' AND s.closed_at BETWEEN $2 AND $3`,
+      [storeId, from, to],
+    );
+    return { total: Number(rows[0].total), saleCount: Number(rows[0].sale_count) };
+  }
+
+  /**
+   * Resumo do período escolhido, comparado com o período imediatamente
+   * anterior de mesma duração (ex.: últimos 30 dias vs. os 30 dias antes
+   * disso) — mesmo princípio do comparativo da Home, só que pro intervalo
+   * livre que o usuário escolhe aqui.
+   */
+  async salesSummary(storeId: string, period: Period) {
+    const { from, to } = resolveRange(period);
+    const current = await this.sumClosedSales(storeId, from, to);
+
+    const durationMs = new Date(to).getTime() - new Date(from).getTime();
+    const previousTo = new Date(new Date(from).getTime() - 1).toISOString();
+    const previousFrom = new Date(new Date(previousTo).getTime() - durationMs).toISOString();
+    const previous = await this.sumClosedSales(storeId, previousFrom, previousTo);
+
+    return {
+      total: current.total,
+      saleCount: current.saleCount,
+      averageTicket: current.saleCount > 0 ? current.total / current.saleCount : 0,
+      previousTotal: previous.total,
+      changePercent: pctChange(current.total, previous.total),
+    };
+  }
+
+  /** Vendas por funcionário — quem vendeu mais no período. */
+  async salesByEmployee(storeId: string, period: Period) {
+    const { from, to } = resolveRange(period);
+    const { rows } = await this.pool.query<{ name: string; total: string; sale_count: string }>(
+      `SELECT COALESCE(u.name, 'Sem funcionário') AS name, SUM(si.total) AS total, COUNT(DISTINCT s.id) AS sale_count
+       FROM sale s
+       JOIN sale_item si ON si.sale_id = s.id
+       LEFT JOIN app_user u ON u.id = s.employee_id
+       WHERE s.store_id = $1 AND s.status = 'closed' AND s.closed_at BETWEEN $2 AND $3
+       GROUP BY u.name
+       ORDER BY total DESC`,
+      [storeId, from, to],
+    );
+    return rows.map((r) => ({ name: r.name, total: Number(r.total), saleCount: Number(r.sale_count) }));
+  }
+
+  /** Faturamento por hora do dia (0-23) — identifica os horários de pico e os mais fracos. */
+  async salesByHour(storeId: string, period: Period) {
+    const { from, to } = resolveRange(period);
+    const { rows } = await this.pool.query<{ hour: string; total: string; sale_count: string }>(
+      `SELECT EXTRACT(HOUR FROM s.closed_at)::int AS hour, SUM(si.total) AS total, COUNT(DISTINCT s.id) AS sale_count
+       FROM sale s JOIN sale_item si ON si.sale_id = s.id
+       WHERE s.store_id = $1 AND s.status = 'closed' AND s.closed_at BETWEEN $2 AND $3
+       GROUP BY hour
+       ORDER BY hour`,
+      [storeId, from, to],
+    );
+    const byHour = new Map(rows.map((r) => [Number(r.hour), r]));
+    return Array.from({ length: 24 }, (_, hour) => {
+      const r = byHour.get(hour);
+      return { hour, total: r ? Number(r.total) : 0, saleCount: r ? Number(r.sale_count) : 0 };
+    });
+  }
+
+  /** Faturamento por dia da semana (0=domingo..6=sábado) — melhores/piores dias. */
+  async salesByWeekday(storeId: string, period: Period) {
+    const { from, to } = resolveRange(period);
+    const { rows } = await this.pool.query<{ weekday: string; total: string; sale_count: string }>(
+      `SELECT EXTRACT(DOW FROM s.closed_at)::int AS weekday, SUM(si.total) AS total, COUNT(DISTINCT s.id) AS sale_count
+       FROM sale s JOIN sale_item si ON si.sale_id = s.id
+       WHERE s.store_id = $1 AND s.status = 'closed' AND s.closed_at BETWEEN $2 AND $3
+       GROUP BY weekday
+       ORDER BY weekday`,
+      [storeId, from, to],
+    );
+    const byWeekday = new Map(rows.map((r) => [Number(r.weekday), r]));
+    return Array.from({ length: 7 }, (_, weekday) => {
+      const r = byWeekday.get(weekday);
+      return { weekday, total: r ? Number(r.total) : 0, saleCount: r ? Number(r.sale_count) : 0 };
+    });
+  }
+
+  /**
+   * Curva ABC — produtos ordenados por faturamento, com % acumulado e
+   * classe (A = até 80% acumulado, B = até 95%, C = o resto). Clássico
+   * Pareto: poucos produtos concentram a maior parte do faturamento.
+   */
+  async abcCurve(storeId: string, period: Period) {
+    const { from, to } = resolveRange(period);
+    const { rows } = await this.pool.query<{ name: string; total: string; quantity: string }>(
+      `SELECT p.name, SUM(si.total) AS total, SUM(si.quantity) AS quantity
+       FROM sale s
+       JOIN sale_item si ON si.sale_id = s.id
+       JOIN product p ON p.id = si.product_id
+       WHERE s.store_id = $1 AND s.status = 'closed' AND s.closed_at BETWEEN $2 AND $3
+       GROUP BY p.id, p.name
+       ORDER BY total DESC`,
+      [storeId, from, to],
+    );
+
+    const grandTotal = rows.reduce((sum, r) => sum + Number(r.total), 0);
+    let cumulative = 0;
+    return rows.map((r) => {
+      const total = Number(r.total);
+      cumulative += total;
+      const cumulativePercent = grandTotal > 0 ? (cumulative / grandTotal) * 100 : 0;
+      const abcClass = cumulativePercent <= 80 ? 'A' : cumulativePercent <= 95 ? 'B' : 'C';
+      return { name: r.name, total, quantity: Number(r.quantity), cumulativePercent, abcClass };
+    });
+  }
+
+  /** Repartição por forma de pagamento + bandeira do cartão, quando houver. */
+  async paymentMethods(storeId: string, period: Period) {
+    const { from, to } = resolveRange(period);
+    const { rows } = await this.pool.query<{ method: string; card_brand: string | null; total: string }>(
+      `SELECT sp.method, sp.card_brand, SUM(sp.amount) AS total
+       FROM sale s JOIN sale_payment sp ON sp.sale_id = s.id
+       WHERE s.store_id = $1 AND s.status = 'closed' AND s.closed_at BETWEEN $2 AND $3
+       GROUP BY sp.method, sp.card_brand
+       ORDER BY total DESC`,
+      [storeId, from, to],
+    );
+    return rows.map((r) => ({ method: r.method, cardBrand: r.card_brand, total: Number(r.total) }));
+  }
+
+  /** Quanto cada adquirente cobrou em taxa no período — taxa = bruto - líquido. */
+  async acquirerFees(storeId: string, period: Period) {
+    const { from, to } = resolveRange(period);
+    const { rows } = await this.pool.query<{
+      acquirer_name: string | null;
+      gross: string;
+      net: string;
+      fee: string;
+      transaction_count: string;
+    }>(
+      `SELECT a.name AS acquirer_name,
+              SUM(COALESCE(sp.gross_amount, sp.amount)) AS gross,
+              SUM(COALESCE(sp.net_amount, sp.amount)) AS net,
+              SUM(COALESCE(sp.gross_amount, sp.amount) - COALESCE(sp.net_amount, sp.amount)) AS fee,
+              COUNT(*) AS transaction_count
+       FROM sale s
+       JOIN sale_payment sp ON sp.sale_id = s.id
+       JOIN acquirer a ON a.id = sp.acquirer_id
+       WHERE s.store_id = $1 AND s.status = 'closed' AND s.closed_at BETWEEN $2 AND $3
+       GROUP BY a.name
+       ORDER BY fee DESC`,
+      [storeId, from, to],
+    );
+    return rows.map((r) => ({
+      acquirerName: r.acquirer_name,
+      gross: Number(r.gross),
+      net: Number(r.net),
+      fee: Number(r.fee),
+      feePercent: Number(r.gross) > 0 ? (Number(r.fee) / Number(r.gross)) * 100 : 0,
+      transactionCount: Number(r.transaction_count),
+    }));
+  }
+
+  /**
+   * DRE do mês: lucro líquido = receita − CMV − despesas fixas − despesas
+   * variáveis − taxas de adquirente. Receita/CMV/taxa vêm das vendas
+   * fechadas no mês (regime de competência, mesma base dos outros
+   * relatórios); despesas vêm do que foi efetivamente pago no mês (regime
+   * de caixa) — mistura intencional, é o que bate com "quanto sobrou esse
+   * mês" pra uma loja desse porte. dre_category de cada conta paga é quem
+   * decide o grupo — vem sempre do plano de contas (chart_of_account).
+   */
+  async dre(storeId: string, month?: string) {
+    const { from, to, month: resolvedMonth } = monthRange(month);
+
+    const { rows: salesRows } = await this.pool.query<{ revenue: string; cogs: string }>(
+      `SELECT COALESCE(SUM(si.total), 0) AS revenue, COALESCE(SUM(si.quantity * si.cost_at_sale_time), 0) AS cogs
+       FROM sale s JOIN sale_item si ON si.sale_id = s.id
+       WHERE s.store_id = $1 AND s.status = 'closed' AND s.closed_at BETWEEN $2 AND $3`,
+      [storeId, from, to],
+    );
+
+    const { rows: feeRows } = await this.pool.query<{ fee: string }>(
+      `SELECT COALESCE(SUM(COALESCE(sp.gross_amount, sp.amount) - COALESCE(sp.net_amount, sp.amount)), 0) AS fee
+       FROM sale s JOIN sale_payment sp ON sp.sale_id = s.id
+       WHERE s.store_id = $1 AND s.status = 'closed' AND s.closed_at BETWEEN $2 AND $3`,
+      [storeId, from, to],
+    );
+
+    const { rows: expenseRows } = await this.pool.query<{ dre_group: string; total: string }>(
+      `SELECT a.dre_category AS dre_group, SUM(ft.amount) AS total
+       FROM financial_transaction ft
+       JOIN account_payable_receivable a ON a.id = ft.account_id
+       WHERE a.store_id = $1 AND ft.paid_at BETWEEN $2 AND $3
+       GROUP BY a.dre_category`,
+      [storeId, from, to],
+    );
+    const byGroup = new Map(expenseRows.map((r) => [r.dre_group, Number(r.total)]));
+
+    const revenue = Number(salesRows[0].revenue) + (byGroup.get('revenue') ?? 0);
+    const cogs = Number(salesRows[0].cogs) + (byGroup.get('cogs') ?? 0);
+    const acquirerFee = Number(feeRows[0].fee) + (byGroup.get('acquirer_fee') ?? 0);
+    const fixedExpense = byGroup.get('fixed_expense') ?? 0;
+    const variableExpense = byGroup.get('variable_expense') ?? 0;
+    const grossProfit = revenue - cogs;
+    const netProfit = grossProfit - fixedExpense - variableExpense - acquirerFee;
+
+    return { month: resolvedMonth, revenue, cogs, grossProfit, fixedExpense, variableExpense, acquirerFee, netProfit };
+  }
+
+  /** Quanto foi pago no período, agrupado por conta do plano de contas. */
+  async byChartOfAccount(storeId: string, period: Period) {
+    const { from, to } = resolveRange(period);
+    const { rows } = await this.pool.query<{ name: string; dre_group: string; total: string }>(
+      `SELECT COALESCE(c.name, 'Sem plano de conta') AS name, a.dre_category AS dre_group, SUM(ft.amount) AS total
+       FROM financial_transaction ft
+       JOIN account_payable_receivable a ON a.id = ft.account_id
+       LEFT JOIN chart_of_account c ON c.id = a.chart_of_account_id
+       WHERE a.store_id = $1 AND ft.paid_at BETWEEN $2 AND $3
+       GROUP BY c.name, a.dre_category
+       ORDER BY total DESC`,
+      [storeId, from, to],
+    );
+    return rows.map((r) => ({ name: r.name, dreGroup: r.dre_group, total: Number(r.total) }));
+  }
+
+  /** Pagamentos feitos a fornecedores no período (ligados a account_payable_receivable), com filtro opcional de fornecedor. */
+  async supplierPayments(storeId: string, period: Period, supplierId?: string) {
+    const { from, to } = resolveRange(period);
+    const { rows } = await this.pool.query<{
+      paid_at: Date;
+      supplier_name: string | null;
+      amount: string;
+      method: string | null;
+      due_date: Date;
+    }>(
+      `SELECT ft.paid_at, s.name AS supplier_name, ft.amount, ft.method, a.due_date
+       FROM financial_transaction ft
+       JOIN account_payable_receivable a ON a.id = ft.account_id
+       LEFT JOIN supplier s ON s.id = a.counterparty_id AND a.counterparty_type = 'supplier'
+       WHERE a.store_id = $1 AND a.type = 'payable' AND ft.paid_at BETWEEN $2 AND $3
+         AND ($4::uuid IS NULL OR a.counterparty_id = $4)
+       ORDER BY ft.paid_at DESC`,
+      [storeId, from, to, supplierId ?? null],
+    );
+    return rows.map((r) => ({
+      paidAt: r.paid_at.toISOString(),
+      supplierName: r.supplier_name,
+      amount: Number(r.amount),
+      method: r.method,
+      dueDate: r.due_date.toISOString().slice(0, 10),
+    }));
+  }
+
+  /** Quanto foi comprado de cada fornecedor no período — rankeado, pra saber quem mais pesou no caixa. */
+  async purchasesBySupplier(storeId: string, period: Period) {
+    const { from, to } = resolveRange(period);
+    const { rows } = await this.pool.query<{ supplier_name: string | null; total: string; purchase_count: string }>(
+      `SELECT COALESCE(s.name, 'Sem fornecedor') AS supplier_name, SUM(p.total_value) AS total, COUNT(*) AS purchase_count
+       FROM purchase p
+       LEFT JOIN supplier s ON s.id = p.supplier_id
+       WHERE p.store_id = $1 AND p.status = 'confirmed' AND p.purchase_date BETWEEN $2::date AND $3::date
+       GROUP BY s.name
+       ORDER BY total DESC`,
+      [storeId, from, to],
+    );
+    return rows.map((r) => ({
+      supplierName: r.supplier_name,
+      total: Number(r.total),
+      purchaseCount: Number(r.purchase_count),
+    }));
+  }
+
+  /** Histórico de fechamentos de caixa sincronizados do PDV, com as linhas (por forma/bandeira) de cada um. */
+  async cashClosingHistory(storeId: string, period: Period) {
+    const { from, to } = resolveRange(period);
+    const { rows: closings } = await this.pool.query<{
+      id: string;
+      terminal_label: string;
+      employee_name: string | null;
+      opened_by_name: string | null;
+      opened_at: Date | null;
+      opening_amount: string | null;
+      period_start: Date;
+      period_end: Date;
+      created_at: Date;
+    }>(
+      `SELECT cc.id, t.label AS terminal_label, u.name AS employee_name,
+              ou.name AS opened_by_name, co.opened_at, COALESCE(cc.opening_amount, co.amount) AS opening_amount,
+              cc.period_start, cc.period_end, cc.created_at
+       FROM cash_closing cc
+       JOIN terminal t ON t.id = cc.terminal_id
+       LEFT JOIN app_user u ON u.id = cc.employee_id
+       LEFT JOIN cash_opening co ON co.id = cc.opening_id
+       LEFT JOIN app_user ou ON ou.id = co.employee_id
+       WHERE cc.store_id = $1 AND cc.created_at BETWEEN $2 AND $3
+       ORDER BY cc.created_at DESC`,
+      [storeId, from, to],
+    );
+    if (closings.length === 0) return [];
+
+    const { rows: lines } = await this.pool.query<{
+      cash_closing_id: string;
+      method: string;
+      card_brand: string | null;
+      expected_amount: string;
+      counted_amount: string;
+      difference: string;
+    }>(
+      `SELECT cash_closing_id, method, card_brand, expected_amount, counted_amount, difference
+       FROM cash_closing_line WHERE cash_closing_id = ANY($1::uuid[])`,
+      [closings.map((c) => c.id)],
+    );
+
+    return closings.map((c) => ({
+      id: c.id,
+      terminalLabel: c.terminal_label,
+      employeeName: c.employee_name,
+      openedByName: c.opened_by_name,
+      openedAt: c.opened_at?.toISOString() ?? null,
+      openingAmount: c.opening_amount != null ? Number(c.opening_amount) : null,
+      periodStart: c.period_start.toISOString(),
+      periodEnd: c.period_end.toISOString(),
+      createdAt: c.created_at.toISOString(),
+      lines: lines
+        .filter((l) => l.cash_closing_id === c.id)
+        .map((l) => ({
+          method: l.method,
+          cardBrand: l.card_brand,
+          expectedAmount: Number(l.expected_amount),
+          countedAmount: Number(l.counted_amount),
+          difference: Number(l.difference),
+        })),
+    }));
+  }
+
+  /** Faturamento por categoria, no período — mesma lógica da curva ABC, só agrupando por categoria em vez de produto. */
+  async salesByCategory(storeId: string, period: Period) {
+    const { from, to } = resolveRange(period);
+    const { rows } = await this.pool.query<{ category_name: string | null; total: string; quantity: string }>(
+      `SELECT COALESCE(c.name, 'Sem categoria') AS category_name, SUM(si.total) AS total, SUM(si.quantity) AS quantity
+       FROM sale s
+       JOIN sale_item si ON si.sale_id = s.id
+       JOIN product p ON p.id = si.product_id
+       LEFT JOIN product_category c ON c.id = p.category_id
+       WHERE s.store_id = $1 AND s.status = 'closed' AND s.closed_at BETWEEN $2 AND $3
+       GROUP BY c.name
+       ORDER BY total DESC`,
+      [storeId, from, to],
+    );
+    return rows.map((r) => ({ categoryName: r.category_name, total: Number(r.total), quantity: Number(r.quantity) }));
+  }
+
+  /**
+   * Sugestão de pedido de compra: giro diário de cada produto no período
+   * escolhido (sem janela fixa — o usuário decide, já que o ritmo de
+   * compra varia de loja pra loja), comparado ao estoque atual. Sugere
+   * repor o suficiente pra cobrir o mesmo período de novo, e também
+   * aponta quem não vendeu nada — candidato a não comprar mais.
+   */
+  async purchaseSuggestions(storeId: string, days: number, filters: { supplierId?: string; productId?: string } = {}) {
+    const { rows } = await this.pool.query<{
+      id: string;
+      name: string;
+      stock_qty_cached: string;
+      quantity_sold: string | null;
+      last_supplier_id: string | null;
+      last_supplier_name: string | null;
+    }>(
+      `SELECT p.id, p.name, p.stock_qty_cached,
+              (SELECT SUM(si.quantity) FROM sale_item si JOIN sale s ON s.id = si.sale_id
+               WHERE si.product_id = p.id AND s.status = 'closed' AND s.closed_at >= now() - ($2 || ' days')::interval) AS quantity_sold,
+              ls.supplier_id AS last_supplier_id, sup.name AS last_supplier_name
+       FROM product p
+       LEFT JOIN LATERAL (
+         SELECT pur.supplier_id FROM purchase_item pi
+         JOIN purchase pur ON pur.id = pi.purchase_id
+         WHERE pi.product_id = p.id
+         ORDER BY pur.purchase_date DESC LIMIT 1
+       ) ls ON true
+       LEFT JOIN supplier sup ON sup.id = ls.supplier_id
+       WHERE p.store_id = $1 AND p.active = true AND p.deleted_at IS NULL AND p.is_combo = false
+         AND ($3::uuid IS NULL OR p.id = $3)
+         AND ($4::uuid IS NULL OR ls.supplier_id = $4)
+       ORDER BY p.name`,
+      [storeId, days, filters.productId ?? null, filters.supplierId ?? null],
+    );
+
+    return rows.map((r) => {
+      const quantitySold = Number(r.quantity_sold ?? 0);
+      const currentStock = Number(r.stock_qty_cached);
+      const dailyVelocity = quantitySold / days;
+      const daysOfStockRemaining = dailyVelocity > 0 ? currentStock / dailyVelocity : null;
+      const suggestedOrderQty = Math.max(0, Math.round(dailyVelocity * days - currentStock));
+
+      return {
+        productId: r.id,
+        productName: r.name,
+        currentStock,
+        quantitySold,
+        dailyVelocity,
+        daysOfStockRemaining,
+        suggestedOrderQty,
+        lastSupplierId: r.last_supplier_id,
+        lastSupplierName: r.last_supplier_name,
+        isDeadStock: quantitySold === 0 && currentStock > 0,
+      };
+    });
+  }
+
+  /**
+   * Cruza giro (vendas no período) com margem — classifica em 4 grupos
+   * pela mediana de cada eixo (sem limiar fixo, se adapta ao catálogo de
+   * cada loja): isca (giro alto, margem baixa), manter (giro e margem
+   * altos), promover (giro baixo, margem boa) e revisar (os dois baixos).
+   */
+  async turnoverMargin(storeId: string, period: Period) {
+    const { from, to } = resolveRange(period);
+    const { rows } = await this.pool.query<{
+      id: string;
+      name: string;
+      quantity: string;
+      total: string;
+      price_sale: string;
+      cost_avg: string;
+    }>(
+      `SELECT p.id, p.name, SUM(si.quantity) AS quantity, SUM(si.total) AS total, p.price_sale, p.cost_avg
+       FROM sale s
+       JOIN sale_item si ON si.sale_id = s.id
+       JOIN product p ON p.id = si.product_id
+       WHERE s.store_id = $1 AND s.status = 'closed' AND s.closed_at BETWEEN $2 AND $3
+       GROUP BY p.id, p.name, p.price_sale, p.cost_avg`,
+      [storeId, from, to],
+    );
+
+    const items = rows.map((r) => {
+      const priceSale = Number(r.price_sale);
+      const costAvg = Number(r.cost_avg);
+      const marginPercent = priceSale > 0 ? ((priceSale - costAvg) / priceSale) * 100 : 0;
+      return { productId: r.id, productName: r.name, quantity: Number(r.quantity), total: Number(r.total), marginPercent };
+    });
+    if (items.length === 0) return [];
+
+    const median = (values: number[]) => {
+      const sorted = [...values].sort((a, b) => a - b);
+      const mid = Math.floor(sorted.length / 2);
+      return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
+    };
+    const medianQuantity = median(items.map((i) => i.quantity));
+    const medianMargin = median(items.map((i) => i.marginPercent));
+
+    return items.map((i) => {
+      const highVelocity = i.quantity >= medianQuantity;
+      const highMargin = i.marginPercent >= medianMargin;
+      const quadrant = highVelocity && !highMargin ? 'attraction' : highVelocity && highMargin ? 'core' : !highVelocity && highMargin ? 'promote' : 'review';
+      return { ...i, quadrant };
+    });
+  }
+}

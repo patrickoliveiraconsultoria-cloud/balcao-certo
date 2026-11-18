@@ -9,11 +9,15 @@ const currency = (n: number) => `R$ ${n.toFixed(2)}`;
 export function KpiCard({
   label,
   total,
+  previousTotal,
+  previousLabel,
   changePercent,
   delay = 0,
 }: {
   label: string;
   total: number;
+  previousTotal: number;
+  previousLabel: string;
   changePercent: number | null;
   delay?: number;
 }) {
@@ -23,21 +27,22 @@ export function KpiCard({
 
   return (
     <motion.div
-      className="card p-5"
+      className="card-hero p-6"
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.35, delay }}
     >
-      <p className="text-xs font-medium tracking-wide text-zinc-500 uppercase">{label}</p>
-      <p className="mt-1 text-3xl font-bold" style={{ color: "var(--color-brand-primary)" }}>
+      <p className="text-sm" style={{ color: "var(--text-muted)" }}>
+        {label}
+      </p>
+      <p className="font-display mt-1.5 text-4xl" style={{ color: "var(--color-brand-primary)" }}>
         <AnimatedNumber value={total} format={currency} />
       </p>
-      <div className="mt-2 flex items-center gap-1 text-sm font-medium" style={{ color: trendColor }}>
+      <div className="mt-3 flex items-center gap-1.5 text-sm font-medium" style={{ color: trendColor }}>
         <TrendIcon size={15} />
-        <span>
-          {changePercent == null
-            ? "sem período anterior pra comparar"
-            : `${changePercent > 0 ? "+" : ""}${changePercent.toFixed(1)}% vs período anterior`}
+        <span>{changePercent == null ? "vendas começaram agora" : `${changePercent > 0 ? "+" : ""}${changePercent.toFixed(1)}%`}</span>
+        <span className="font-normal" style={{ color: "var(--text-muted)" }}>
+          · {currency(previousTotal)} {previousLabel}
         </span>
       </div>
     </motion.div>

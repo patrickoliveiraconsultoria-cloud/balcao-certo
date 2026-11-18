@@ -1,5 +1,5 @@
 use chrono::{SecondsFormat, Utc};
-use rusqlite::{params, Transaction};
+use rusqlite::{params, Connection, Transaction};
 use serde::Serialize;
 use serde_json::json;
 use tauri::State;
@@ -19,8 +19,12 @@ fn now_iso() -> String {
 /// events for both. Shared by create_sale (new sale) and add_item_to_sale
 /// (an existing open comanda).
 fn insert_sale_item(tx: &Transaction, sale_id: &str, item: &CartItemInput) -> Result<f64, String> {
-    let cost_avg: f64 = tx
-        .query_row("SELECT cost_avg FROM product WHERE id = ?1", params![item.product_id], |r| r.get(0))
+    let (cost_avg, is_combo): (f64, i64) = tx
+        .query_row(
+            "SELECT cost_avg, is_combo FROM product WHERE id = ?1",
+            params![item.product_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
         .map_err(|e| e.to_string())?;
 
     let item_total = item.quantity * item.unit_price - item.discount;
@@ -77,7 +81,63 @@ fn insert_sale_item(tx: &Transaction, sale_id: &str, item: &CartItemInput) -> Re
     )
     .map_err(|e| e.to_string())?;
 
+    if is_combo != 0 {
+        expand_combo_components(tx, &item.product_id, item.quantity, sale_id, &now)?;
+    }
+
     Ok(item_total)
+}
+
+/// Combo virtual: não tem estoque próprio, então vender N unidades do
+/// combo precisa dar baixa de N * quantidade de cada componente — mesma
+/// regra de packages/domain-logic/src/stock.ts::expandComboSale, só que
+/// aplicada aqui no Rust porque é no PDV que a venda realmente acontece.
+fn expand_combo_components(
+    tx: &Transaction,
+    combo_product_id: &str,
+    combo_quantity_sold: f64,
+    sale_id: &str,
+    now: &str,
+) -> Result<(), String> {
+    let mut stmt = tx
+        .prepare("SELECT component_product_id, quantity FROM combo_item WHERE combo_product_id = ?1")
+        .map_err(|e| e.to_string())?;
+    let components: Vec<(String, f64)> = stmt
+        .query_map(params![combo_product_id], |row| Ok((row.get(0)?, row.get(1)?)))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    drop(stmt);
+
+    for (component_product_id, quantity_per_combo) in components {
+        let delta = -(quantity_per_combo * combo_quantity_sold);
+
+        let movement_id = Uuid::now_v7();
+        tx.execute(
+            "INSERT INTO stock_movement (id, product_id, type, quantity, reference_type, reference_id, created_at_client)
+             VALUES (?1, ?2, 'COMBO_COMPONENT_OUT', ?3, 'sale', ?4, ?5)",
+            params![movement_id.to_string(), component_product_id, delta, sale_id, now],
+        )
+        .map_err(|e| e.to_string())?;
+
+        enqueue(
+            tx,
+            &OutboxEvent {
+                id: Uuid::now_v7(),
+                aggregate_type: "stock_movement".to_string(),
+                aggregate_id: movement_id,
+                payload: json!({
+                    "productId": component_product_id, "terminalId": null, "type": "COMBO_COMPONENT_OUT",
+                    "quantity": delta, "referenceType": "sale", "referenceId": sale_id,
+                    "reason": null, "createdAtClient": now,
+                }),
+                idempotency_key: format!("{movement_id}:0"),
+            },
+        )
+        .map_err(|e| e.to_string())?;
+    }
+
+    Ok(())
 }
 
 fn insert_sale_payment(tx: &Transaction, sale_id: &str, payment: &PaymentInput) -> Result<(), String> {
@@ -108,6 +168,49 @@ fn insert_sale_payment(tx: &Transaction, sale_id: &str, payment: &PaymentInput) 
         },
     )
     .map_err(|e| e.to_string())?;
+
+    // Fiado: se a venda tem cliente vinculado (inclui funcionário — vale de
+    // produto, ver docs/ARCHITECTURE.md), pagamento "on_account" também
+    // lança a cobrança no fiado dele, com baixa de estoque já garantida
+    // pelo insert_sale_item normal da venda.
+    if payment.method == "on_account" {
+        let customer_id: Option<String> = tx
+            .query_row("SELECT customer_id FROM sale WHERE id = ?1", params![sale_id], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+
+        if let Some(customer_id) = customer_id {
+            let ledger_id = Uuid::now_v7();
+            let now = now_iso();
+
+            tx.execute(
+                "INSERT INTO customer_ledger (id, customer_id, type, amount, reference_sale_id, created_at)
+                 VALUES (?1, ?2, 'charge', ?3, ?4, ?5)",
+                params![ledger_id.to_string(), customer_id, payment.amount, sale_id, now],
+            )
+            .map_err(|e| e.to_string())?;
+
+            tx.execute(
+                "UPDATE customer SET balance_cached = balance_cached + ?2 WHERE id = ?1",
+                params![customer_id, payment.amount],
+            )
+            .map_err(|e| e.to_string())?;
+
+            enqueue(
+                tx,
+                &OutboxEvent {
+                    id: Uuid::now_v7(),
+                    aggregate_type: "customer_ledger".to_string(),
+                    aggregate_id: ledger_id,
+                    payload: json!({
+                        "customerId": customer_id, "type": "charge", "amount": payment.amount,
+                        "referenceSaleId": sale_id, "createdAt": now,
+                    }),
+                    idempotency_key: format!("{ledger_id}:0"),
+                },
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
 
     Ok(())
 }
@@ -182,6 +285,9 @@ pub fn create_sale(state: State<AppState>, request: CreateSaleRequest) -> Result
     for item in &request.items {
         total += insert_sale_item(&tx, &sale_id, item)?;
     }
+    if request.close_now {
+        validate_payments(total, &request.payments, request.customer_id.as_deref())?;
+    }
     for payment in &request.payments {
         insert_sale_payment(&tx, &sale_id, payment)?;
     }
@@ -224,25 +330,63 @@ pub fn list_open_sales(state: State<AppState>) -> Result<Vec<OpenSaleSummary>, S
     rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
 }
 
+fn ensure_open(tx: &Transaction, sale_id: &str) -> Result<(), String> {
+    let status: String = tx
+        .query_row("SELECT status FROM sale WHERE id = ?1", params![sale_id], |r| r.get(0))
+        .map_err(|_| "Comanda não encontrada".to_string())?;
+    if status != "open" {
+        return Err("Essa comanda já foi fechada".to_string());
+    }
+    Ok(())
+}
+
 /// Adds another item to an existing open comanda.
 #[tauri::command]
 pub fn add_item_to_sale(state: State<AppState>, sale_id: String, item: CartItemInput) -> Result<(), String> {
     let mut conn = state.db.lock().map_err(|e| e.to_string())?;
     let tx = conn.transaction().map_err(|e| e.to_string())?;
+    ensure_open(&tx, &sale_id)?;
     insert_sale_item(&tx, &sale_id, &item)?;
     tx.commit().map_err(|e| e.to_string())
 }
 
-/// Settles an open comanda: records the payment(s) and closes the sale.
+/// Fechar sem pagamento (ou pagando menos) deixava o caixa sem saber como
+/// o dinheiro entrou — diferença garantida no fechamento.
+fn validate_payments(total: f64, payments: &[PaymentInput], customer_id: Option<&str>) -> Result<(), String> {
+    let paid: f64 = payments.iter().map(|p| p.amount).sum();
+    if paid + 0.005 < total {
+        return Err(format!("Pagamento incompleto: faltam R$ {:.2}", total - paid));
+    }
+    if payments.iter().any(|p| p.method == "on_account") && customer_id.is_none() {
+        return Err("Fiado precisa de um cliente selecionado".to_string());
+    }
+    Ok(())
+}
+
+/// Settles an open comanda: records the payment(s) — com forma/bandeira de
+/// verdade, que é o que o fechamento de caixa confere — and closes the
+/// sale. `customer_id` é o cliente do fiado quando um dos pagamentos é
+/// "on_account" (sem ele a cobrança não entra no fiado do cliente).
 #[tauri::command]
-pub fn close_sale(state: State<AppState>, sale_id: String, payments: Vec<PaymentInput>) -> Result<SaleSummary, String> {
+pub fn close_sale(
+    state: State<AppState>,
+    sale_id: String,
+    payments: Vec<PaymentInput>,
+    customer_id: Option<String>,
+) -> Result<SaleSummary, String> {
     let mut conn = state.db.lock().map_err(|e| e.to_string())?;
     let tx = conn.transaction().map_err(|e| e.to_string())?;
+    ensure_open(&tx, &sale_id)?;
+
+    let total: f64 = tx
+        .query_row("SELECT COALESCE(SUM(total), 0) FROM sale_item WHERE sale_id = ?1", params![sale_id], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    validate_payments(total, &payments, customer_id.as_deref())?;
 
     let now = now_iso();
     tx.execute(
-        "UPDATE sale SET status = 'closed', closed_at = ?2 WHERE id = ?1",
-        params![sale_id, now],
+        "UPDATE sale SET status = 'closed', closed_at = ?2, customer_id = COALESCE(?3, customer_id) WHERE id = ?1",
+        params![sale_id, now, customer_id],
     )
     .map_err(|e| e.to_string())?;
 
@@ -250,10 +394,6 @@ pub fn close_sale(state: State<AppState>, sale_id: String, payments: Vec<Payment
         insert_sale_payment(&tx, &sale_id, payment)?;
     }
     requeue_sale_update(&tx, &sale_id)?;
-
-    let total: f64 = tx
-        .query_row("SELECT COALESCE(SUM(total), 0) FROM sale_item WHERE sale_id = ?1", params![sale_id], |r| r.get(0))
-        .map_err(|e| e.to_string())?;
 
     tx.commit().map_err(|e| e.to_string())?;
     Ok(SaleSummary { sale_id, total })
@@ -266,10 +406,167 @@ pub fn get_today_sales(state: State<AppState>) -> Result<TodaySummary, String> {
         .query_row(
             "SELECT COALESCE(SUM(si.total), 0), COUNT(DISTINCT s.id)
              FROM sale s JOIN sale_item si ON si.sale_id = s.id
-             WHERE s.status = 'closed' AND date(s.closed_at) = date('now', 'localtime')",
+             WHERE s.status = 'closed' AND date(s.closed_at, 'localtime') = date('now', 'localtime')",
             [],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .map_err(|e| e.to_string())?;
     Ok(TodaySummary { total, sales_count })
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct SaleItemDetail {
+    pub product_name: String,
+    pub quantity: f64,
+    pub unit_price: f64,
+    pub total: f64,
+}
+
+/// Itens já lançados numa venda (pra conferir a comanda antes de fechar).
+#[tauri::command]
+pub fn get_sale_items(state: State<AppState>, sale_id: String) -> Result<Vec<SaleItemDetail>, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    sale_items(&conn, &sale_id)
+}
+
+fn sale_items(conn: &Connection, sale_id: &str) -> Result<Vec<SaleItemDetail>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT COALESCE(p.name, '(produto removido)'), si.quantity, si.unit_price, si.total
+             FROM sale_item si LEFT JOIN product p ON p.id = si.product_id
+             WHERE si.sale_id = ?1 ORDER BY si.rowid",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![sale_id], |r| {
+            Ok(SaleItemDetail { product_name: r.get(0)?, quantity: r.get(1)?, unit_price: r.get(2)?, total: r.get(3)? })
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ClosedSalePayment {
+    pub method: String,
+    pub card_brand: Option<String>,
+    pub amount: f64,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ClosedSale {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub sale_type: String,
+    pub tab_label: Option<String>,
+    pub opened_at: String,
+    pub closed_at: String,
+    pub employee_name: Option<String>,
+    pub customer_name: Option<String>,
+    pub total: f64,
+    pub payments: Vec<ClosedSalePayment>,
+    pub items: Vec<SaleItemDetail>,
+}
+
+/// Vendas efetuadas (avulsas + comandas fechadas), mais recentes primeiro,
+/// com forma de pagamento — pra conferir ao longo do dia se foi tudo
+/// lançado certo. scope "shift" = desde o último fechamento de caixa (o
+/// que o próximo fechamento vai conferir); "today" = dia local inteiro.
+#[tauri::command]
+pub fn list_closed_sales(state: State<AppState>, scope: String) -> Result<Vec<ClosedSale>, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    list_closed_sales_in(&conn, &scope)
+}
+
+fn list_closed_sales_in(conn: &Connection, scope: &str) -> Result<Vec<ClosedSale>, String> {
+    let filter = match scope {
+        "shift" => "s.closed_at > COALESCE((SELECT MAX(period_end) FROM cash_closing), '1970-01-01T00:00:00.000Z')",
+        "today" => "date(s.closed_at, 'localtime') = date('now', 'localtime')",
+        other => return Err(format!("Período inválido: {other}")),
+    };
+    let sql = format!(
+        "SELECT s.id, s.type, s.tab_label, s.opened_at, s.closed_at, u.name, c.name,
+                COALESCE((SELECT SUM(total) FROM sale_item WHERE sale_id = s.id), 0)
+         FROM sale s
+         LEFT JOIN app_user u ON u.id = s.employee_id
+         LEFT JOIN customer c ON c.id = s.customer_id
+         WHERE s.status = 'closed' AND {filter}
+         ORDER BY s.closed_at DESC"
+    );
+    let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+    let mut sales = stmt
+        .query_map([], |r| {
+            Ok(ClosedSale {
+                id: r.get(0)?,
+                sale_type: r.get(1)?,
+                tab_label: r.get(2)?,
+                opened_at: r.get(3)?,
+                closed_at: r.get(4)?,
+                employee_name: r.get(5)?,
+                customer_name: r.get(6)?,
+                total: r.get(7)?,
+                payments: Vec::new(),
+                items: Vec::new(),
+            })
+        })
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+
+    let mut pay_stmt = conn
+        .prepare("SELECT method, card_brand, amount FROM sale_payment WHERE sale_id = ?1 ORDER BY rowid")
+        .map_err(|e| e.to_string())?;
+    for sale in &mut sales {
+        sale.payments = pay_stmt
+            .query_map(params![sale.id], |r| {
+                Ok(ClosedSalePayment { method: r.get(0)?, card_brand: r.get(1)?, amount: r.get(2)? })
+            })
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        sale.items = sale_items(conn, &sale.id)?;
+    }
+    Ok(sales)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn payment(method: &str, amount: f64) -> PaymentInput {
+        serde_json::from_value(json!({ "method": method, "amount": amount })).unwrap()
+    }
+
+    #[test]
+    fn closing_requires_full_payment_and_customer_for_fiado() {
+        assert!(validate_payments(50.0, &[], None).is_err(), "sem pagamento não fecha");
+        assert!(validate_payments(50.0, &[payment("pix", 30.0)], None).is_err());
+        assert!(validate_payments(50.0, &[payment("pix", 30.0), payment("debit", 20.0)], None).is_ok());
+        assert!(validate_payments(50.0, &[payment("on_account", 50.0)], None).is_err());
+        assert!(validate_payments(50.0, &[payment("on_account", 50.0)], Some("c1")).is_ok());
+    }
+
+    #[test]
+    fn closed_sales_list_brings_payments_and_respects_shift() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(include_str!("../db/schema.sql")).unwrap();
+        conn.execute_batch(
+            "INSERT INTO sale (id, status, type, tab_label, opened_at, closed_at) VALUES
+               ('old', 'closed', 'avulsa', NULL, '2026-11-18T10:00:00.000Z', '2026-11-18T10:00:00.000Z'),
+               ('new', 'closed', 'comanda', 'Mesa 4', '2026-11-18T12:00:00.000Z', '2026-11-18T13:00:00.000Z'),
+               ('open', 'open', 'comanda', 'Mesa 5', '2026-11-18T12:00:00.000Z', NULL);
+             INSERT INTO sale_payment (id, sale_id, method, amount) VALUES ('p1', 'new', 'pix', 30.0), ('p2', 'new', 'cash', 20.0);
+             INSERT INTO cash_closing (id, period_start, period_end, created_at)
+               VALUES ('c1', '1970-01-01T00:00:00.000Z', '2026-11-18T11:00:00.000Z', '2026-11-18T11:00:00.000Z');",
+        )
+        .unwrap();
+
+        let shift = list_closed_sales_in(&conn, "shift").unwrap();
+        assert_eq!(shift.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), vec!["new"]);
+        assert_eq!(shift[0].tab_label.as_deref(), Some("Mesa 4"));
+        assert_eq!(shift[0].payments.len(), 2);
+        assert_eq!(shift[0].payments[0].method, "pix");
+    }
 }

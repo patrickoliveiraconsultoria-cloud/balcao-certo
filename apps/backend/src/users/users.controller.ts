@@ -19,6 +19,6 @@ export class UsersController {
   create(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
     const parsed = CreateUserSchema.safeParse(body);
     if (!parsed.success) throw new UnprocessableEntityException(parsed.error.flatten());
-    return this.users.create(user.storeId, parsed.data);
+    return this.users.create(user.storeId, parsed.data, user.sub);
   }
 }

@@ -1,0 +1,23 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "backend",
+      "runtimeExecutable": "C:\\Users\\patab\\AppData\\Roaming\\npm\\pnpm.cmd",
+      "runtimeArgs": ["--dir", "apps/backend", "start:dev"],
+      "port": 3001
+    },
+    {
+      "name": "web",
+      "runtimeExecutable": "C:\\Users\\patab\\AppData\\Roaming\\npm\\pnpm.cmd",
+      "runtimeArgs": ["--dir", "apps/web", "dev"],
+      "port": 3000
+    },
+    {
+      "name": "pdv-vite",
+      "runtimeExecutable": "C:\\Users\\patab\\AppData\\Roaming\\npm\\pnpm.cmd",
+      "runtimeArgs": ["--dir", "apps/pdv-desktop", "exec", "vite"],
+      "port": 1420
+    }
+  ]
+}

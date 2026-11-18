@@ -1,0 +1,156 @@
+import { z } from "zod";
+
+export const RecurringExpenseSchema = z.object({
+  id: z.string().uuid(),
+  description: z.string(),
+  counterpartyType: z.enum(["supplier", "customer", "acquirer", "other"]),
+  counterpartyId: z.string().uuid().nullable(),
+  amount: z.number(),
+  dueDay: z.number().int().min(1).max(28),
+  dreCategory: z.string(),
+  active: z.boolean(),
+});
+
+export type RecurringExpense = z.infer<typeof RecurringExpenseSchema>;
+
+export const CreateRecurringExpenseSchema = z.object({
+  description: z.string().min(1),
+  counterpartyType: z.enum(["supplier", "customer", "acquirer", "other"]).default("other"),
+  counterpartyId: z.string().uuid().nullable().optional(),
+  amount: z.number().positive(),
+  dueDay: z.number().int().min(1).max(28),
+  dreCategory: z.string().min(1),
+});
+
+export type CreateRecurringExpenseInput = z.infer<typeof CreateRecurringExpenseSchema>;
+
+export const BankStatementLineSchema = z.object({
+  id: z.string().uuid(),
+  postedAt: z.string(),
+  description: z.string().nullable(),
+  amount: z.number(),
+  status: z.enum(["matched", "unmatched", "ignored"]),
+  matchedTransactionId: z.string().uuid().nullable(),
+});
+
+export type BankStatementLine = z.infer<typeof BankStatementLineSchema>;
+
+export const UnmatchedSystemPaymentSchema = z.object({
+  transactionId: z.string().uuid(),
+  paidAt: z.string(),
+  amount: z.number(),
+  method: z.string().nullable(),
+  counterpartyName: z.string().nullable(),
+  dreCategory: z.string(),
+});
+
+export type UnmatchedSystemPayment = z.infer<typeof UnmatchedSystemPaymentSchema>;
+
+export const BankImportResultSchema = z.object({
+  importId: z.string().uuid(),
+  fileName: z.string().nullable(),
+  matchedCount: z.number(),
+  lines: z.array(BankStatementLineSchema),
+  unmatchedSystemPayments: z.array(UnmatchedSystemPaymentSchema),
+});
+
+export type BankImportResult = z.infer<typeof BankImportResultSchema>;
+
+export const CreateExpenseFromLineSchema = z.object({
+  counterpartyType: z.enum(["supplier", "customer", "acquirer", "other"]).default("other"),
+  counterpartyId: z.string().uuid().nullable().optional(),
+  dreCategory: z.string().min(1),
+  method: z.string().nullable().optional(),
+});
+
+export type CreateExpenseFromLineInput = z.infer<typeof CreateExpenseFromLineSchema>;
+
+// ---- Plano de contas (cadastro de categorias financeiras) ----
+
+export const DRE_GROUPS = ["revenue", "cogs", "fixed_expense", "variable_expense", "acquirer_fee"] as const;
+
+export const ChartOfAccountSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  dreGroup: z.enum(DRE_GROUPS),
+  active: z.boolean(),
+});
+
+export type ChartOfAccount = z.infer<typeof ChartOfAccountSchema>;
+
+export const CreateChartOfAccountSchema = z.object({
+  name: z.string().min(1),
+  dreGroup: z.enum(DRE_GROUPS),
+});
+
+export type CreateChartOfAccountInput = z.infer<typeof CreateChartOfAccountSchema>;
+
+export const UpdateChartOfAccountSchema = z.object({
+  name: z.string().min(1).optional(),
+  active: z.boolean().optional(),
+});
+
+export type UpdateChartOfAccountInput = z.infer<typeof UpdateChartOfAccountSchema>;
+
+// ---- Adquirentes e taxas por forma de pagamento ----
+
+export const AcquirerSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+});
+
+export type Acquirer = z.infer<typeof AcquirerSchema>;
+
+export const CreateAcquirerSchema = z.object({
+  name: z.string().min(1),
+});
+
+export type CreateAcquirerInput = z.infer<typeof CreateAcquirerSchema>;
+
+export const AcquirerFeeRuleSchema = z.object({
+  id: z.string().uuid(),
+  acquirerId: z.string().uuid(),
+  paymentMethod: z.string(),
+  cardBrand: z.string().nullable(),
+  feePercent: z.number(),
+  validFrom: z.string(),
+});
+
+export type AcquirerFeeRule = z.infer<typeof AcquirerFeeRuleSchema>;
+
+export const CreateAcquirerFeeRuleSchema = z.object({
+  paymentMethod: z.string().min(1), // debit | credit_1x | credit_installments | pix
+  cardBrand: z.string().nullable().optional(), // visa | mastercard | elo | ... — nulo pra pix
+  feePercent: z.number().min(0).max(100),
+  validFrom: z.string().optional(),
+});
+
+export type CreateAcquirerFeeRuleInput = z.infer<typeof CreateAcquirerFeeRuleSchema>;
+
+// ---- Conciliação de cartão/pix (extrato da maquininha) ----
+
+export const AcquirerSettlementLineSchema = z.object({
+  id: z.string().uuid(),
+  externalId: z.string().nullable(),
+  saleDate: z.string(),
+  saleTime: z.string().nullable(),
+  cardBrand: z.string().nullable(),
+  paymentType: z.enum(["debit", "credit"]),
+  grossAmount: z.number(),
+  netAmount: z.number(),
+  depositDate: z.string().nullable(),
+  settlementDays: z.number().nullable(),
+  status: z.enum(["matched", "unmatched"]),
+  matchedSalePaymentId: z.string().uuid().nullable(),
+});
+
+export type AcquirerSettlementLine = z.infer<typeof AcquirerSettlementLineSchema>;
+
+export const AcquirerSettlementImportResultSchema = z.object({
+  importId: z.string().uuid(),
+  fileName: z.string().nullable(),
+  matchedCount: z.number(),
+  lines: z.array(AcquirerSettlementLineSchema),
+});
+
+export type AcquirerSettlementImportResult = z.infer<typeof AcquirerSettlementImportResultSchema>;

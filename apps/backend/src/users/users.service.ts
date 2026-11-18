@@ -2,11 +2,15 @@ import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { CreateUserInput } from '@pata-beer/shared-types';
 import bcrypt from 'bcryptjs';
 import type { Pool } from 'pg';
+import { AuditService } from '../audit/audit.service.js';
 import { PG_POOL } from '../database/database.module.js';
 
 @Injectable()
 export class UsersService {
-  constructor(@Inject(PG_POOL) private readonly pool: Pool) {}
+  constructor(
+    @Inject(PG_POOL) private readonly pool: Pool,
+    private readonly audit: AuditService,
+  ) {}
 
   async findAll(storeId: string) {
     const { rows } = await this.pool.query(
@@ -18,7 +22,7 @@ export class UsersService {
     return rows;
   }
 
-  async create(storeId: string, dto: CreateUserInput) {
+  async create(storeId: string, dto: CreateUserInput, createdByUserId?: string) {
     const { rows: roleRows } = await this.pool.query<{ id: string }>(
       `SELECT id FROM role WHERE store_id = $1 AND name = $2`,
       [storeId, dto.roleName],
@@ -34,6 +38,15 @@ export class UsersService {
        RETURNING id, name, login`,
       [storeId, dto.name, dto.login, passwordHash, pinHash, roleRows[0].id],
     );
+    // never put password_hash/pin_hash in the audit payload — only the identifying fields already returned.
+    await this.audit.log({
+      storeId,
+      userId: createdByUserId,
+      entityType: 'app_user',
+      entityId: rows[0].id,
+      action: 'create',
+      after: { name: rows[0].name, login: rows[0].login, roleName: dto.roleName },
+    });
     return rows[0];
   }
 }

@@ -18,6 +18,7 @@ async function get<T>(path: string): Promise<T> {
 
 export interface PeriodKpi {
   total: number;
+  previousTotal: number;
   changePercent: number | null;
 }
 

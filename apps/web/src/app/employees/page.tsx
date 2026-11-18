@@ -1,7 +1,6 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useState } from "react";
-import { Header } from "@/components/Header";
 import { createEmployee, listEmployees, type Employee } from "@/lib/api";
 
 export default function EmployeesPage() {
@@ -40,9 +39,8 @@ export default function EmployeesPage() {
   }
 
   return (
-    <main className="mx-auto max-w-3xl space-y-6 p-6">
-      <Header />
-      <h1 className="text-xl font-semibold">Funcionários</h1>
+    <div className="mx-auto max-w-3xl space-y-6 p-6 md:p-8">
+      <h1 className="font-display text-2xl">Funcionários</h1>
 
       <form onSubmit={handleCreate} className="card grid grid-cols-2 gap-3 p-5">
         <input placeholder="Nome" value={name} onChange={(e) => setName(e.target.value)} className="rounded border px-3 py-2" required />
@@ -88,6 +86,6 @@ export default function EmployeesPage() {
           </tbody>
         </table>
       </div>
-    </main>
+    </div>
   );
 }

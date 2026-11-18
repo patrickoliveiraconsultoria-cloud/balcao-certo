@@ -52,9 +52,9 @@ export class DashboardService {
     const lastMonth = Number(r.last_month);
 
     return {
-      today: { total: today, changePercent: pctChange(today, yesterday) },
-      thisWeek: { total: thisWeek, changePercent: pctChange(thisWeek, lastWeek) },
-      thisMonth: { total: thisMonth, changePercent: pctChange(thisMonth, lastMonth) },
+      today: { total: today, previousTotal: yesterday, changePercent: pctChange(today, yesterday) },
+      thisWeek: { total: thisWeek, previousTotal: lastWeek, changePercent: pctChange(thisWeek, lastWeek) },
+      thisMonth: { total: thisMonth, previousTotal: lastMonth, changePercent: pctChange(thisMonth, lastMonth) },
     };
   }
 

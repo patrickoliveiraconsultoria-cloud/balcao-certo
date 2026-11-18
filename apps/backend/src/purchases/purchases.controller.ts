@@ -1,0 +1,59 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Query,
+  UnprocessableEntityException,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { CreatePurchaseSchema } from '@pata-beer/shared-types';
+import type { AuthenticatedUser } from '../auth/auth.service.js';
+import { CurrentUser } from '../auth/current-user.decorator.js';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { PurchaseImportService } from './purchase-import.service.js';
+import { PurchasesService } from './purchases.service.js';
+
+@Controller('purchases')
+@UseGuards(JwtAuthGuard)
+export class PurchasesController {
+  constructor(
+    private readonly purchases: PurchasesService,
+    private readonly importService: PurchaseImportService,
+  ) {}
+
+  @Get()
+  findAll(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('supplierId') supplierId?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('status') status?: string,
+  ) {
+    return this.purchases.findAll(user.storeId, { supplierId, from, to, status });
+  }
+
+  @Post('import')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 20 * 1024 * 1024 } }))
+  async importFile(@CurrentUser() user: AuthenticatedUser, @UploadedFile() file?: Express.Multer.File) {
+    if (!file) throw new BadRequestException('Nenhum arquivo enviado.');
+    return this.importService.preview(file.originalname, file.buffer, user.storeId);
+  }
+
+  @Get(':id')
+  findOne(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.purchases.findOne(user.storeId, id);
+  }
+
+  @Post()
+  create(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
+    const parsed = CreatePurchaseSchema.safeParse(body);
+    if (!parsed.success) throw new UnprocessableEntityException(parsed.error.flatten());
+    return this.purchases.confirm(user.storeId, user.sub, parsed.data);
+  }
+}

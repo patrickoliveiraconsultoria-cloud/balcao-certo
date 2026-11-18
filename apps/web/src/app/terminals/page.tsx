@@ -1,8 +1,7 @@
-"use client";
+﻿"use client";
 
 import { motion } from "framer-motion";
 import { useEffect, useState } from "react";
-import { Header } from "@/components/Header";
 import { createTerminal, listTerminals, type CreatedTerminal, type Terminal } from "@/lib/api";
 
 export default function TerminalsPage() {
@@ -36,9 +35,8 @@ export default function TerminalsPage() {
   }
 
   return (
-    <main className="mx-auto max-w-3xl space-y-6 p-6">
-      <Header />
-      <h1 className="text-xl font-semibold">Terminais (caixas)</h1>
+    <div className="mx-auto max-w-3xl space-y-6 p-6 md:p-8">
+      <h1 className="font-display text-2xl">Terminais (caixas)</h1>
 
       <form onSubmit={handleCreate} className="card flex gap-2 p-5">
         <input
@@ -88,6 +86,6 @@ export default function TerminalsPage() {
           </tbody>
         </table>
       </div>
-    </main>
+    </div>
   );
 }

@@ -22,6 +22,9 @@ fn run_migrations(conn: &Connection) -> rusqlite::Result<()> {
         "ALTER TABLE sale_payment ADD COLUMN card_brand TEXT",
         "ALTER TABLE app_user ADD COLUMN login TEXT",
         "ALTER TABLE app_user ADD COLUMN password_hash TEXT",
+        "ALTER TABLE customer ADD COLUMN employee_user_id TEXT",
+        "ALTER TABLE acquirer_fee_rule ADD COLUMN card_brand TEXT",
+        "ALTER TABLE cash_closing ADD COLUMN opening_id TEXT REFERENCES cash_opening(id)",
     ];
     for sql in migrations {
         if let Err(err) = conn.execute(sql, []) {

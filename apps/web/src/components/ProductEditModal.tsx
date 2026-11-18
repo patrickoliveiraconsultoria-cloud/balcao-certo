@@ -1,19 +1,22 @@
 "use client";
 
-import type { Product, ProductCategory } from "@pata-beer/shared-types";
+import type { ComboItem, Product, ProductCategory } from "@pata-beer/shared-types";
 import { AnimatePresence, motion } from "framer-motion";
-import { useState } from "react";
-import { X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Plus, Trash2, X } from "lucide-react";
+import { getComboItems, setComboItems as setComboItemsApi } from "@/lib/api";
 
 export function ProductEditModal({
   product,
   categories,
+  allProducts,
   onClose,
   onSave,
   onDelete,
 }: {
   product: Product | null;
   categories: ProductCategory[];
+  allProducts: Product[];
   onClose: () => void;
   onSave: (id: string, patch: { name: string; categoryId: string | null; costLast: number; priceSale: number; active: boolean }) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
@@ -26,6 +29,36 @@ export function ProductEditModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [isCombo, setIsCombo] = useState(product?.isCombo ?? false);
+  const [comboItems, setComboItems] = useState<ComboItem[]>([]);
+  const [newComponentId, setNewComponentId] = useState("");
+  const [newComponentQty, setNewComponentQty] = useState("1");
+
+  useEffect(() => {
+    setIsCombo(product?.isCombo ?? false);
+    if (product?.isCombo) {
+      getComboItems(product.id).then(setComboItems).catch(() => setComboItems([]));
+    } else {
+      setComboItems([]);
+    }
+  }, [product]);
+
+  function addComboComponent() {
+    if (!newComponentId) return;
+    const comp = allProducts.find((p) => p.id === newComponentId);
+    if (!comp) return;
+    setComboItems((prev) => [
+      ...prev.filter((i) => i.componentProductId !== newComponentId),
+      { id: "", componentProductId: newComponentId, componentProductName: comp.name, quantity: Number(newComponentQty) || 1 },
+    ]);
+    setNewComponentId("");
+    setNewComponentQty("1");
+  }
+
+  function removeComboComponent(componentProductId: string) {
+    setComboItems((prev) => prev.filter((i) => i.componentProductId !== componentProductId));
+  }
+
   async function handleSave() {
     if (!product) return;
     setSaving(true);
@@ -37,6 +70,9 @@ export function ProductEditModal({
         costLast: Number(costLast) || 0,
         priceSale: Number(priceSale) || 0,
         active,
+      });
+      await setComboItemsApi(product.id, {
+        items: isCombo ? comboItems.map((i) => ({ componentProductId: i.componentProductId, quantity: i.quantity })) : [],
       });
       onClose();
     } catch (err) {
@@ -129,6 +165,50 @@ export function ProductEditModal({
               <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
               Ativo (aparece na venda)
             </label>
+
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={isCombo} onChange={(e) => setIsCombo(e.target.checked)} />
+              É um combo (desconta os componentes na venda)
+            </label>
+
+            {isCombo && (
+              <div className="space-y-2 rounded border bg-zinc-50 p-3">
+                {comboItems.map((item) => (
+                  <div key={item.componentProductId} className="flex items-center justify-between text-sm">
+                    <span>
+                      {item.quantity}x {item.componentProductName ?? item.componentProductId}
+                    </span>
+                    <button type="button" onClick={() => removeComboComponent(item.componentProductId)} className="text-zinc-400 hover:text-red-600">
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))}
+                <div className="flex gap-1">
+                  <select
+                    value={newComponentId}
+                    onChange={(e) => setNewComponentId(e.target.value)}
+                    className="flex-1 rounded border px-2 py-1 text-xs"
+                  >
+                    <option value="">Adicionar componente...</option>
+                    {allProducts.filter((p) => p.id !== product?.id).map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    step="0.001"
+                    value={newComponentQty}
+                    onChange={(e) => setNewComponentQty(e.target.value)}
+                    className="w-16 rounded border px-2 py-1 text-xs"
+                  />
+                  <button type="button" onClick={addComboComponent} className="rounded border px-2 text-zinc-500 hover:text-black">
+                    <Plus size={14} />
+                  </button>
+                </div>
+              </div>
+            )}
 
             {error && <p className="text-sm text-red-600">{error}</p>}
 

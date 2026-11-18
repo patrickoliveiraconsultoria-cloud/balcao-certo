@@ -1,0 +1,558 @@
+﻿"use client";
+
+import type { Supplier } from "@pata-beer/shared-types";
+import { motion } from "framer-motion";
+import { ChevronDown, ChevronRight, FileSpreadsheet, FileText } from "lucide-react";
+import { Fragment, useEffect, useState } from "react";
+import { PaymentMethodChart } from "@/components/dashboard/PaymentMethodChart";
+import { SalesByCategoryChart } from "@/components/reports/SalesByCategoryChart";
+import { SalesByEmployeeChart } from "@/components/reports/SalesByEmployeeChart";
+import { SalesByHourChart } from "@/components/reports/SalesByHourChart";
+import { SalesByWeekdayChart } from "@/components/reports/SalesByWeekdayChart";
+import { TurnoverMarginChart } from "@/components/reports/TurnoverMarginChart";
+import {
+  getByChartOfAccount,
+  getPurchasesBySupplier,
+  listSuppliers,
+  type ByChartOfAccountRow,
+  type PurchasesBySupplierRow,
+} from "@/lib/api";
+import { ABC_CLASS_COLOR, PAYMENT_METHOD_LABEL } from "@/lib/chartColors";
+import { exportReportsToExcel, exportReportsToPdf } from "@/lib/exportReports";
+import {
+  getAbcCurve,
+  getAcquirerFees,
+  getCashClosingHistory,
+  getPaymentMethodsReport,
+  getSalesByCategory,
+  getSalesByEmployee,
+  getSalesByHour,
+  getSalesByWeekday,
+  getSalesSummaryReport,
+  getSupplierPayments,
+  getTurnoverMargin,
+  type AbcCurveRow,
+  type AcquirerFeeRow,
+  type CashClosingHistoryRow,
+  type SalesByCategory,
+  type SalesByEmployee,
+  type SalesByHour,
+  type SalesByWeekday,
+  type SalesSummary,
+  type SupplierPaymentRow,
+  type TurnoverMarginRow,
+} from "@/lib/reports";
+
+const DRE_GROUP_LABEL: Record<string, string> = {
+  revenue: "Receita",
+  cogs: "CMV",
+  fixed_expense: "Despesa fixa",
+  variable_expense: "Despesa variável",
+  acquirer_fee: "Taxa de adquirente",
+};
+
+const TABS = [
+  { value: "vendas", label: "Vendas" },
+  { value: "financeiro", label: "Financeiro" },
+  { value: "giro", label: "Giro & Promoções" },
+] as const;
+
+function toDateInput(d: Date) {
+  return d.toISOString().slice(0, 10);
+}
+
+export default function ReportsPage() {
+  const [from, setFrom] = useState(() => toDateInput(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)));
+  const [to, setTo] = useState(() => toDateInput(new Date()));
+  const [supplierFilter, setSupplierFilter] = useState("");
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+
+  const [summary, setSummary] = useState<SalesSummary | null>(null);
+  const [byEmployee, setByEmployee] = useState<SalesByEmployee[]>([]);
+  const [byHour, setByHour] = useState<SalesByHour[]>([]);
+  const [byWeekday, setByWeekday] = useState<SalesByWeekday[]>([]);
+  const [abcCurve, setAbcCurve] = useState<AbcCurveRow[]>([]);
+  const [paymentMethods, setPaymentMethods] = useState<{ method: string; total: number }[]>([]);
+  const [acquirerFees, setAcquirerFees] = useState<AcquirerFeeRow[]>([]);
+  const [supplierPayments, setSupplierPayments] = useState<SupplierPaymentRow[]>([]);
+  const [cashClosings, setCashClosings] = useState<CashClosingHistoryRow[]>([]);
+  const [expandedClosing, setExpandedClosing] = useState<string | null>(null);
+  const [salesByCategory, setSalesByCategory] = useState<SalesByCategory[]>([]);
+  const [turnoverMargin, setTurnoverMargin] = useState<TurnoverMarginRow[]>([]);
+  const [byChartOfAccount, setByChartOfAccount] = useState<ByChartOfAccountRow[]>([]);
+  const [purchasesBySupplier, setPurchasesBySupplier] = useState<PurchasesBySupplierRow[]>([]);
+  const [tab, setTab] = useState<(typeof TABS)[number]["value"]>("vendas");
+  const [error, setError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState<"excel" | "pdf" | null>(null);
+
+  function exportData() {
+    return { from, to, summary, byEmployee, byHour, byWeekday, abcCurve, paymentMethods, acquirerFees, supplierPayments, cashClosings };
+  }
+
+  async function handleExportExcel() {
+    setExporting("excel");
+    try {
+      await exportReportsToExcel(exportData());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao exportar Excel");
+    } finally {
+      setExporting(null);
+    }
+  }
+
+  async function handleExportPdf() {
+    setExporting("pdf");
+    try {
+      await exportReportsToPdf(exportData());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao exportar PDF");
+    } finally {
+      setExporting(null);
+    }
+  }
+
+  useEffect(() => {
+    listSuppliers().then(setSuppliers).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const period = { from, to };
+    Promise.all([
+      getSalesSummaryReport(period),
+      getSalesByEmployee(period),
+      getSalesByHour(period),
+      getSalesByWeekday(period),
+      getAbcCurve(period),
+      getPaymentMethodsReport(period),
+      getAcquirerFees(period),
+      getSupplierPayments({ ...period, supplierId: supplierFilter || undefined }),
+      getCashClosingHistory(period),
+      getSalesByCategory(period),
+      getTurnoverMargin(period),
+      getByChartOfAccount(period),
+      getPurchasesBySupplier(period),
+    ])
+      .then(([s, emp, hour, weekday, abc, methods, fees, payments, closings, categories, turnover, chartAccounts, purchases]) => {
+        setSummary(s);
+        setByEmployee(emp);
+        setByHour(hour);
+        setByWeekday(weekday);
+        setAbcCurve(abc);
+        const methodTotals = new Map<string, number>();
+        for (const m of methods) methodTotals.set(m.method, (methodTotals.get(m.method) ?? 0) + m.total);
+        setPaymentMethods(Array.from(methodTotals, ([method, total]) => ({ method, total })));
+        setAcquirerFees(fees);
+        setSupplierPayments(payments);
+        setCashClosings(closings);
+        setSalesByCategory(categories);
+        setTurnoverMargin(turnover);
+        setByChartOfAccount(chartAccounts);
+        setPurchasesBySupplier(purchases);
+        setError(null);
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : "Erro ao carregar relatórios"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [from, to, supplierFilter]);
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6 p-6 md:p-8">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-display text-2xl">Relatórios</h1>
+        <div className="flex items-center gap-2 text-sm">
+          <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="rounded border px-3 py-2" />
+          <span className="text-zinc-400">até</span>
+          <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="rounded border px-3 py-2" />
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={exporting !== null}
+            className="flex items-center gap-1.5 rounded border px-3 py-2 hover:bg-zinc-50 disabled:opacity-50"
+          >
+            <FileSpreadsheet size={15} />
+            {exporting === "excel" ? "Gerando..." : "Excel"}
+          </button>
+          <button
+            type="button"
+            onClick={handleExportPdf}
+            disabled={exporting !== null}
+            className="flex items-center gap-1.5 rounded border px-3 py-2 hover:bg-zinc-50 disabled:opacity-50"
+          >
+            <FileText size={15} />
+            {exporting === "pdf" ? "Gerando..." : "PDF"}
+          </button>
+        </div>
+      </div>
+
+      <div className="card flex gap-1 p-1.5" style={{ width: "fit-content" }}>
+        {TABS.map((t) => (
+          <button
+            key={t.value}
+            onClick={() => setTab(t.value)}
+            className={`rounded-full px-4 py-1.5 text-sm font-medium transition-colors ${
+              tab === t.value ? "btn-brand" : "text-zinc-500 hover:bg-zinc-50"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {error && <p className="text-sm text-red-600">{error}</p>}
+
+      {tab === "vendas" && (
+        <>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <StatTile
+              label="Faturamento no período"
+              value={`R$ ${(summary?.total ?? 0).toFixed(2)}`}
+              comparison={
+                summary?.changePercent == null
+                  ? `R$ ${(summary?.previousTotal ?? 0).toFixed(2)} no período anterior`
+                  : `${summary.changePercent > 0 ? "+" : ""}${summary.changePercent.toFixed(1)}% · R$ ${summary.previousTotal.toFixed(2)} no período anterior`
+              }
+            />
+            <StatTile label="Vendas" value={String(summary?.saleCount ?? 0)} />
+            <StatTile label="Ticket médio" value={`R$ ${(summary?.averageTicket ?? 0).toFixed(2)}`} />
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <SalesByHourChart data={byHour} />
+            <SalesByWeekdayChart data={byWeekday} />
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <SalesByEmployeeChart data={byEmployee} />
+            <PaymentMethodChart data={paymentMethods} />
+          </div>
+
+          <SalesByCategoryChart data={salesByCategory} />
+
+          <motion.div className="card p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+            <h3 className="mb-4 text-sm font-semibold text-zinc-600">Mais e menos vendidos</h3>
+            {abcCurve.length === 0 ? (
+              <p className="py-6 text-center text-sm text-zinc-500">Sem vendas no período.</p>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <p className="mb-2 text-xs font-medium text-zinc-500 uppercase">Top 5 mais vendidos</p>
+                  <ul className="space-y-1.5 text-sm">
+                    {abcCurve.slice(0, 5).map((r) => (
+                      <li key={r.name} className="flex justify-between gap-2">
+                        <span>{r.name}</span>
+                        <span className="font-medium text-green-700">R$ {r.total.toFixed(2)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div>
+                  <p className="mb-2 text-xs font-medium text-zinc-500 uppercase">Top 5 menos vendidos</p>
+                  <ul className="space-y-1.5 text-sm">
+                    {[...abcCurve]
+                      .reverse()
+                      .slice(0, 5)
+                      .map((r) => (
+                        <li key={r.name} className="flex justify-between gap-2">
+                          <span>{r.name}</span>
+                          <span className="font-medium text-red-600">R$ {r.total.toFixed(2)}</span>
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+              </div>
+            )}
+          </motion.div>
+
+          <motion.div className="card p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+            <h3 className="mb-4 text-sm font-semibold text-zinc-600">Curva ABC de produtos</h3>
+            {abcCurve.length === 0 ? (
+              <p className="py-6 text-center text-sm text-zinc-500">Sem vendas no período.</p>
+            ) : (
+              <div className="max-h-96 overflow-y-auto rounded-lg border">
+                <table className="w-full text-sm">
+                  <thead className="sticky top-0 bg-zinc-50">
+                    <tr className="border-b text-left">
+                      <th className="px-3 py-2">Produto</th>
+                      <th className="px-3 py-2">Qtd</th>
+                      <th className="px-3 py-2">Faturamento</th>
+                      <th className="px-3 py-2">% acumulado</th>
+                      <th className="px-3 py-2">Classe</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {abcCurve.map((row) => (
+                      <tr key={row.name} className="border-b last:border-0">
+                        <td className="px-3 py-2">{row.name}</td>
+                        <td className="px-3 py-2">{row.quantity}</td>
+                        <td className="px-3 py-2 font-medium">R$ {row.total.toFixed(2)}</td>
+                        <td className="px-3 py-2 text-zinc-500">{row.cumulativePercent.toFixed(1)}%</td>
+                        <td className="px-3 py-2">
+                          <span
+                            className="inline-flex h-5 w-5 items-center justify-center rounded-full text-xs font-semibold text-white"
+                            style={{ background: ABC_CLASS_COLOR[row.abcClass] }}
+                          >
+                            {row.abcClass}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </motion.div>
+        </>
+      )}
+
+      {tab === "financeiro" && (
+        <>
+      <motion.div className="card p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+        <h3 className="mb-4 text-sm font-semibold text-zinc-600">Taxas de adquirente</h3>
+        {acquirerFees.length === 0 ? (
+          <p className="py-6 text-center text-sm text-zinc-500">Sem pagamentos com adquirente registrado no período.</p>
+        ) : (
+          <div className="overflow-hidden rounded-lg border">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b bg-zinc-50 text-left">
+                  <th className="px-3 py-2">Adquirente</th>
+                  <th className="px-3 py-2">Bruto</th>
+                  <th className="px-3 py-2">Líquido</th>
+                  <th className="px-3 py-2">Taxa</th>
+                  <th className="px-3 py-2">% taxa</th>
+                  <th className="px-3 py-2">Transações</th>
+                </tr>
+              </thead>
+              <tbody>
+                {acquirerFees.map((a, i) => (
+                  <tr key={i} className="border-b last:border-0">
+                    <td className="px-3 py-2">{a.acquirerName ?? "—"}</td>
+                    <td className="px-3 py-2">R$ {a.gross.toFixed(2)}</td>
+                    <td className="px-3 py-2">R$ {a.net.toFixed(2)}</td>
+                    <td className="px-3 py-2 font-medium text-red-700">R$ {a.fee.toFixed(2)}</td>
+                    <td className="px-3 py-2 text-zinc-500">{a.feePercent.toFixed(2)}%</td>
+                    <td className="px-3 py-2 text-zinc-500">{a.transactionCount}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </motion.div>
+
+      <motion.div className="card p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+        <div className="mb-4 flex items-center justify-between">
+          <h3 className="text-sm font-semibold text-zinc-600">Pagamentos a fornecedores</h3>
+          <select value={supplierFilter} onChange={(e) => setSupplierFilter(e.target.value)} className="rounded border px-2 py-1 text-sm">
+            <option value="">Todos os fornecedores</option>
+            {suppliers.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        {supplierPayments.length === 0 ? (
+          <p className="py-6 text-center text-sm text-zinc-500">Sem pagamentos registrados no período.</p>
+        ) : (
+          <div className="overflow-hidden rounded-lg border">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b bg-zinc-50 text-left">
+                  <th className="px-3 py-2">Data</th>
+                  <th className="px-3 py-2">Fornecedor</th>
+                  <th className="px-3 py-2">Valor</th>
+                  <th className="px-3 py-2">Método</th>
+                </tr>
+              </thead>
+              <tbody>
+                {supplierPayments.map((p, i) => (
+                  <tr key={i} className="border-b last:border-0">
+                    <td className="px-3 py-2">{new Date(p.paidAt).toLocaleString("pt-BR")}</td>
+                    <td className="px-3 py-2">{p.supplierName ?? "—"}</td>
+                    <td className="px-3 py-2 font-medium">R$ {p.amount.toFixed(2)}</td>
+                    <td className="px-3 py-2 text-zinc-500">{p.method ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </motion.div>
+
+      <motion.div className="card p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+        <h3 className="mb-4 text-sm font-semibold text-zinc-600">Por plano de contas</h3>
+        {byChartOfAccount.length === 0 ? (
+          <p className="py-6 text-center text-sm text-zinc-500">Sem contas pagas/recebidas no período.</p>
+        ) : (
+          <div className="overflow-hidden rounded-lg border">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b bg-zinc-50 text-left">
+                  <th className="px-3 py-2">Conta</th>
+                  <th className="px-3 py-2">Grupo</th>
+                  <th className="px-3 py-2">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {byChartOfAccount.map((r, i) => (
+                  <tr key={i} className="border-b last:border-0">
+                    <td className="px-3 py-2">{r.name}</td>
+                    <td className="px-3 py-2 text-zinc-500">{DRE_GROUP_LABEL[r.dreGroup] ?? r.dreGroup}</td>
+                    <td className="px-3 py-2 font-medium">R$ {r.total.toFixed(2)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </motion.div>
+
+      <motion.div className="card p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+        <h3 className="mb-4 text-sm font-semibold text-zinc-600">Compras por fornecedor (ranking do período)</h3>
+        {purchasesBySupplier.length === 0 ? (
+          <p className="py-6 text-center text-sm text-zinc-500">Sem compras confirmadas no período.</p>
+        ) : (
+          <div className="overflow-hidden rounded-lg border">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b bg-zinc-50 text-left">
+                  <th className="px-3 py-2">Fornecedor</th>
+                  <th className="px-3 py-2">Total comprado</th>
+                  <th className="px-3 py-2">Nº de compras</th>
+                </tr>
+              </thead>
+              <tbody>
+                {purchasesBySupplier.map((r, i) => (
+                  <tr key={i} className="border-b last:border-0">
+                    <td className="px-3 py-2">{r.supplierName ?? "—"}</td>
+                    <td className="px-3 py-2 font-medium">R$ {r.total.toFixed(2)}</td>
+                    <td className="px-3 py-2 text-zinc-500">{r.purchaseCount}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </motion.div>
+
+      <motion.div className="card p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+        <h3 className="mb-4 text-sm font-semibold text-zinc-600">Histórico de fechamento de caixa</h3>
+        {cashClosings.length === 0 ? (
+          <p className="py-6 text-center text-sm text-zinc-500">Nenhum fechamento sincronizado no período.</p>
+        ) : (
+          <div className="overflow-hidden rounded-lg border">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b bg-zinc-50 text-left">
+                  <th className="px-3 py-2">Data</th>
+                  <th className="px-3 py-2">Terminal</th>
+                  <th className="px-3 py-2">Abertura</th>
+                  <th className="px-3 py-2">Fechado por</th>
+                  <th className="px-3 py-2">Diferença total</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {cashClosings.map((c) => {
+                  const totalDifference = c.lines.reduce((sum, l) => sum + l.difference, 0);
+                  return (
+                    <Fragment key={c.id}>
+                      <tr
+                        className="cursor-pointer border-b last:border-0 hover:bg-zinc-50"
+                        onClick={() => setExpandedClosing(expandedClosing === c.id ? null : c.id)}
+                      >
+                        <td className="px-3 py-2">{new Date(c.createdAt).toLocaleString("pt-BR")}</td>
+                        <td className="px-3 py-2">{c.terminalLabel}</td>
+                        <td className="px-3 py-2">
+                          {c.openingAmount != null ? (
+                            <>
+                              R$ {c.openingAmount.toFixed(2)}
+                              <span className="block text-xs text-zinc-500">
+                                {[
+                                  c.openedByName,
+                                  c.openedAt &&
+                                    new Date(c.openedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </span>
+                            </>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td className="px-3 py-2">{c.employeeName ?? "—"}</td>
+                        <td className={`px-3 py-2 font-medium ${totalDifference === 0 ? "text-zinc-500" : totalDifference > 0 ? "text-green-700" : "text-red-600"}`}>
+                          {totalDifference > 0 ? "+" : ""}R$ {totalDifference.toFixed(2)}
+                        </td>
+                        <td className="px-3 py-2 text-zinc-400">
+                          {expandedClosing === c.id ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                        </td>
+                      </tr>
+                      {expandedClosing === c.id && (
+                        <tr className="border-b bg-zinc-50">
+                          <td colSpan={6} className="px-3 py-3">
+                            <table className="w-full text-xs">
+                              <thead>
+                                <tr className="text-left text-zinc-500">
+                                  <th className="px-2 py-1">Forma</th>
+                                  <th className="px-2 py-1">Bandeira</th>
+                                  <th className="px-2 py-1">Esperado</th>
+                                  <th className="px-2 py-1">Contado</th>
+                                  <th className="px-2 py-1">Diferença</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {c.lines.map((l, i) => (
+                                  <tr key={i}>
+                                    <td className="px-2 py-1">{PAYMENT_METHOD_LABEL[l.method] ?? l.method}</td>
+                                    <td className="px-2 py-1">{l.cardBrand ?? "—"}</td>
+                                    <td className="px-2 py-1">R$ {l.expectedAmount.toFixed(2)}</td>
+                                    <td className="px-2 py-1">R$ {l.countedAmount.toFixed(2)}</td>
+                                    <td className={`px-2 py-1 font-medium ${l.difference === 0 ? "" : l.difference > 0 ? "text-green-700" : "text-red-600"}`}>
+                                      {l.difference > 0 ? "+" : ""}R$ {l.difference.toFixed(2)}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </motion.div>
+        </>
+      )}
+
+      {tab === "giro" && (
+        <>
+          <TurnoverMarginChart data={turnoverMargin} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function StatTile({ label, value, comparison }: { label: string; value: string; comparison?: string }) {
+  return (
+    <motion.div className="card-hero p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+      <p className="text-sm" style={{ color: "var(--text-muted)" }}>
+        {label}
+      </p>
+      <p className="font-display mt-1 text-3xl" style={{ color: "var(--color-brand-primary)" }}>
+        {value}
+      </p>
+      {comparison && (
+        <p className="mt-2 text-sm font-medium" style={{ color: "var(--text-muted)" }}>
+          {comparison}
+        </p>
+      )}
+    </motion.div>
+  );
+}

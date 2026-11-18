@@ -13,6 +13,9 @@ export const ProductSchema = z.object({
   stockMin: z.number().nonnegative().default(0),
   isCombo: z.boolean().default(false),
   active: z.boolean().default(true),
+  ncm: z.string().nullable().optional(),
+  cest: z.string().nullable().optional(),
+  icmsOrigin: z.string().nullable().optional(),
   version: z.number().int().nonnegative(),
   updatedAt: z.string().datetime(),
   deletedAt: z.string().datetime().nullable(),
@@ -49,10 +52,13 @@ export const CreateProductSchema = z.object({
   name: z.string().min(1),
   categoryId: z.string().uuid().nullable().optional(),
   unit: z.string().default('un'),
-  costLast: z.number().nonnegative().default(0),
-  priceSale: z.number().nonnegative().default(0),
+  costLast: z.number().positive('Preço de compra é obrigatório'),
+  priceSale: z.number().positive('Preço de venda é obrigatório'),
   stockMin: z.number().nonnegative().default(0),
-  barcodes: z.array(z.string().min(1)).default([]),
+  barcodes: z.array(z.string().min(1)).min(1, 'Pelo menos um código de barras é obrigatório'),
+  ncm: z.string().nullable().optional(),
+  cest: z.string().nullable().optional(),
+  icmsOrigin: z.string().nullable().optional(),
 });
 
 export type CreateProductInput = z.infer<typeof CreateProductSchema>;
@@ -77,6 +83,8 @@ export const ImportedProductRowSchema = z.object({
   costLast: z.number().nonnegative().nullable().optional(),
   priceSale: z.number().nonnegative().nullable().optional(),
   unit: z.string().nullable().optional(),
+  /** Category by name; created on confirm if the store doesn't have it yet. */
+  categoryName: z.string().nullable().optional(),
   matchedProductId: z.string().uuid().nullable().optional(),
   matchedProductName: z.string().nullable().optional(),
 });
@@ -95,3 +103,28 @@ export const ConfirmImportSchema = z.object({
 });
 
 export type ConfirmImportInput = z.infer<typeof ConfirmImportSchema>;
+
+// ---- Promoções: desconto por produto, com prazo ou indeterminado ----
+
+export const PromotionSchema = z.object({
+  id: z.string().uuid(),
+  productId: z.string().uuid(),
+  productName: z.string().optional(),
+  discountType: z.enum(["percent", "fixed_amount", "final_price"]),
+  discountValue: z.number().positive(),
+  startsAt: z.string(),
+  endsAt: z.string().nullable(),
+  active: z.boolean(),
+});
+
+export type Promotion = z.infer<typeof PromotionSchema>;
+
+export const CreatePromotionSchema = z.object({
+  productId: z.string().uuid(),
+  discountType: z.enum(["percent", "fixed_amount", "final_price"]),
+  discountValue: z.number().positive(),
+  startsAt: z.string().optional(),
+  endsAt: z.string().nullable().optional(),
+});
+
+export type CreatePromotionInput = z.infer<typeof CreatePromotionSchema>;

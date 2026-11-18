@@ -1,8 +1,13 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f5f5f5;
-  --foreground: #141414;
+  /* Fundo da área de conteúdo é um branco quente (não cinza frio, não
+     branco estéril) — contrasta com a sidebar escura sem brigar com ela. */
+  --background: #faf8f4;
+  --foreground: #1a1816;
+  --surface-page: #faf8f4;
+  --surface-card: #ffffff;
+  --text-muted: #837e74;
   /* Overwritten at runtime from the store's branding — see BrandingProvider.
      Defaults here only matter before that fetch resolves. */
   --color-brand-primary: #141414;
@@ -14,12 +19,15 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-display: var(--font-display-raw);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     --background: #16110a;
     --foreground: #f1ece4;
+    --surface-page: #16110a;
+    --surface-card: #1f1a12;
   }
 }
 
@@ -72,10 +80,25 @@ body {
 
 @layer components {
   .card {
-    background: color-mix(in srgb, var(--background) 0%, white 100%);
-    border: 1px solid color-mix(in srgb, var(--foreground) 10%, transparent);
+    background: var(--surface-card);
+    border: 1px solid color-mix(in srgb, var(--foreground) 8%, transparent);
     border-radius: 14px;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 14px rgba(0, 0, 0, 0.05);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 4px 14px rgba(0, 0, 0, 0.04);
+  }
+
+  /* Cartão de destaque (KPI/hero) — raio maior e leve elevação no hover,
+     reservado pra conteúdo que de fato é o ponto focal da tela. */
+  .card-hero {
+    background: var(--surface-card);
+    border: 1px solid color-mix(in srgb, var(--foreground) 8%, transparent);
+    border-radius: 20px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 4px 14px rgba(0, 0, 0, 0.04);
+    transition: box-shadow 0.2s ease, transform 0.2s ease;
+  }
+
+  .card-hero:hover {
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.04), 0 10px 28px rgba(0, 0, 0, 0.07);
+    transform: translateY(-1px);
   }
 
   .btn-brand {

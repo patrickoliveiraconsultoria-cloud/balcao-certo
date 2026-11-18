@@ -58,6 +58,16 @@ export function IconRegister({ className }: IconProps) {
   );
 }
 
+/** Lista de recibos — aba "Vendas efetuadas". */
+export function IconReceipt({ className }: IconProps) {
+  return (
+    <svg {...base} className={className ?? "icon"}>
+      <path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3z" />
+      <path d="M9 8h6M9 12h6M9 16h3" />
+    </svg>
+  );
+}
+
 export function IconSettings({ className }: IconProps) {
   return (
     <svg {...base} className={className ?? "icon"}>
@@ -99,6 +109,15 @@ export function IconLogout({ className }: IconProps) {
   return (
     <svg {...base} className={className ?? "icon"}>
       <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
+    </svg>
+  );
+}
+
+export function IconUser({ className }: IconProps) {
+  return (
+    <svg {...base} className={className ?? "icon"}>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 20c0-4 3.5-6 8-6s8 2 8 6" />
     </svg>
   );
 }

@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
-import type { CardBrand, CashSummary, CloseRegisterResult, PaymentInput } from "../types";
+import type { CardBrand, CashSummary, CloseRegisterResult, PaymentInput, UserSession } from "../types";
 
 const METHOD_LABELS: Record<PaymentInput["method"], string> = {
   cash: "Dinheiro",
@@ -31,7 +31,7 @@ function rowLabel(r: { method: PaymentInput["method"]; cardBrand: CardBrand | nu
   return r.cardBrand ? `${method} · ${BRAND_LABELS[r.cardBrand] ?? r.cardBrand}` : method;
 }
 
-export function CashClosingScreen() {
+export function CashClosingScreen({ session, onClosed }: { session: UserSession | null; onClosed?: () => void }) {
   const [summary, setSummary] = useState<CashSummary | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [addMethod, setAddMethod] = useState<PaymentInput["method"]>("cash");
@@ -39,6 +39,13 @@ export function CashClosingScreen() {
   const [result, setResult] = useState<CloseRegisterResult | null>(null);
   const [closing, setClosing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const [movementType, setMovementType] = useState<"deposit" | "withdrawal">("deposit");
+  const [movementAmount, setMovementAmount] = useState("");
+  const [movementDescription, setMovementDescription] = useState("");
+  const [movementSaving, setMovementSaving] = useState(false);
+  const [movementError, setMovementError] = useState<string | null>(null);
+  const [movementDone, setMovementDone] = useState<string | null>(null);
 
   async function refresh() {
     try {
@@ -75,12 +82,49 @@ export function CashClosingScreen() {
   const totalCounted = rows.reduce((sum, r) => sum + (Number(r.countedAmount) || 0), 0);
   const totalDiff = totalCounted - totalExpected;
 
+  async function handleMovementSubmit() {
+    const amount = Number(movementAmount.replace(",", "."));
+    if (!amount || amount <= 0) {
+      setMovementError("Informe um valor maior que zero");
+      return;
+    }
+    if (movementType === "withdrawal" && !movementDescription.trim()) {
+      setMovementError("Retirada precisa de uma descrição (ex.: pagamento fornecedor gelo) — ela entra direto como despesa no financeiro");
+      return;
+    }
+    setMovementSaving(true);
+    setMovementError(null);
+    try {
+      await invoke("create_cash_movement", {
+        input: {
+          employeeId: session?.id ?? null,
+          type: movementType,
+          amount,
+          description: movementDescription.trim() || null,
+        },
+      });
+      setMovementDone(
+        movementType === "deposit"
+          ? `Aporte de R$ ${amount.toFixed(2)} registrado.`
+          : `Retirada de R$ ${amount.toFixed(2)} registrada${movementDescription.trim() ? " e lançada no financeiro" : ""}.`,
+      );
+      setMovementAmount("");
+      setMovementDescription("");
+      await refresh();
+    } catch (err) {
+      setMovementError(typeof err === "string" ? err : "Erro ao registrar movimento de caixa");
+    } finally {
+      setMovementSaving(false);
+    }
+  }
+
   async function handleClose() {
     setClosing(true);
     setError(null);
     try {
       const closeResult = await invoke<CloseRegisterResult>("close_register", {
         input: {
+          employeeId: session?.id ?? null,
           lines: rows.map((r) => ({
             method: r.method,
             cardBrand: r.cardBrand,
@@ -88,8 +132,9 @@ export function CashClosingScreen() {
           })),
         },
       });
-      setResult(closeResult);
       await refresh();
+      setResult(closeResult);
+      onClosed?.();
     } catch (err) {
       setError(typeof err === "string" ? err : "Erro ao fechar o caixa");
     } finally {
@@ -106,8 +151,68 @@ export function CashClosingScreen() {
           {new Date(summary.periodEnd).toLocaleString("pt-BR")}
         </p>
       )}
+      {summary && summary.openingAmount > 0 && (
+        <p style={{ fontSize: "0.85rem", margin: 0 }}>
+          O esperado em <strong>Dinheiro</strong> já inclui o troco inicial de{" "}
+          <strong>R$ {summary.openingAmount.toFixed(2)}</strong> da abertura do caixa.
+        </p>
+      )}
 
       {error && <p style={{ color: "var(--danger)" }}>{error}</p>}
+
+      <div className="card stack" style={{ gap: 10 }}>
+        <div className="row" style={{ gap: 8 }}>
+          <button
+            className={movementType === "deposit" ? "btn-primary" : "btn-ghost"}
+            onClick={() => {
+              setMovementType("deposit");
+              setMovementDone(null);
+              setMovementError(null);
+            }}
+          >
+            Aporte
+          </button>
+          <button
+            className={movementType === "withdrawal" ? "btn-primary" : "btn-ghost"}
+            onClick={() => {
+              setMovementType("withdrawal");
+              setMovementDone(null);
+              setMovementError(null);
+            }}
+          >
+            Retirada
+          </button>
+        </div>
+        <div className="row" style={{ gap: 8, alignItems: "flex-start" }}>
+          <input
+            type="number"
+            step="0.01"
+            placeholder="Valor"
+            value={movementAmount}
+            onChange={(e) => setMovementAmount(e.target.value)}
+            style={{ width: 120 }}
+          />
+          <input
+            type="text"
+            placeholder={
+              movementType === "withdrawal" ? "Descrição (ex.: pagamento fornecedor gelo)" : "Descrição (opcional)"
+            }
+            value={movementDescription}
+            onChange={(e) => setMovementDescription(e.target.value)}
+            style={{ flex: 1, minWidth: 220 }}
+          />
+          <button onClick={handleMovementSubmit} disabled={movementSaving}>
+            {movementSaving ? "Salvando..." : movementType === "deposit" ? "Lançar aporte" : "Lançar retirada"}
+          </button>
+        </div>
+        {movementType === "withdrawal" && (
+          <p style={{ color: "var(--text-muted)", fontSize: "0.8rem", margin: 0 }}>
+            Essa descrição vira a despesa no financeiro — já entra como paga, sem precisar lançar de novo.
+          </p>
+        )}
+        {movementError && <p style={{ color: "var(--danger)", margin: 0 }}>{movementError}</p>}
+        {movementDone && <p style={{ color: "var(--success)", margin: 0 }}>{movementDone}</p>}
+      </div>
 
       <div className="card" style={{ padding: 0, overflow: "hidden" }}>
         <table>

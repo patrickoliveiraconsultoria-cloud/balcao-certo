@@ -407,8 +407,227 @@ tr:hover td {
   letter-spacing: 0.04em;
 }
 
+.receipt-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+}
+
+.receipt-dialog {
+  background: #fff;
+  border-radius: var(--radius);
+  padding: 16px;
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+/* Recibo térmica 80mm: ao imprimir, some com tudo menos o próprio recibo —
+   funciona independente de onde o .receipt-print está no DOM. */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .receipt-print,
+  .receipt-print * {
+    visibility: visible;
+  }
+  .receipt-print {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 80mm;
+  }
+  .no-print {
+    display: none !important;
+  }
+}
+
 .stat-tile .value {
   font-size: 2.1rem;
   font-weight: 700;
   color: var(--brand-primary);
+}
+
+/* ---- Tela "Hoje" (DashboardScreen) ---- */
+
+.dash {
+  max-width: 1100px;
+}
+
+.dash-kpis {
+  display: grid;
+  grid-template-columns: 2fr repeat(3, 1fr);
+  gap: 12px;
+}
+
+.dash-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 900px) {
+  .dash-kpis {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .dash-hero {
+    grid-column: 1 / -1;
+  }
+}
+
+.dash-hero,
+.dash-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dash-label {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.dash-hero-value {
+  font-size: 3rem;
+  font-weight: 650;
+  line-height: 1.1;
+  color: var(--text);
+}
+
+.dash-tile-value {
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.dash-note {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.dash-muted {
+  color: var(--text-muted);
+}
+
+.dash-empty {
+  color: var(--text-muted);
+  margin: 0;
+  padding: 24px 0;
+  text-align: center;
+}
+
+/* Barras horizontais — uma série, uma cor; o nome está escrito na linha. */
+.dash-hbar {
+  display: grid;
+  grid-template-columns: 76px 1fr auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.dash-hbar-label {
+  font-weight: 500;
+}
+
+.dash-hbar-track {
+  height: 16px;
+}
+
+.dash-hbar-fill {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  background: var(--brand-primary);
+  border-radius: 0 4px 4px 0;
+}
+
+.dash-hbar-value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Colunas por hora */
+.dash-cols-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dash-tooltip {
+  min-height: 22px;
+  font-size: 0.85rem;
+}
+
+.dash-cols {
+  display: flex;
+  align-items: stretch;
+  height: 180px;
+  border-bottom: 1px solid var(--border);
+  padding-top: 18px;
+}
+
+.dash-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: default;
+  min-width: 0;
+}
+
+.dash-col-plot {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  position: relative;
+}
+
+.dash-col-bar {
+  width: min(24px, calc(100% - 2px));
+  background: var(--brand-primary);
+  border-radius: 4px 4px 0 0;
+  transition: opacity 0.15s ease;
+}
+
+.dash-cols:hover .dash-col:not(.hovered) .dash-col-bar {
+  opacity: 0.45;
+}
+
+.dash-col.hovered .dash-col-plot {
+  background: var(--surface-muted);
+  border-radius: 4px 4px 0 0;
+}
+
+.dash-col-cap {
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  margin-bottom: 2px;
+}
+
+.dash-col-axis {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  padding-top: 4px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dash-col-axis.now {
+  color: var(--text);
+  font-weight: 600;
+}
+
+table .num,
+th.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }

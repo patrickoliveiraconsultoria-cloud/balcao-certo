@@ -1,26 +1,32 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import logo from "./assets/pata-beer-logo.jpg";
-import { IconBox, IconCart, IconChart, IconLogout, IconRegister, IconSettings, IconTab } from "./components/Icons";
+import { IconBox, IconCart, IconChart, IconLogout, IconReceipt, IconRegister, IconSettings, IconTab } from "./components/Icons";
 import { CashClosingScreen } from "./screens/CashClosingScreen";
 import { DashboardScreen } from "./screens/DashboardScreen";
 import { LoginForm } from "./screens/LoginForm";
+import { OpenRegisterScreen, loadCashSession } from "./screens/OpenRegisterScreen";
 import { OpenTabsScreen } from "./screens/OpenTabsScreen";
 import { SaleScreen } from "./screens/SaleScreen";
+import { SalesHistoryScreen } from "./screens/SalesHistoryScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { StockScreen } from "./screens/StockScreen";
 import { BRAND } from "./theme";
-import type { UserSession } from "./types";
+import type { CashSessionState, UserSession } from "./types";
 
-type Tab = "venda" | "comandas" | "estoque" | "hoje" | "caixa" | "config";
+type Tab = "venda" | "comandas" | "vendas" | "estoque" | "hoje" | "caixa" | "config";
 
 const TABS: { key: Tab; label: string; icon: (p: { className?: string }) => React.ReactElement }[] = [
   { key: "venda", label: "Venda", icon: IconCart },
   { key: "comandas", label: "Comandas", icon: IconTab },
+  { key: "vendas", label: "Vendas efetuadas", icon: IconReceipt },
   { key: "estoque", label: "Estoque", icon: IconBox },
   { key: "hoje", label: "Hoje", icon: IconChart },
   { key: "caixa", label: "Fechar Caixa", icon: IconRegister },
   { key: "config", label: "Config", icon: IconSettings },
 ];
+
+/** Abas que recebem dinheiro — exigem turno aberto (troco inicial informado). */
+const GATED_TABS: Tab[] = ["venda", "comandas"];
 
 function App() {
   const [session, setSession] = useState<UserSession | null>(null);
@@ -29,6 +35,24 @@ function App() {
   // configura a sincronização que traz os usuários/PINs pra cá — sem essa
   // porta de saída da tela de login, um caixa novo nunca conseguiria logar.
   const [showSettingsBeforeLogin, setShowSettingsBeforeLogin] = useState(false);
+  // Turno do caixa: sem abertura, Venda/Comandas mostram a tela de
+  // abertura — vender exige informar o troco inicial antes.
+  const [cash, setCash] = useState<CashSessionState | null>(null);
+  const [cashError, setCashError] = useState<string | null>(null);
+
+  async function refreshCash() {
+    try {
+      setCash(await loadCashSession());
+      setCashError(null);
+    } catch (err) {
+      setCashError(typeof err === "string" ? err : "Erro ao consultar o caixa");
+    }
+  }
+
+  useEffect(() => {
+    if (session) refreshCash();
+    else setCash(null);
+  }, [session]);
 
   if (!session) {
     if (showSettingsBeforeLogin) {
@@ -54,19 +78,39 @@ function App() {
             {label}
           </button>
         ))}
-        <span style={{ marginLeft: "auto", opacity: 0.9 }}>{session.name}</span>
+        <span style={{ marginLeft: "auto", opacity: 0.9, textAlign: "right", lineHeight: 1.2 }}>
+          {session.name}
+          {cash?.open && (
+            <small style={{ display: "block", opacity: 0.75 }}>
+              Caixa aberto às {new Date(cash.open.openedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
+              {cash.open.employeeName ? ` por ${cash.open.employeeName}` : ""}
+            </small>
+          )}
+        </span>
         <button className="btn-ghost" style={{ color: "#fff" }} onClick={() => setSession(null)}>
           <IconLogout className="icon" /> Sair
         </button>
       </header>
 
       <div style={{ flex: 1, overflow: "auto" }}>
-        {tab === "venda" && <SaleScreen session={session} />}
-        {tab === "comandas" && <OpenTabsScreen />}
-        {tab === "estoque" && <StockScreen />}
-        {tab === "hoje" && <DashboardScreen />}
-        {tab === "caixa" && <CashClosingScreen />}
-        {tab === "config" && <SettingsScreen />}
+        {cashError && <p style={{ color: "var(--danger)", padding: 20 }}>{cashError}</p>}
+        {cash && !cash.open && GATED_TABS.includes(tab) ? (
+          <OpenRegisterScreen
+            session={session}
+            suggestedAmount={cash.suggestedAmount}
+            onOpened={(opening) => setCash({ ...cash, open: opening })}
+          />
+        ) : (
+          <>
+            {tab === "venda" && <SaleScreen session={session} />}
+            {tab === "comandas" && <OpenTabsScreen />}
+            {tab === "vendas" && <SalesHistoryScreen />}
+            {tab === "estoque" && <StockScreen />}
+            {tab === "hoje" && <DashboardScreen />}
+            {tab === "caixa" && <CashClosingScreen session={session} onClosed={refreshCash} />}
+            {tab === "config" && <SettingsScreen />}
+          </>
+        )}
       </div>
     </div>
   );

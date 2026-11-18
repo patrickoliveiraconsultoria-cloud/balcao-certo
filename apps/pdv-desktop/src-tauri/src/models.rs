@@ -15,6 +15,15 @@ pub struct Product {
 
 #[derive(Debug, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
+pub struct CustomerSummary {
+    pub id: String,
+    pub name: String,
+    pub balance_cached: f64,
+    pub employee_user_id: Option<String>,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
 pub struct UserSession {
     pub id: String,
     pub name: String,
@@ -96,6 +105,35 @@ pub struct CashSummary {
     pub period_start: String,
     pub period_end: String,
     pub lines: Vec<CashLine>,
+    /// Troco inicial do turno aberto (já somado na linha "cash"); 0 se não há abertura.
+    pub opening_amount: f64,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct CashOpening {
+    pub id: String,
+    pub employee_id: Option<String>,
+    pub employee_name: Option<String>,
+    pub amount: f64,
+    pub opened_at: String,
+}
+
+/// Estado do caixa pro PDV decidir se libera a venda ou pede abertura.
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct CashSessionState {
+    pub open: Option<CashOpening>,
+    /// Dinheiro contado no último fechamento — sugestão pra próxima abertura.
+    pub suggested_amount: Option<f64>,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenRegisterInput {
+    #[serde(default)]
+    pub employee_id: Option<String>,
+    pub amount: f64,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -132,4 +170,16 @@ pub struct CloseRegisterResult {
     pub period_start: String,
     pub period_end: String,
     pub lines: Vec<CashClosingLineResult>,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateCashMovementInput {
+    #[serde(default)]
+    pub employee_id: Option<String>,
+    #[serde(rename = "type")]
+    pub movement_type: String, // deposit | withdrawal
+    pub amount: f64,
+    #[serde(default)]
+    pub description: Option<String>,
 }

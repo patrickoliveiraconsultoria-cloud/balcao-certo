@@ -46,3 +46,29 @@ export const PAYMENT_METHOD_LABEL: Record<string, string> = {
   credit: "Crédito",
   on_account: "Fiado",
 };
+
+export const WEEKDAY_LABELS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"] as const;
+
+// Classe fixa de curva ABC — identidade categórica (3 classes sempre nessa
+// ordem), não magnitude; nunca usada sem o texto "A"/"B"/"C" ao lado.
+export const ABC_CLASS_COLOR: Record<"A" | "B" | "C", string> = {
+  A: CATEGORICAL.blue,
+  B: CATEGORICAL.orange,
+  C: CHART_INK.muted,
+};
+
+// Quadrante giro×margem — 4 classes fixas, identidade categórica (nunca
+// magnitude), sempre junto do rótulo no texto/legenda.
+export const QUADRANT_COLOR: Record<"attraction" | "core" | "promote" | "review", string> = {
+  attraction: CATEGORICAL.blue,
+  core: CATEGORICAL.aqua,
+  promote: CATEGORICAL.orange,
+  review: CHART_INK.muted,
+};
+
+export const QUADRANT_LABEL: Record<"attraction" | "core" | "promote" | "review", string> = {
+  attraction: "Isca (atrai público)",
+  core: "Manter — carro-chefe",
+  promote: "Promover pontualmente",
+  review: "Revisar / considerar sair",
+};

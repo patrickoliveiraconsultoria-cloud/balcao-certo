@@ -14,7 +14,13 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ConfirmImportSchema, CreateProductSchema, UpdateProductSchema } from '@pata-beer/shared-types';
+import {
+  ConfirmImportSchema,
+  CreateProductSchema,
+  SetComboItemsSchema,
+  StockAdjustmentSchema,
+  UpdateProductSchema,
+} from '@pata-beer/shared-types';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/auth.service.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
@@ -45,7 +51,7 @@ export class ProductsController {
    * Confirmação real é em POST /products/import/confirm.
    */
   @Post('import')
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 20 * 1024 * 1024 } }))
   async import(@CurrentUser() user: AuthenticatedUser, @UploadedFile() file?: Express.Multer.File) {
     if (!file) throw new BadRequestException('Nenhum arquivo enviado.');
 
@@ -74,18 +80,47 @@ export class ProductsController {
   create(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
     const parsed = CreateProductSchema.safeParse(body);
     if (!parsed.success) throw new UnprocessableEntityException(parsed.error.flatten());
-    return this.products.create(user.storeId, parsed.data);
+    return this.products.create(user.storeId, parsed.data, user.sub);
   }
 
   @Patch(':id')
   update(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) {
     const parsed = UpdateProductSchema.safeParse(body);
     if (!parsed.success) throw new UnprocessableEntityException(parsed.error.flatten());
-    return this.products.update(user.storeId, id, parsed.data);
+    return this.products.update(user.storeId, id, parsed.data, user.sub);
   }
 
   @Delete(':id')
   remove(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
-    return this.products.remove(user.storeId, id);
+    return this.products.remove(user.storeId, id, user.sub);
+  }
+
+  @Post(':id/stock-adjustment')
+  adjustStock(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) {
+    const parsed = StockAdjustmentSchema.safeParse(body);
+    if (!parsed.success) throw new UnprocessableEntityException(parsed.error.flatten());
+    return this.products.adjustStock(user.storeId, id, parsed.data, user.sub);
+  }
+
+  @Post('zero-negative-stock')
+  zeroNegativeStock(@CurrentUser() user: AuthenticatedUser) {
+    return this.products.zeroNegativeStock(user.storeId, user.sub);
+  }
+
+  @Post('zero-all-stock')
+  zeroAllStock(@CurrentUser() user: AuthenticatedUser) {
+    return this.products.zeroAllStock(user.storeId, user.sub);
+  }
+
+  @Get(':id/combo-items')
+  getComboItems(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.products.getComboItems(user.storeId, id);
+  }
+
+  @Post(':id/combo-items')
+  setComboItems(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) {
+    const parsed = SetComboItemsSchema.safeParse(body);
+    if (!parsed.success) throw new UnprocessableEntityException(parsed.error.flatten());
+    return this.products.setComboItems(user.storeId, id, parsed.data.items);
   }
 }

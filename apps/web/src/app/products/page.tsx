@@ -1,9 +1,8 @@
-"use client";
+﻿"use client";
 
 import type { ImportedProductRow, Product, ProductCategory } from "@pata-beer/shared-types";
 import { useEffect, useRef, useState } from "react";
 import { Pencil } from "lucide-react";
-import { Header } from "@/components/Header";
 import { ProductEditModal } from "@/components/ProductEditModal";
 import {
   confirmProductsImport,
@@ -27,8 +26,13 @@ export default function ProductsPage() {
   const [costLast, setCostLast] = useState("");
   const [barcode, setBarcode] = useState("");
   const [categoryId, setCategoryId] = useState("");
+  const [ncm, setNcm] = useState("");
+  const [cest, setCest] = useState("");
+  const [icmsOrigin, setIcmsOrigin] = useState("");
   const [newCategoryName, setNewCategoryName] = useState("");
   const [saving, setSaving] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
 
   const [importRows, setImportRows] = useState<ImportedProductRow[] | null>(null);
   const [importing, setImporting] = useState(false);
@@ -80,17 +84,45 @@ export default function ProductsPage() {
         stockMin: 0,
         categoryId: categoryId || null,
         barcodes: barcode ? [barcode] : [],
+        ncm: ncm || null,
+        cest: cest || null,
+        icmsOrigin: icmsOrigin || null,
       });
       setName("");
       setPriceSale("");
       setCostLast("");
       setBarcode("");
       setCategoryId("");
+      setNcm("");
+      setCest("");
+      setIcmsOrigin("");
       await refresh(search);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao criar produto");
     } finally {
       setSaving(false);
+    }
+  }
+
+  function toggleSelected(id: string) {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]));
+  }
+
+  async function handleBulkDelete() {
+    if (selectedIds.length === 0) return;
+    if (!confirm(`Excluir ${selectedIds.length} produto(s) selecionado(s)? Essa ação não pode ser desfeita.`)) return;
+    setBulkDeleting(true);
+    setError(null);
+    try {
+      for (const id of selectedIds) {
+        await deleteProduct(id);
+      }
+      setSelectedIds([]);
+      await refresh(search);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao excluir produtos selecionados");
+    } finally {
+      setBulkDeleting(false);
     }
   }
 
@@ -132,9 +164,8 @@ export default function ProductsPage() {
   }
 
   return (
-    <main className="mx-auto max-w-5xl space-y-8 p-6">
-      <Header />
-      <h1 className="text-xl font-semibold">Produtos</h1>
+    <div className="mx-auto max-w-5xl space-y-8 p-6 md:p-8">
+      <h1 className="font-display text-2xl">Produtos</h1>
 
       <form onSubmit={handleCreate} className="card grid grid-cols-2 gap-3 p-5 sm:grid-cols-6">
         <input
@@ -145,10 +176,11 @@ export default function ProductsPage() {
           required
         />
         <input
-          placeholder="Código de barras"
+          placeholder="Código de barras *"
           value={barcode}
           onChange={(e) => setBarcode(e.target.value)}
           className="rounded border px-3 py-2"
+          required
         />
         <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className="rounded border px-3 py-2">
           <option value="">Sem categoria</option>
@@ -159,15 +191,16 @@ export default function ProductsPage() {
           ))}
         </select>
         <input
-          placeholder="Custo"
+          placeholder="Preço de compra *"
           type="number"
           step="0.01"
           value={costLast}
           onChange={(e) => setCostLast(e.target.value)}
           className="rounded border px-3 py-2"
+          required
         />
         <input
-          placeholder="Preço de venda"
+          placeholder="Preço de venda *"
           type="number"
           step="0.01"
           value={priceSale}
@@ -175,9 +208,20 @@ export default function ProductsPage() {
           className="rounded border px-3 py-2"
           required
         />
+        <input placeholder="NCM" value={ncm} onChange={(e) => setNcm(e.target.value)} className="rounded border px-3 py-2" />
+        <input placeholder="CEST" value={cest} onChange={(e) => setCest(e.target.value)} className="rounded border px-3 py-2" />
+        <input
+          placeholder="Origem (ICMS)"
+          value={icmsOrigin}
+          onChange={(e) => setIcmsOrigin(e.target.value)}
+          className="rounded border px-3 py-2"
+        />
         <button type="submit" disabled={saving} className="btn-brand col-span-2 sm:col-span-6">
           {saving ? "Salvando..." : "Adicionar produto"}
         </button>
+        <p className="col-span-2 text-xs text-zinc-400 sm:col-span-6">
+          * obrigatório. NCM/CEST/Origem são dados fiscais opcionais, pra quando for emitir nota.
+        </p>
       </form>
 
       <div className="card flex flex-wrap items-center gap-2 p-4 text-sm">
@@ -208,7 +252,8 @@ export default function ProductsPage() {
           <div className="mt-4 space-y-3">
             <p className="text-sm text-zinc-600">
               {importRows.length} linha(s) encontradas — confira antes de confirmar. Linhas já casadas com um produto
-              existente serão atualizadas (custo/preço); as demais criam produtos novos.
+              existente serão atualizadas (custo/preço/categoria); as demais criam produtos novos. Categorias que
+              ainda não existem são criadas automaticamente.
             </p>
             <div className="overflow-hidden rounded-lg border">
               <table className="w-full">
@@ -216,6 +261,7 @@ export default function ProductsPage() {
                   <tr className="border-b bg-zinc-50 text-left">
                     <th className="px-3 py-2">Nome</th>
                     <th className="px-3 py-2">Código</th>
+                    <th className="px-3 py-2">Categoria</th>
                     <th className="px-3 py-2">Custo</th>
                     <th className="px-3 py-2">Venda</th>
                     <th className="px-3 py-2">Status</th>
@@ -227,6 +273,7 @@ export default function ProductsPage() {
                     <tr key={i} className="border-b last:border-0">
                       <td className="px-3 py-2">{row.name}</td>
                       <td className="px-3 py-2">{row.barcode ?? "—"}</td>
+                      <td className="px-3 py-2">{row.categoryName ?? "—"}</td>
                       <td className="px-3 py-2">{row.costLast != null ? `R$ ${row.costLast.toFixed(2)}` : "—"}</td>
                       <td className="px-3 py-2">{row.priceSale != null ? `R$ ${row.priceSale.toFixed(2)}` : "—"}</td>
                       <td className="px-3 py-2 text-xs">
@@ -267,10 +314,26 @@ export default function ProductsPage() {
 
         {error && <p className="text-sm text-red-600">{error}</p>}
 
+        {selectedIds.length > 0 && (
+          <div className="flex items-center justify-between rounded border border-red-200 bg-red-50 px-3 py-2 text-sm">
+            <span>{selectedIds.length} produto(s) selecionado(s)</span>
+            <button type="button" onClick={handleBulkDelete} disabled={bulkDeleting} className="font-medium text-red-600 hover:underline">
+              {bulkDeleting ? "Excluindo..." : "Excluir selecionados"}
+            </button>
+          </div>
+        )}
+
         <div className="overflow-hidden rounded-lg border">
           <table className="w-full">
             <thead>
               <tr className="border-b bg-zinc-50 text-left">
+                <th className="px-3 py-2">
+                  <input
+                    type="checkbox"
+                    checked={products.length > 0 && selectedIds.length === products.length}
+                    onChange={(e) => setSelectedIds(e.target.checked ? products.map((p) => p.id) : [])}
+                  />
+                </th>
                 <th className="px-3 py-2">Nome</th>
                 <th className="px-3 py-2">Categoria</th>
                 <th className="px-3 py-2">Custo</th>
@@ -282,6 +345,9 @@ export default function ProductsPage() {
             <tbody>
               {products.map((p) => (
                 <tr key={p.id} className={`border-b last:border-0 ${!p.active ? "opacity-50" : ""}`}>
+                  <td className="px-3 py-2">
+                    <input type="checkbox" checked={selectedIds.includes(p.id)} onChange={() => toggleSelected(p.id)} />
+                  </td>
                   <td className="px-3 py-2">{p.name}</td>
                   <td className="px-3 py-2 text-zinc-500">{categoryName(p.categoryId)}</td>
                   <td className="px-3 py-2">R$ {p.costAvg.toFixed(2)}</td>
@@ -303,6 +369,7 @@ export default function ProductsPage() {
         key={editingProduct?.id ?? "none"}
         product={editingProduct}
         categories={categories}
+        allProducts={products}
         onClose={() => setEditingProduct(null)}
         onSave={async (id, patch) => {
           await updateProduct(id, patch);
@@ -313,6 +380,6 @@ export default function ProductsPage() {
           await refresh(search);
         }}
       />
-    </main>
+    </div>
   );
 }

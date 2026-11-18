@@ -216,6 +216,85 @@ async fn pull_catalog(
         .map_err(|e| e.to_string())?;
     }
 
+    // combo_item sempre vem como snapshot completo (não filtrado por
+    // `since`, igual barcodes) — zera e reinsere pra refletir corretamente
+    // combos cuja composição foi editada (o backend substitui a lista toda
+    // em vez de fazer diff, ver products.service.ts setComboItems).
+    if let Some(combo_items) = body.get("comboItems").and_then(|v| v.as_array()) {
+        conn.execute("DELETE FROM combo_item", []).map_err(|e| e.to_string())?;
+        for c in combo_items {
+            conn.execute(
+                "INSERT INTO combo_item (id, combo_product_id, component_product_id, quantity) VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    c["id"].as_str(), c["comboProductId"].as_str(), c["componentProductId"].as_str(),
+                    c["quantity"].as_f64(),
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+
+    // Adquirentes e taxas — snapshot completo, mesma lógica. Zera e reinsere
+    // pra refletir corretamente uma taxa que mudou de valor no painel. A
+    // tabela filha (fee_rule) tem que ser zerada ANTES da mãe (acquirer) —
+    // senão o DELETE FROM acquirer esbarra na própria FK que acquirer_fee_rule
+    // ainda aponta pras linhas antigas.
+    conn.execute("DELETE FROM acquirer_fee_rule", []).map_err(|e| e.to_string())?;
+    if let Some(acquirers) = body.get("acquirers").and_then(|v| v.as_array()) {
+        conn.execute("DELETE FROM acquirer", []).map_err(|e| e.to_string())?;
+        for a in acquirers {
+            conn.execute(
+                "INSERT INTO acquirer (id, name) VALUES (?1, ?2)",
+                params![a["id"].as_str(), a["name"].as_str()],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+    if let Some(fee_rules) = body.get("acquirerFeeRules").and_then(|v| v.as_array()) {
+        for fr in fee_rules {
+            conn.execute(
+                "INSERT INTO acquirer_fee_rule (id, acquirer_id, payment_method, card_brand, fee_percent, valid_from) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    fr["id"].as_str(), fr["acquirerId"].as_str(), fr["paymentMethod"].as_str(),
+                    fr["cardBrand"].as_str(), fr["feePercent"].as_f64(), fr["validFrom"].as_str(),
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+
+    // promotion também é snapshot completo — uma promoção desativada no
+    // painel simplesmente some da lista e deixa de existir aqui.
+    if let Some(promotions) = body.get("promotions").and_then(|v| v.as_array()) {
+        conn.execute("DELETE FROM promotion", []).map_err(|e| e.to_string())?;
+        for pr in promotions {
+            conn.execute(
+                "INSERT INTO promotion (id, product_id, discount_type, discount_value, starts_at, ends_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    pr["id"].as_str(), pr["productId"].as_str(), pr["discountType"].as_str(),
+                    pr["discountValue"].as_f64(), pr["startsAt"].as_str(), pr["endsAt"].as_str(),
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+
+    for c in body.get("customers").and_then(|v| v.as_array()).unwrap_or(&vec![]) {
+        conn.execute(
+            "INSERT INTO customer (id, name, document, phone, credit_limit, balance_cached, employee_user_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT (id) DO UPDATE SET
+               name = excluded.name, document = excluded.document, phone = excluded.phone,
+               credit_limit = excluded.credit_limit, balance_cached = excluded.balance_cached,
+               employee_user_id = excluded.employee_user_id",
+            params![
+                c["id"].as_str(), c["name"].as_str(), c["document"].as_str(), c["phone"].as_str(),
+                c["creditLimit"].as_f64(), c["balanceCached"].as_f64().unwrap_or(0.0), c["employeeUserId"].as_str(),
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+
     for u in body.get("users").and_then(|v| v.as_array()).unwrap_or(&vec![]) {
         conn.execute(
             "INSERT INTO app_user (id, name, login, password_hash, pin_hash, role_name, active)

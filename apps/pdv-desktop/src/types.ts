@@ -15,6 +15,13 @@ export interface UserSession {
   roleName: string | null;
 }
 
+export interface CustomerSummary {
+  id: string;
+  name: string;
+  balanceCached: number;
+  employeeUserId: string | null;
+}
+
 export interface CartLine {
   product: Product;
   quantity: number;
@@ -35,6 +42,11 @@ export interface PaymentInput {
   netAmount?: number | null;
 }
 
+export interface AcquirerFeeInfo {
+  acquirerId: string;
+  feePercent: number;
+}
+
 export interface SaleSummary {
   saleId: string;
   total: number;
@@ -43,6 +55,38 @@ export interface SaleSummary {
 export interface TodaySummary {
   total: number;
   salesCount: number;
+}
+
+export interface TodayDashboard {
+  total: number;
+  salesCount: number;
+  /** Ontem, do início do dia até este mesmo horário. */
+  yesterdaySameTimeTotal: number;
+  openTabsCount: number;
+  openTabsTotal: number;
+  byMethod: { method: string; total: number; count: number }[];
+  byHour: { hour: number; total: number; count: number }[];
+  topProducts: { name: string; quantity: number; total: number }[];
+}
+
+export interface SaleItemDetail {
+  productName: string;
+  quantity: number;
+  unitPrice: number;
+  total: number;
+}
+
+export interface ClosedSale {
+  id: string;
+  type: "avulsa" | "comanda";
+  tabLabel: string | null;
+  openedAt: string;
+  closedAt: string;
+  employeeName: string | null;
+  customerName: string | null;
+  total: number;
+  payments: { method: PaymentInput["method"]; cardBrand: CardBrand | null; amount: number }[];
+  items: SaleItemDetail[];
 }
 
 export interface CashLine {
@@ -55,6 +99,22 @@ export interface CashSummary {
   periodStart: string;
   periodEnd: string;
   lines: CashLine[];
+  /** Troco inicial do turno aberto — já incluído no esperado da linha Dinheiro. */
+  openingAmount: number;
+}
+
+export interface CashOpening {
+  id: string;
+  employeeId: string | null;
+  employeeName: string | null;
+  amount: number;
+  openedAt: string;
+}
+
+export interface CashSessionState {
+  open: CashOpening | null;
+  /** Dinheiro contado no último fechamento — sugestão pra próxima abertura. */
+  suggestedAmount: number | null;
 }
 
 export interface CashClosingLineResult extends CashLine {

@@ -38,6 +38,18 @@ CREATE TABLE IF NOT EXISTS product_barcode (
 );
 CREATE INDEX IF NOT EXISTS idx_product_barcode_barcode ON product_barcode (barcode);
 
+-- Promoção: snapshot completo das promoções ativas (ver sync/outbox_worker.rs
+-- pull_catalog) — a busca de produto (commands/catalog.rs) já devolve o
+-- preço com desconto aplicado quando há uma promoção vigente agora.
+CREATE TABLE IF NOT EXISTS promotion (
+  id             TEXT PRIMARY KEY,
+  product_id     TEXT NOT NULL REFERENCES product(id),
+  discount_type  TEXT NOT NULL, -- percent | fixed_amount
+  discount_value REAL NOT NULL,
+  starts_at      TEXT NOT NULL,
+  ends_at        TEXT
+);
+
 CREATE TABLE IF NOT EXISTS combo_item (
   id                     TEXT PRIMARY KEY,
   combo_product_id      TEXT NOT NULL REFERENCES product(id),
@@ -126,6 +138,7 @@ CREATE TABLE IF NOT EXISTS acquirer_fee_rule (
   id              TEXT PRIMARY KEY,
   acquirer_id     TEXT NOT NULL REFERENCES acquirer(id),
   payment_method  TEXT NOT NULL,
+  card_brand      TEXT, -- visa|mastercard|elo|... — nulo pra pix
   fee_percent     REAL NOT NULL,
   valid_from      TEXT NOT NULL
 );
@@ -137,12 +150,27 @@ CREATE TABLE IF NOT EXISTS acquirer_fee_rule (
 -- por linha pra apontar exatamente onde "não bateu".
 -- ============================================================
 
+-- Abertura de caixa (início do turno): valor em dinheiro na gaveta antes
+-- da primeira venda. Turno aberto = abertura sem fechamento apontando pra
+-- ela (cash_closing.opening_id). O valor entra no esperado da linha
+-- "cash" do fechamento — ver expected_lines em commands/cash_closing.rs.
+-- suggested_amount = dinheiro contado no fechamento anterior (o que o
+-- sistema sugeriu), guardado pra comparar com o que foi de fato aberto.
+CREATE TABLE IF NOT EXISTS cash_opening (
+  id                TEXT PRIMARY KEY,
+  employee_id       TEXT,
+  amount            REAL NOT NULL,
+  suggested_amount  REAL,
+  opened_at         TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS cash_closing (
   id            TEXT PRIMARY KEY,
   period_start  TEXT NOT NULL,
   period_end    TEXT NOT NULL,
   employee_id   TEXT,
-  created_at    TEXT NOT NULL
+  created_at    TEXT NOT NULL,
+  opening_id    TEXT REFERENCES cash_opening(id)
 );
 
 CREATE TABLE IF NOT EXISTS cash_closing_line (
@@ -155,17 +183,31 @@ CREATE TABLE IF NOT EXISTS cash_closing_line (
   difference       REAL NOT NULL
 );
 
+-- Aporte (dinheiro colocado no caixa) e retirada (sangria) — entram no
+-- esperado da linha "cash" do fechamento (ver expected_lines em
+-- commands/cash_closing.rs). Uma retirada com descrição já cria a despesa
+-- correspondente sozinha quando sincroniza (ver sync.service.ts no backend).
+CREATE TABLE IF NOT EXISTS cash_movement (
+  id            TEXT PRIMARY KEY,
+  employee_id   TEXT,
+  type          TEXT NOT NULL, -- deposit | withdrawal
+  amount        REAL NOT NULL,
+  description   TEXT,
+  created_at    TEXT NOT NULL
+);
+
 -- ============================================================
 -- Customers (fiado) — same ledger pattern as stock
 -- ============================================================
 
 CREATE TABLE IF NOT EXISTS customer (
-  id             TEXT PRIMARY KEY,
-  name           TEXT NOT NULL,
-  document       TEXT,
-  phone          TEXT,
-  credit_limit   REAL,
-  balance_cached REAL NOT NULL DEFAULT 0
+  id                 TEXT PRIMARY KEY,
+  name               TEXT NOT NULL,
+  document           TEXT,
+  phone              TEXT,
+  credit_limit       REAL,
+  balance_cached     REAL NOT NULL DEFAULT 0,
+  employee_user_id   TEXT -- quando não nulo, esse cliente é um funcionário (vale de produto)
 );
 
 CREATE TABLE IF NOT EXISTS customer_ledger (

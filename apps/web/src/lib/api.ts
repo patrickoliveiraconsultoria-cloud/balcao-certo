@@ -1,15 +1,59 @@
 import type {
+  AccountPayableReceivable,
+  AccountTransaction,
+  Acquirer,
+  AcquirerFeeRule,
+  AcquirerSettlementImportResult,
+  BankImportResult,
+  ChartOfAccount,
+  CnpjLookupResult,
+  ComboItem,
   ConfirmImportInput,
+  ConfirmPurchaseResult,
+  CreateAccountInput,
+  CreateAcquirerFeeRuleInput,
+  CreateAcquirerInput,
+  CreateChartOfAccountInput,
+  CreateCustomerInput,
+  CreateExpenseFromLineInput,
+  CreateLedgerEntryInput,
   CreateProductCategoryInput,
   CreateProductInput,
+  CreatePromotionInput,
+  CreatePurchaseInput,
+  CreateRecurringExpenseInput,
+  CreateSupplierInput,
   CreateUserInput,
+  Customer,
+  CustomerLedgerEntry,
   ImportPreviewResult,
+  InventoryAdjustment,
+  InventoryCount,
+  InventoryCountItem,
+  PayAccountInput,
   Product,
   ProductCategory,
+  Promotion,
+  PurchaseImportPreview,
+  RecurringExpense,
+  SetComboItemsInput,
+  SetCountedItemInput,
+  StockAdjustmentInput,
+  StockAdjustmentResult,
+  Supplier,
+  UpdateChartOfAccountInput,
+  UpdateCustomerInput,
   UpdateProductInput,
+  UpdateSupplierInput,
 } from "@pata-beer/shared-types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
+
+/** Formats a date-only string ("2026-11-07") as pt-BR without the UTC/local-timezone shift `new Date(str)` introduces. */
+export function formatDateOnly(dateOnly: string): string {
+  const [year, month, day] = dateOnly.slice(0, 10).split("-");
+  return `${day}/${month}/${year}`;
+}
 
 export async function login(loginValue: string, password: string): Promise<{ accessToken: string }> {
   const res = await fetch(`${API_URL}/auth/login`, {
@@ -65,6 +109,30 @@ export function updateProduct(id: string, input: UpdateProductInput): Promise<Pr
 
 export function deleteProduct(id: string): Promise<Product> {
   return authedFetch(`/products/${id}`, { method: "DELETE" });
+}
+
+export function adjustStock(productId: string, input: StockAdjustmentInput): Promise<StockAdjustmentResult> {
+  return authedFetch(`/products/${productId}/stock-adjustment`, { method: "POST", body: JSON.stringify(input) });
+}
+
+export function zeroNegativeStock(): Promise<StockAdjustmentResult[]> {
+  return authedFetch("/products/zero-negative-stock", { method: "POST" });
+}
+
+export function zeroAllStock(): Promise<StockAdjustmentResult[]> {
+  return authedFetch("/products/zero-all-stock", { method: "POST" });
+}
+
+export function listPromotions(includeInactive?: boolean): Promise<Promotion[]> {
+  return authedFetch(`/promotions${includeInactive ? "?includeInactive=true" : ""}`);
+}
+
+export function createPromotion(input: CreatePromotionInput): Promise<Promotion> {
+  return authedFetch("/promotions", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function deactivatePromotion(id: string): Promise<Promotion> {
+  return authedFetch(`/promotions/${id}`, { method: "DELETE" });
 }
 
 export async function importProductsFile(file: File): Promise<ImportPreviewResult> {
@@ -133,4 +201,338 @@ export function listEmployees(): Promise<Employee[]> {
 
 export function createEmployee(input: CreateUserInput): Promise<{ id: string; name: string; login: string }> {
   return authedFetch("/users", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function listSuppliers(search?: string): Promise<Supplier[]> {
+  const query = search ? `?search=${encodeURIComponent(search)}` : "";
+  return authedFetch(`/suppliers${query}`);
+}
+
+export function createSupplier(input: CreateSupplierInput): Promise<Supplier> {
+  return authedFetch("/suppliers", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function lookupCnpj(cnpj: string): Promise<CnpjLookupResult> {
+  return authedFetch(`/suppliers/lookup-cnpj/${encodeURIComponent(cnpj)}`);
+}
+
+export function updateSupplier(id: string, input: UpdateSupplierInput): Promise<Supplier> {
+  return authedFetch(`/suppliers/${id}`, { method: "PATCH", body: JSON.stringify(input) });
+}
+
+export function deleteSupplier(id: string): Promise<{ id: string }> {
+  return authedFetch(`/suppliers/${id}`, { method: "DELETE" });
+}
+
+export interface Purchase {
+  id: string;
+  supplierId: string | null;
+  supplierName: string | null;
+  purchaseDate: string;
+  invoiceNumber: string | null;
+  totalValue: number | null;
+  status: string;
+  source: string;
+  imageUrl: string | null;
+  createdAt: string;
+}
+
+export function listPurchases(filters?: {
+  supplierId?: string;
+  from?: string;
+  to?: string;
+  status?: string;
+}): Promise<Purchase[]> {
+  const params = new URLSearchParams();
+  if (filters?.supplierId) params.set("supplierId", filters.supplierId);
+  if (filters?.from) params.set("from", filters.from);
+  if (filters?.to) params.set("to", filters.to);
+  if (filters?.status) params.set("status", filters.status);
+  const query = params.toString();
+  return authedFetch(`/purchases${query ? `?${query}` : ""}`);
+}
+
+export function createPurchase(input: CreatePurchaseInput): Promise<ConfirmPurchaseResult> {
+  return authedFetch("/purchases", { method: "POST", body: JSON.stringify(input) });
+}
+
+export async function importPurchaseFile(file: File): Promise<PurchaseImportPreview> {
+  const token = typeof window !== "undefined" ? localStorage.getItem("accessToken") : null;
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const res = await fetch(`${API_URL}/purchases/import`, {
+    method: "POST",
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    body: formData,
+  });
+
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.message ?? `Erro ao importar nota (${res.status})`);
+  }
+
+  return res.json();
+}
+
+export function listAccounts(filters?: {
+  type?: string;
+  status?: string;
+  counterpartyId?: string;
+  from?: string;
+  to?: string;
+}): Promise<AccountPayableReceivable[]> {
+  const params = new URLSearchParams();
+  if (filters?.type) params.set("type", filters.type);
+  if (filters?.status) params.set("status", filters.status);
+  if (filters?.counterpartyId) params.set("counterpartyId", filters.counterpartyId);
+  if (filters?.from) params.set("from", filters.from);
+  if (filters?.to) params.set("to", filters.to);
+  const query = params.toString();
+  return authedFetch(`/accounts${query ? `?${query}` : ""}`);
+}
+
+export interface AccountsSummary {
+  payable: { overdue: number; dueSoon: number };
+  receivable: { overdue: number; dueSoon: number };
+}
+
+export function getAccountsSummary(): Promise<AccountsSummary> {
+  return authedFetch("/accounts/summary");
+}
+
+export function createAccount(input: CreateAccountInput): Promise<AccountPayableReceivable> {
+  return authedFetch("/accounts", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function payAccount(id: string, input: PayAccountInput): Promise<AccountPayableReceivable> {
+  return authedFetch(`/accounts/${id}/pay`, { method: "POST", body: JSON.stringify(input) });
+}
+
+export function deleteAccount(id: string): Promise<{ id: string }> {
+  return authedFetch(`/accounts/${id}`, { method: "DELETE" });
+}
+
+export function listAccountTransactions(id: string): Promise<AccountTransaction[]> {
+  return authedFetch(`/accounts/${id}/transactions`);
+}
+
+export function reverseAccountTransaction(transactionId: string): Promise<AccountPayableReceivable> {
+  return authedFetch(`/accounts/transactions/${transactionId}/reverse`, { method: "POST" });
+}
+
+export function listCustomers(search?: string): Promise<Customer[]> {
+  const query = search ? `?search=${encodeURIComponent(search)}` : "";
+  return authedFetch(`/customers${query}`);
+}
+
+export function createCustomer(input: CreateCustomerInput): Promise<Customer> {
+  return authedFetch("/customers", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function updateCustomer(id: string, input: UpdateCustomerInput): Promise<Customer> {
+  return authedFetch(`/customers/${id}`, { method: "PATCH", body: JSON.stringify(input) });
+}
+
+export function deleteCustomer(id: string): Promise<{ id: string }> {
+  return authedFetch(`/customers/${id}`, { method: "DELETE" });
+}
+
+export function getCustomerLedger(id: string): Promise<CustomerLedgerEntry[]> {
+  return authedFetch(`/customers/${id}/ledger`);
+}
+
+export function addCustomerLedgerEntry(id: string, input: CreateLedgerEntryInput): Promise<Customer> {
+  return authedFetch(`/customers/${id}/ledger`, { method: "POST", body: JSON.stringify(input) });
+}
+
+export function getComboItems(productId: string): Promise<ComboItem[]> {
+  return authedFetch(`/products/${productId}/combo-items`);
+}
+
+export function setComboItems(productId: string, input: SetComboItemsInput): Promise<ComboItem[]> {
+  return authedFetch(`/products/${productId}/combo-items`, { method: "POST", body: JSON.stringify(input) });
+}
+
+export function listInventoryCounts(): Promise<(InventoryCount & { itemCount: number })[]> {
+  return authedFetch("/inventory-counts");
+}
+
+export function getInventoryCount(id: string): Promise<InventoryCount & { items: InventoryCountItem[] }> {
+  return authedFetch(`/inventory-counts/${id}`);
+}
+
+export function startInventoryCount(): Promise<InventoryCount & { items: InventoryCountItem[] }> {
+  return authedFetch("/inventory-counts", { method: "POST" });
+}
+
+export function setCountedItem(
+  countId: string,
+  input: SetCountedItemInput,
+): Promise<InventoryCount & { items: InventoryCountItem[] }> {
+  return authedFetch(`/inventory-counts/${countId}/items`, { method: "POST", body: JSON.stringify(input) });
+}
+
+export function finishInventoryCount(countId: string): Promise<{ adjustments: InventoryAdjustment[] }> {
+  return authedFetch(`/inventory-counts/${countId}/finish`, { method: "POST" });
+}
+
+export function listRecurringExpenses(): Promise<RecurringExpense[]> {
+  return authedFetch("/recurring-expenses");
+}
+
+export function createRecurringExpense(input: CreateRecurringExpenseInput): Promise<RecurringExpense> {
+  return authedFetch("/recurring-expenses", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function deactivateRecurringExpense(id: string): Promise<RecurringExpense> {
+  return authedFetch(`/recurring-expenses/${id}`, { method: "DELETE" });
+}
+
+export interface BankImportHistoryItem {
+  id: string;
+  fileName: string | null;
+  importedAt: string;
+  lineCount: number;
+  matchedCount: number;
+}
+
+export function listBankImports(): Promise<BankImportHistoryItem[]> {
+  return authedFetch("/reconciliation/imports");
+}
+
+export function getBankImport(id: string): Promise<BankImportResult> {
+  return authedFetch(`/reconciliation/imports/${id}`);
+}
+
+export async function importBankStatement(file: File): Promise<BankImportResult> {
+  const token = typeof window !== "undefined" ? localStorage.getItem("accessToken") : null;
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const res = await fetch(`${API_URL}/reconciliation/import`, {
+    method: "POST",
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    body: formData,
+  });
+
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.message ?? `Erro ao importar extrato (${res.status})`);
+  }
+
+  return res.json();
+}
+
+export function createExpenseFromBankLine(
+  lineId: string,
+  input: CreateExpenseFromLineInput,
+): Promise<{ accountId: string; transactionId: string }> {
+  return authedFetch(`/reconciliation/lines/${lineId}/create-expense`, { method: "POST", body: JSON.stringify(input) });
+}
+
+export interface AcquirerImportHistoryItem {
+  id: string;
+  fileName: string | null;
+  importedAt: string;
+  lineCount: number;
+  matchedCount: number;
+}
+
+export function listAcquirerImports(): Promise<AcquirerImportHistoryItem[]> {
+  return authedFetch("/acquirer-reconciliation/imports");
+}
+
+export function getAcquirerImport(id: string): Promise<AcquirerSettlementImportResult> {
+  return authedFetch(`/acquirer-reconciliation/imports/${id}`);
+}
+
+export async function importAcquirerSettlement(file: File): Promise<AcquirerSettlementImportResult> {
+  const token = typeof window !== "undefined" ? localStorage.getItem("accessToken") : null;
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const res = await fetch(`${API_URL}/acquirer-reconciliation/import`, {
+    method: "POST",
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    body: formData,
+  });
+
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.message ?? `Erro ao importar extrato (${res.status})`);
+  }
+
+  return res.json();
+}
+
+export function listChartOfAccounts(includeInactive?: boolean): Promise<ChartOfAccount[]> {
+  return authedFetch(`/chart-of-accounts${includeInactive ? "?includeInactive=true" : ""}`);
+}
+
+export function createChartOfAccount(input: CreateChartOfAccountInput): Promise<ChartOfAccount> {
+  return authedFetch("/chart-of-accounts", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function updateChartOfAccount(id: string, input: UpdateChartOfAccountInput): Promise<ChartOfAccount> {
+  return authedFetch(`/chart-of-accounts/${id}`, { method: "PATCH", body: JSON.stringify(input) });
+}
+
+export function listAcquirers(): Promise<Acquirer[]> {
+  return authedFetch("/acquirers");
+}
+
+export function createAcquirer(input: CreateAcquirerInput): Promise<Acquirer> {
+  return authedFetch("/acquirers", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function listAcquirerFeeRules(acquirerId: string): Promise<AcquirerFeeRule[]> {
+  return authedFetch(`/acquirers/${acquirerId}/fee-rules`);
+}
+
+export function createAcquirerFeeRule(acquirerId: string, input: CreateAcquirerFeeRuleInput): Promise<AcquirerFeeRule> {
+  return authedFetch(`/acquirers/${acquirerId}/fee-rules`, { method: "POST", body: JSON.stringify(input) });
+}
+
+export interface DreResult {
+  month: string;
+  revenue: number;
+  cogs: number;
+  grossProfit: number;
+  fixedExpense: number;
+  variableExpense: number;
+  acquirerFee: number;
+  netProfit: number;
+}
+
+export function getDre(month?: string): Promise<DreResult> {
+  return authedFetch(`/reports/dre${month ? `?month=${month}` : ""}`);
+}
+
+export interface ByChartOfAccountRow {
+  name: string;
+  dreGroup: string;
+  total: number;
+}
+
+export function getByChartOfAccount(filters?: { from?: string; to?: string }): Promise<ByChartOfAccountRow[]> {
+  const params = new URLSearchParams();
+  if (filters?.from) params.set("from", filters.from);
+  if (filters?.to) params.set("to", filters.to);
+  const query = params.toString();
+  return authedFetch(`/reports/by-chart-of-account${query ? `?${query}` : ""}`);
+}
+
+export interface PurchasesBySupplierRow {
+  supplierName: string | null;
+  total: number;
+  purchaseCount: number;
+}
+
+export function getPurchasesBySupplier(filters?: { from?: string; to?: string }): Promise<PurchasesBySupplierRow[]> {
+  const params = new URLSearchParams();
+  if (filters?.from) params.set("from", filters.from);
+  if (filters?.to) params.set("to", filters.to);
+  const query = params.toString();
+  return authedFetch(`/reports/purchases-by-supplier${query ? `?${query}` : ""}`);
 }

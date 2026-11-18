@@ -29,15 +29,23 @@ pub fn run() {
             commands::auth::login_password,
             commands::catalog::search_products,
             commands::catalog::list_quick_products,
+            commands::catalog::search_customers,
+            commands::catalog::get_acquirer_fee,
             commands::sales::create_sale,
             commands::sales::get_today_sales,
+            commands::dashboard::get_today_dashboard,
             commands::sales::list_open_sales,
             commands::sales::add_item_to_sale,
             commands::sales::close_sale,
             commands::config::get_terminal_config,
             commands::config::set_terminal_config,
+            commands::sales::get_sale_items,
+            commands::sales::list_closed_sales,
+            commands::cash_closing::get_cash_session,
+            commands::cash_closing::open_register,
             commands::cash_closing::get_cash_summary,
             commands::cash_closing::close_register,
+            commands::cash_closing::create_cash_movement,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

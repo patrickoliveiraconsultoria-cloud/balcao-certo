@@ -1,11 +1,14 @@
 use chrono::{SecondsFormat, Utc};
 use rusqlite::{params, Connection};
+use serde_json::json;
 use tauri::State;
 use uuid::Uuid;
 
 use crate::models::{
-    CashClosingLineResult, CashLine, CashSummary, CloseRegisterInput, CloseRegisterResult,
+    CashClosingLineResult, CashLine, CashOpening, CashSessionState, CashSummary, CloseRegisterInput,
+    CloseRegisterResult, CreateCashMovementInput, OpenRegisterInput,
 };
+use crate::sync::outbox_worker::{enqueue, OutboxEvent};
 use crate::AppState;
 
 /// Início do período a conferir: logo após o fim do último fechamento
@@ -27,7 +30,123 @@ fn period_start(conn: &Connection) -> Result<String, String> {
     .map_err(|e| e.to_string())
 }
 
-fn expected_lines(conn: &Connection, since: &str, until: &str) -> Result<Vec<CashLine>, String> {
+/// Turno aberto = a abertura mais recente que nenhum fechamento consumiu.
+fn open_session(conn: &Connection) -> Result<Option<CashOpening>, String> {
+    conn.query_row(
+        "SELECT o.id, o.employee_id, u.name, o.amount, o.opened_at
+         FROM cash_opening o
+         LEFT JOIN app_user u ON u.id = o.employee_id
+         WHERE NOT EXISTS (SELECT 1 FROM cash_closing c WHERE c.opening_id = o.id)
+         ORDER BY o.opened_at DESC LIMIT 1",
+        [],
+        |row| {
+            Ok(CashOpening {
+                id: row.get(0)?,
+                employee_id: row.get(1)?,
+                employee_name: row.get(2)?,
+                amount: row.get(3)?,
+                opened_at: row.get(4)?,
+            })
+        },
+    )
+    .map(Some)
+    .or_else(|e| match e {
+        rusqlite::Error::QueryReturnedNoRows => Ok(None),
+        other => Err(other),
+    })
+    .map_err(|e| e.to_string())
+}
+
+/// Dinheiro contado no último fechamento — é o que ficou na gaveta, então
+/// vira a sugestão de valor da próxima abertura (editável pelo atendente).
+fn last_counted_cash(conn: &Connection) -> Result<Option<f64>, String> {
+    conn.query_row(
+        "SELECT l.counted_amount FROM cash_closing c
+         JOIN cash_closing_line l ON l.cash_closing_id = c.id AND l.method = 'cash' AND l.card_brand IS NULL
+         ORDER BY c.period_end DESC LIMIT 1",
+        [],
+        |row| row.get(0),
+    )
+    .map(Some)
+    .or_else(|e| match e {
+        rusqlite::Error::QueryReturnedNoRows => Ok(None),
+        other => Err(other),
+    })
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_cash_session(state: State<AppState>) -> Result<CashSessionState, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    Ok(CashSessionState { open: open_session(&conn)?, suggested_amount: last_counted_cash(&conn)? })
+}
+
+/// Abre o turno com o troco inicial. Só um turno aberto por vez neste
+/// caixa — trocar de funcionário no meio do turno não reabre, só o
+/// fechamento encerra.
+#[tauri::command]
+pub fn open_register(state: State<AppState>, input: OpenRegisterInput) -> Result<CashOpening, String> {
+    if !input.amount.is_finite() || input.amount < 0.0 {
+        return Err("Valor de abertura inválido".to_string());
+    }
+    let mut conn = state.db.lock().map_err(|e| e.to_string())?;
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+
+    if let Some(existing) = open_session(&tx)? {
+        return Ok(existing);
+    }
+
+    let suggested = last_counted_cash(&tx)?;
+    let id = Uuid::now_v7();
+    let id_str = id.to_string();
+    let opened_at = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
+
+    tx.execute(
+        "INSERT INTO cash_opening (id, employee_id, amount, suggested_amount, opened_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![id_str, input.employee_id, input.amount, suggested, opened_at],
+    )
+    .map_err(|e| e.to_string())?;
+
+    enqueue(
+        &tx,
+        &OutboxEvent {
+            id: Uuid::now_v7(),
+            aggregate_type: "cash_opening".to_string(),
+            aggregate_id: id,
+            payload: json!({
+                "employeeId": input.employee_id,
+                "amount": input.amount,
+                "suggestedAmount": suggested,
+                "openedAt": opened_at,
+            }),
+            idempotency_key: format!("{id_str}:0"),
+        },
+    )
+    .map_err(|e| e.to_string())?;
+
+    let opening = open_session(&tx)?.ok_or("Falha ao abrir o caixa")?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(opening)
+}
+
+/// Aporte entra como esperado a mais, retirada como esperado a menos — o
+/// dinheiro que devia estar na gaveta reflete os dois tanto quanto reflete
+/// as vendas em espécie.
+fn cash_movement_net(conn: &Connection, since: &str, until: &str) -> Result<f64, String> {
+    conn.query_row(
+        "SELECT COALESCE(SUM(CASE WHEN type = 'deposit' THEN amount WHEN type = 'withdrawal' THEN -amount ELSE 0 END), 0)
+         FROM cash_movement
+         WHERE created_at > ?1 AND created_at <= ?2",
+        params![since, until],
+        |row| row.get(0),
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// `opening_amount` (troco inicial do turno) soma na linha "cash" junto
+/// com aportes/retiradas — sem isso todo fechamento acusava "sobra" igual
+/// ao troco deixado na gaveta.
+fn expected_lines(conn: &Connection, since: &str, until: &str, opening_amount: f64) -> Result<Vec<CashLine>, String> {
     let mut stmt = conn
         .prepare(
             "SELECT sp.method, sp.card_brand, SUM(sp.amount) AS total
@@ -49,7 +168,17 @@ fn expected_lines(conn: &Connection, since: &str, until: &str) -> Result<Vec<Cas
         })
         .map_err(|e| e.to_string())?;
 
-    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    let mut lines = rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+
+    let movement_net = cash_movement_net(conn, since, until)? + opening_amount;
+    if movement_net != 0.0 {
+        match lines.iter_mut().find(|l| l.method == "cash" && l.card_brand.is_none()) {
+            Some(cash_line) => cash_line.expected_amount += movement_net,
+            None => lines.push(CashLine { method: "cash".to_string(), card_brand: None, expected_amount: movement_net }),
+        }
+    }
+
+    Ok(lines)
 }
 
 /// O que o sistema espera encontrar no caixa, desde o último fechamento —
@@ -60,8 +189,9 @@ pub fn get_cash_summary(state: State<AppState>) -> Result<CashSummary, String> {
     let conn = state.db.lock().map_err(|e| e.to_string())?;
     let since = period_start(&conn)?;
     let until = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
-    let lines = expected_lines(&conn, &since, &until)?;
-    Ok(CashSummary { period_start: since, period_end: until, lines })
+    let opening_amount = open_session(&conn)?.map(|o| o.amount).unwrap_or(0.0);
+    let lines = expected_lines(&conn, &since, &until, opening_amount)?;
+    Ok(CashSummary { period_start: since, period_end: until, lines, opening_amount })
 }
 
 /// Fecha o caixa de verdade: compara o contado informado com o esperado
@@ -75,7 +205,10 @@ pub fn close_register(state: State<AppState>, input: CloseRegisterInput) -> Resu
 
     let since = period_start(&tx)?;
     let until = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
-    let expected = expected_lines(&tx, &since, &until)?;
+    let opening = open_session(&tx)?;
+    let opening_amount = opening.as_ref().map(|o| o.amount).unwrap_or(0.0);
+    let opening_id = opening.as_ref().map(|o| o.id.clone());
+    let expected = expected_lines(&tx, &since, &until, opening_amount)?;
 
     let find_counted = |method: &str, brand: Option<&str>| -> f64 {
         input
@@ -100,13 +233,15 @@ pub fn close_register(state: State<AppState>, input: CloseRegisterInput) -> Resu
     }
 
     let closing_id = Uuid::now_v7().to_string();
+    let created_at = until.clone();
     tx.execute(
-        "INSERT INTO cash_closing (id, period_start, period_end, employee_id, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![closing_id, since, until, input.employee_id, until],
+        "INSERT INTO cash_closing (id, period_start, period_end, employee_id, created_at, opening_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![closing_id, since, until, input.employee_id, created_at, opening_id],
     )
     .map_err(|e| e.to_string())?;
 
     let mut result_lines = Vec::new();
+    let mut payload_lines = Vec::new();
     for (method, brand) in keys {
         let expected_amount = expected
             .iter()
@@ -115,13 +250,19 @@ pub fn close_register(state: State<AppState>, input: CloseRegisterInput) -> Resu
             .unwrap_or(0.0);
         let counted_amount = find_counted(&method, brand.as_deref());
         let difference = counted_amount - expected_amount;
+        let line_id = Uuid::now_v7().to_string();
 
         tx.execute(
             "INSERT INTO cash_closing_line (id, cash_closing_id, method, card_brand, expected_amount, counted_amount, difference)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![Uuid::now_v7().to_string(), closing_id, method, brand, expected_amount, counted_amount, difference],
+            params![line_id, closing_id, method, brand, expected_amount, counted_amount, difference],
         )
         .map_err(|e| e.to_string())?;
+
+        payload_lines.push(json!({
+            "id": line_id, "method": method, "cardBrand": brand,
+            "expectedAmount": expected_amount, "countedAmount": counted_amount, "difference": difference,
+        }));
 
         result_lines.push(CashClosingLineResult {
             method,
@@ -132,7 +273,118 @@ pub fn close_register(state: State<AppState>, input: CloseRegisterInput) -> Resu
         });
     }
 
+    enqueue(
+        &tx,
+        &OutboxEvent {
+            id: Uuid::now_v7(),
+            aggregate_type: "cash_closing".to_string(),
+            aggregate_id: Uuid::parse_str(&closing_id).map_err(|e| e.to_string())?,
+            payload: json!({
+                "periodStart": since, "periodEnd": until, "employeeId": input.employee_id,
+                "createdAt": created_at, "lines": payload_lines,
+                "openingId": opening_id, "openingAmount": opening_amount,
+            }),
+            idempotency_key: format!("{closing_id}:0"),
+        },
+    )
+    .map_err(|e| e.to_string())?;
+
     tx.commit().map_err(|e| e.to_string())?;
 
     Ok(CloseRegisterResult { id: closing_id, period_start: since, period_end: until, lines: result_lines })
+}
+
+/// Aporte (type="deposit") ou retirada (type="withdrawal"). Uma retirada
+/// com descrição vira despesa paga sozinha quando o evento sincronizar
+/// (ver case 'cash_movement' em apps/backend/src/sync/sync.service.ts) —
+/// aqui no PDV só registra local e enfileira, sem acesso ao financeiro.
+#[tauri::command]
+pub fn create_cash_movement(state: State<AppState>, input: CreateCashMovementInput) -> Result<String, String> {
+    let mut conn = state.db.lock().map_err(|e| e.to_string())?;
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+
+    let id = Uuid::now_v7();
+    let id_str = id.to_string();
+    let created_at = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
+
+    tx.execute(
+        "INSERT INTO cash_movement (id, employee_id, type, amount, description, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![id_str, input.employee_id, input.movement_type, input.amount, input.description, created_at],
+    )
+    .map_err(|e| e.to_string())?;
+
+    enqueue(
+        &tx,
+        &OutboxEvent {
+            id: Uuid::now_v7(),
+            aggregate_type: "cash_movement".to_string(),
+            aggregate_id: id,
+            payload: json!({
+                "employeeId": input.employee_id,
+                "type": input.movement_type,
+                "amount": input.amount,
+                "description": input.description,
+                "createdAt": created_at,
+            }),
+            idempotency_key: format!("{id_str}:0"),
+        },
+    )
+    .map_err(|e| e.to_string())?;
+
+    tx.commit().map_err(|e| e.to_string())?;
+
+    Ok(id_str)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn db() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(include_str!("../db/schema.sql")).unwrap();
+        conn
+    }
+
+    fn cash_expected(lines: &[CashLine]) -> f64 {
+        lines.iter().find(|l| l.method == "cash" && l.card_brand.is_none()).map(|l| l.expected_amount).unwrap_or(0.0)
+    }
+
+    #[test]
+    fn opening_amount_enters_expected_cash_and_closing_ends_the_shift() {
+        let conn = db();
+        assert!(open_session(&conn).unwrap().is_none());
+        assert_eq!(last_counted_cash(&conn).unwrap(), None);
+
+        conn.execute(
+            "INSERT INTO cash_opening (id, employee_id, amount, suggested_amount, opened_at) VALUES ('o1', NULL, 200.0, NULL, '2026-11-18T08:00:00.000Z')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO cash_movement (id, employee_id, type, amount, description, created_at) VALUES ('m1', NULL, 'withdrawal', 50.0, 'gelo', '2026-11-18T09:00:00.000Z')",
+            [],
+        )
+        .unwrap();
+
+        let open = open_session(&conn).unwrap().expect("turno aberto");
+        assert_eq!(open.amount, 200.0);
+
+        let lines = expected_lines(&conn, "1970-01-01T00:00:00.000Z", "2026-11-18T12:00:00.000Z", open.amount).unwrap();
+        assert_eq!(cash_expected(&lines), 150.0); // 200 de troco - 50 de retirada
+
+        conn.execute(
+            "INSERT INTO cash_closing (id, period_start, period_end, employee_id, created_at, opening_id) VALUES ('c1', '1970-01-01T00:00:00.000Z', '2026-11-18T12:00:00.000Z', NULL, '2026-11-18T12:00:00.000Z', 'o1')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO cash_closing_line (id, cash_closing_id, method, card_brand, expected_amount, counted_amount, difference) VALUES ('l1', 'c1', 'cash', NULL, 150.0, 148.0, -2.0)",
+            [],
+        )
+        .unwrap();
+
+        assert!(open_session(&conn).unwrap().is_none(), "fechamento encerra o turno");
+        assert_eq!(last_counted_cash(&conn).unwrap(), Some(148.0), "sugestão = dinheiro contado no fechamento");
+    }
 }
