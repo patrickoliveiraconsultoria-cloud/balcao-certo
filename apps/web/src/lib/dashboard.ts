@@ -61,6 +61,19 @@ export interface CashDiscrepancy {
   lines: { method: string; cardBrand: string | null; expectedAmount: number; countedAmount: number; difference: number }[];
 }
 
+export interface NegativeStockItem {
+  id: string;
+  name: string;
+  /** Estoque atual no sistema (negativo). */
+  stock: number;
+  /** Quantidade vendida no período do alerta. */
+  soldQty: number;
+  lastSaleAt: string;
+  lastAdjustAt: string | null;
+  lastPurchaseAt: string | null;
+}
+
+export const getNegativeStock = (days = 30) => get<NegativeStockItem[]>(`/dashboard/negative-stock?days=${days}`);
 export const getCashDiscrepancies = (days = 30) => get<CashDiscrepancy[]>(`/dashboard/cash-discrepancies?days=${days}`);
 export const getSummary = () => get<DashboardSummary>("/dashboard/summary");
 export const getSalesByDay = (days = 14) => get<SalesByDayPoint[]>(`/dashboard/sales-by-day?days=${days}`);

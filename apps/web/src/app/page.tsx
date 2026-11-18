@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useBranding } from "@/components/BrandingProvider";
 import { CashDiscrepancyCard } from "@/components/dashboard/CashDiscrepancyCard";
 import { KpiCard } from "@/components/dashboard/KpiCard";
+import { NegativeStockCard } from "@/components/dashboard/NegativeStockCard";
 import { LowStockCard } from "@/components/dashboard/LowStockCard";
 import { PaymentMethodChart } from "@/components/dashboard/PaymentMethodChart";
 import { SalesLineChart } from "@/components/dashboard/SalesLineChart";
@@ -14,6 +15,7 @@ import { getAccountsSummary, listAccounts, type AccountsSummary } from "@/lib/ap
 import {
   getCashDiscrepancies,
   getLowStock,
+  getNegativeStock,
   getSalesByDay,
   getSalesByMethod,
   getSummary,
@@ -21,12 +23,14 @@ import {
   type CashDiscrepancy,
   type DashboardSummary,
   type LowStockItem,
+  type NegativeStockItem,
   type SalesByDayPoint,
   type SalesByMethod,
   type TopProduct,
 } from "@/lib/dashboard";
 
 const DISCREPANCY_DAYS = 30;
+const ALERT_DAYS = 30;
 
 function greeting() {
   const hour = new Date().getHours();
@@ -46,6 +50,7 @@ export default function Home() {
   const [upcomingAccounts, setUpcomingAccounts] = useState<AccountPayableReceivable[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [discrepancies, setDiscrepancies] = useState<CashDiscrepancy[] | null>(null);
+  const [negativeStock, setNegativeStock] = useState<NegativeStockItem[] | null>(null);
 
   useEffect(() => {
     Promise.all([
@@ -71,6 +76,9 @@ export default function Home() {
     getCashDiscrepancies(DISCREPANCY_DAYS)
       .then(setDiscrepancies)
       .catch(() => setDiscrepancies(null));
+    getNegativeStock(ALERT_DAYS)
+      .then(setNegativeStock)
+      .catch(() => setNegativeStock(null));
   }, []);
 
   const todayRaw = new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
@@ -90,6 +98,7 @@ export default function Home() {
       {error && <p className="text-sm text-red-600">{error}</p>}
 
       <CashDiscrepancyCard items={discrepancies} days={DISCREPANCY_DAYS} />
+      <NegativeStockCard items={negativeStock} days={ALERT_DAYS} />
 
       {summary && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

@@ -167,4 +167,49 @@ export class DashboardService {
       };
     });
   }
+
+  /**
+   * Produtos vendidos com estoque negativo: estoque atual abaixo de zero e
+   * venda nos últimos `days` dias. O PDV nunca bloqueia venda por estoque
+   * (ver docs/ARCHITECTURE.md) — esse alerta é o contrapeso: avisa pra
+   * conferir o estoque real desses itens. Traz a última venda, compra e
+   * contagem/ajuste pra ajudar a achar a causa (compra não lançada? nunca
+   * contado?).
+   */
+  async negativeStock(storeId: string, days: number) {
+    const { rows } = await this.pool.query<{
+      id: string;
+      name: string;
+      stock: string;
+      sold_qty: string;
+      last_sale_at: Date;
+      last_adjust_at: Date | null;
+      last_purchase_at: Date | null;
+    }>(
+      `SELECT p.id, p.name, p.stock_qty_cached AS stock,
+              COALESCE(-SUM(m.quantity) FILTER (
+                WHERE m.type IN ('SALE_OUT', 'COMBO_COMPONENT_OUT') AND m.created_at_client >= now() - make_interval(days => $2)
+              ), 0) AS sold_qty,
+              MAX(m.created_at_client) FILTER (WHERE m.type IN ('SALE_OUT', 'COMBO_COMPONENT_OUT')) AS last_sale_at,
+              MAX(m.created_at_client) FILTER (WHERE m.type IN ('INVENTORY_ADJUST', 'ADJUSTMENT_IN', 'ADJUSTMENT_OUT', 'LOSS')) AS last_adjust_at,
+              MAX(m.created_at_client) FILTER (WHERE m.type = 'PURCHASE_IN') AS last_purchase_at
+       FROM product p
+       JOIN stock_movement m ON m.product_id = p.id
+       WHERE p.store_id = $1 AND p.active = true AND p.deleted_at IS NULL AND p.stock_qty_cached < 0
+       GROUP BY p.id
+       HAVING MAX(m.created_at_client) FILTER (WHERE m.type IN ('SALE_OUT', 'COMBO_COMPONENT_OUT'))
+              >= now() - make_interval(days => $2)
+       ORDER BY p.stock_qty_cached ASC`,
+      [storeId, days],
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      stock: Number(r.stock),
+      soldQty: Number(r.sold_qty),
+      lastSaleAt: r.last_sale_at.toISOString(),
+      lastAdjustAt: r.last_adjust_at?.toISOString() ?? null,
+      lastPurchaseAt: r.last_purchase_at?.toISOString() ?? null,
+    }));
+  }
 }

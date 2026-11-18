@@ -32,8 +32,9 @@ Feito:
   [ACAO DO USUARIO: preencher SMTP_HOST/PORT/USER/PASS no apps/backend/.env (ver .env.example) e reiniciar o backend; depois cadastrar os destinatarios no painel e clicar em "Enviar e-mail de teste".]
   [WhatsApp ficou pra depois - so via API oficial da Meta (WhatsApp Business), que exige verificacao da empresa e templates aprovados.]
 
-### 5. Vendas com estoque negativo
-Hoje o PDV libera a venda mesmo com estoque negativo (decisao de arquitetura: nunca bloquear venda por estoque desatualizado). Pedido: aparecer uma red flag no painel principal listando produtos vendidos com estoque negativo, pra conferir o estoque real desses itens.
+### 5. Vendas com estoque negativo - RESOLVIDO (2026-11-18)
+Card de alerta no painel principal (NegativeStockCard + GET /dashboard/negative-stock): produtos ativos com estoque atual < 0 e venda nos ultimos 30 dias, com estoque no sistema, quantidade vendida no periodo, ultima venda, ultima compra e ultima contagem/ajuste (pra achar a causa: compra nao lancada ou item nunca contado). Link pra tela de Estoque. O PDV continua sem bloquear a venda.
+[A coluna "Estoque" da planilha do sistema antigo (item 8) nao foi importada - por isso quase todo produto parte de estoque 0 e vai ficar negativo na primeira venda ate uma contagem inicial. Vale fazer a contagem inicial (Estoque > contagem completa) ou decidir importar aquela coluna como estoque inicial.]
 
 ## Painel Web
 

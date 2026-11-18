@@ -39,6 +39,11 @@ export class DashboardController {
     return this.dashboard.cashDiscrepancies(user.storeId, Number(days) || 30);
   }
 
+  @Get('negative-stock')
+  negativeStock(@CurrentUser() user: AuthenticatedUser, @Query('days') days?: string) {
+    return this.dashboard.negativeStock(user.storeId, Number(days) || 30);
+  }
+
   @Get('low-stock')
   lowStock(@CurrentUser() user: AuthenticatedUser, @Query('limit') limit?: string) {
     return this.dashboard.lowStock(user.storeId, Number(limit) || 10);
