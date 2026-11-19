@@ -68,9 +68,10 @@ Erro reportado: precisa de `ANTHROPIC_API_KEY` configurada no `.env` do backend 
 - Adicionar filtro por **categoria** (hoje so tem fornecedor e produto).
 - Quando o periodo analisado for maior que o "padrao de compra" do usuario (ex: analisa 14 dias, mas o padrao de reposicao e a cada 7 dias), mostrar ao lado da quantidade total tambem uma **media ponderada** (total do periodo dividido pelo padrao configuravel) - pra comparar a variacao de um periodo pro outro. O "padrao" (ex: 7 dias) devia ser configuravel no sistema, nao fixo.
 
-### 13. Contas a pagar/receber
-- **Primeiro filtro (tipo)**: falta uma opcao "PAGO" - quando a despesa que esta sendo cadastrada ja foi paga no ato, ela devia poder ir direto pro financeiro ja baixada, sem precisar dos 2 passos separados (cadastrar conta + depois dar baixa).
-- **Segundo filtro (contraparte)**: contas como energia, internet, contador nao sao nem fornecedor nem cliente - como lancar e buscar o credor certo nesses casos? [Hoje `counterpartyType` aceita `supplier`/`customer`/`acquirer`/`other`, mas "other" so tem a `description` livre, sem um cadastro de credor proprio. Avaliar se precisa de um cadastro simples de "credor diverso" (concessionarias, contador etc.) ou se "other" + description ja resolve com um pouco mais de UI.]
-- **Registrar pagamento**: RESOLVIDO no item 6 - conta de origem/destino obrigatoria, escolhida entre as contas financeiras.
-- **Excluir/estornar conta ja paga**: depois de paga, nao da pra excluir o lancamento (esperado, ja que tem pagamento - precisa estornar primeiro). Mas ao clicar em estornar, ainda abre um dropdown simples antigo, nao o modal novo (igual o de "Registrar pagamento"). Unificar o visual do estorno com o modelo novo. [A acao de estornar (handleReverse em accounts/page.tsx) hoje so usa confirm() do navegador - revisar se deveria virar um modal como o de pagamento.]
-- **Plano de contas**: no dropdown de categoria (financial-settings), adicionar um "+" pra cadastrar uma categoria nova sem sair da tela, do mesmo jeito que ja existe pra categoria de produto.
+### 13. Contas a pagar/receber - RESOLVIDO (2026-11-19)
+- **Pago no ato**: no cadastro, "Ja foi pago/recebido" escolhe a conta de origem/destino e a forma e da baixa junto (na data informada).
+- **Credor diverso** (energia, internet, contador): opcao "Outro credor" com sugestao dos credores ja usados (lancamentos e recorrentes) + busca por credor/descricao/categoria na lista. Decisao: sem cadastro proprio de credor por enquanto - o nome do credor fica na descricao e o historico vira autocompletar; se crescer, vira cadastro.
+- **Conta de origem obrigatoria**: resolvido no item 6.
+- **Estorno**: modal proprio (valor, data, conta) no lugar do confirm() do navegador; estornar devolve o dinheiro a conta de origem.
+- **Plano de contas**: botao "+" ao lado da categoria cria uma nova (nome + grupo do DRE) sem sair da tela.
+- **Bug corrigido junto**: DRE, relatorio por plano de contas e pagamentos a fornecedores somavam pagamentos estornados (no banco de dev o DRE do mes estava R$ 150 acima).

@@ -228,7 +228,7 @@ export class ReportsService {
       `SELECT a.dre_category AS dre_group, SUM(ft.amount) AS total
        FROM financial_transaction ft
        JOIN account_payable_receivable a ON a.id = ft.account_id
-       WHERE a.store_id = $1 AND ft.paid_at BETWEEN $2 AND $3
+       WHERE a.store_id = $1 AND ft.reversed_at IS NULL AND ft.paid_at BETWEEN $2 AND $3
        GROUP BY a.dre_category`,
       [storeId, from, to],
     );
@@ -261,7 +261,7 @@ export class ReportsService {
        FROM financial_transaction ft
        JOIN account_payable_receivable a ON a.id = ft.account_id
        LEFT JOIN chart_of_account c ON c.id = a.chart_of_account_id
-       WHERE a.store_id = $1 AND ft.paid_at BETWEEN $2 AND $3
+       WHERE a.store_id = $1 AND ft.reversed_at IS NULL AND ft.paid_at BETWEEN $2 AND $3
        GROUP BY c.name, a.dre_category
        ORDER BY total DESC`,
       [storeId, from, to],
@@ -283,7 +283,7 @@ export class ReportsService {
        FROM financial_transaction ft
        JOIN account_payable_receivable a ON a.id = ft.account_id
        LEFT JOIN supplier s ON s.id = a.counterparty_id AND a.counterparty_type = 'supplier'
-       WHERE a.store_id = $1 AND a.type = 'payable' AND ft.paid_at BETWEEN $2 AND $3
+       WHERE a.store_id = $1 AND a.type = 'payable' AND ft.reversed_at IS NULL AND ft.paid_at BETWEEN $2 AND $3
          AND ($4::uuid IS NULL OR a.counterparty_id = $4)
        ORDER BY ft.paid_at DESC`,
       [storeId, from, to, supplierId ?? null],

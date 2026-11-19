@@ -13,6 +13,7 @@ import {
   getAccountsSummary,
   listAccounts,
   listMoneyAccounts,
+  createChartOfAccount,
   listAccountTransactions,
   listChartOfAccounts,
   listCustomers,
@@ -69,6 +70,17 @@ export default function AccountsPage() {
   const [newDueDate, setNewDueDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [newAmount, setNewAmount] = useState("");
   const [savingNewAccount, setSavingNewAccount] = useState(false);
+  // "Já foi pago": cadastra e dá baixa no mesmo passo.
+  const [newPaidNow, setNewPaidNow] = useState(false);
+  const [newPaidAccountId, setNewPaidAccountId] = useState("");
+  const [newPaidMethod, setNewPaidMethod] = useState("dinheiro");
+  // "+" nova categoria do plano de contas sem sair da tela.
+  const [showNewChart, setShowNewChart] = useState(false);
+  const [newChartName, setNewChartName] = useState("");
+  const [newChartGroup, setNewChartGroup] = useState<"fixed_expense" | "variable_expense" | "cogs" | "revenue">("variable_expense");
+  const [textSearch, setTextSearch] = useState("");
+  const [reversing, setReversing] = useState<{ accountId: string; tx: AccountTransaction } | null>(null);
+  const [reversingBusy, setReversingBusy] = useState(false);
 
   const [payingAccount, setPayingAccount] = useState<AccountPayableReceivable | null>(null);
   const [payAmount, setPayAmount] = useState("");
@@ -155,7 +167,8 @@ export default function AccountsPage() {
     setSavingNewAccount(true);
     setError(null);
     try {
-      await createAccount({
+      if (newPaidNow && !newPaidAccountId) throw new Error("Escolha de qual conta saiu (ou pra qual entrou) o dinheiro");
+      const created = await createAccount({
         type: newType,
         counterpartyType: newCounterpartyType,
         counterpartyId: newCounterpartyType === "other" ? null : newCounterpartyId || null,
@@ -164,6 +177,22 @@ export default function AccountsPage() {
         amount: Number(newAmount.replace(",", ".")),
         description: newDescription || null,
       });
+      if (newPaidNow) {
+        try {
+          await payAccount(created.id, {
+            amount: created.amount,
+            method: newPaidMethod,
+            moneyAccountId: newPaidAccountId,
+            paidAt: new Date(`${newDueDate}T12:00:00`).toISOString(),
+          });
+        } catch (payErr) {
+          // A conta já existe: avisa que ficou em aberto em vez de perder o cadastro.
+          throw new Error(
+            `Conta cadastrada, mas a baixa falhou (${payErr instanceof Error ? payErr.message : "erro"}). Registre o pagamento na lista.`,
+          );
+        }
+      }
+      setNewPaidNow(false);
       setNewCounterpartyId("");
       setNewDescription("");
       setNewAmount("");
@@ -230,17 +259,59 @@ export default function AccountsPage() {
     }
   }
 
-  async function handleReverse(accountId: string, transactionId: string) {
-    if (!confirm("Estornar esse pagamento? O valor volta pro saldo em aberto da conta.")) return;
+  async function confirmReverse() {
+    if (!reversing) return;
+    const { accountId, tx } = reversing;
+    setReversingBusy(true);
     try {
-      await reverseAccountTransaction(transactionId);
+      await reverseAccountTransaction(tx.id);
       const txs = await listAccountTransactions(accountId);
       setTransactionsByAccount((prev) => ({ ...prev, [accountId]: txs }));
+      setReversing(null);
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao estornar pagamento");
+    } finally {
+      setReversingBusy(false);
     }
   }
+
+  function ensureMoneyAccountsLoaded() {
+    if (moneyAccounts.length > 0) return;
+    listMoneyAccounts()
+      .then((list) => setMoneyAccounts(list.filter((m) => m.active)))
+      .catch(() => setMoneyAccounts([]));
+  }
+
+  async function handleCreateChart() {
+    const name = newChartName.trim();
+    if (!name) return;
+    try {
+      const created = await createChartOfAccount({ name, dreGroup: newChartGroup });
+      setChartOfAccounts((prev) => [...prev, created]);
+      setNewChartAccountId(created.id);
+      setNewChartName("");
+      setShowNewChart(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao criar categoria");
+    }
+  }
+
+  // Credores avulsos (energia, internet, contador...) já usados antes viram sugestão.
+  const creditorSuggestions = Array.from(
+    new Set(
+      [...accounts.filter((a) => a.counterpartyType === "other").map((a) => a.description), ...recurringExpenses.map((r) => r.description)].filter(
+        (d): d is string => Boolean(d && d.trim()),
+      ),
+    ),
+  ).sort((x, y) => x.localeCompare(y, "pt-BR"));
+
+  const search = textSearch.trim().toLowerCase();
+  const visibleAccounts = search
+    ? accounts.filter((a) =>
+        [a.counterpartyName, a.description, a.chartOfAccountName].some((v) => v?.toLowerCase().includes(search)),
+      )
+    : accounts;
 
   async function handleDeleteAccount(account: AccountPayableReceivable) {
     if (!confirm("Excluir essa conta? Essa ação não pode ser desfeita.")) return;
@@ -287,18 +358,26 @@ export default function AccountsPage() {
               }}
               className="rounded border px-3 py-2 text-sm"
             >
-              <option value="other">Sem contraparte (avulso)</option>
+              <option value="other">Outro credor (energia, internet, contador...)</option>
               <option value="supplier">Fornecedor</option>
               <option value="customer">Cliente</option>
             </select>
             {newCounterpartyType === "other" ? (
-              <input
-                placeholder="Descrição (ex: Taxa de cartório)"
-                value={newDescription}
-                onChange={(e) => setNewDescription(e.target.value)}
-                className="col-span-2 rounded border px-3 py-2 text-sm"
-                required
-              />
+              <>
+                <input
+                  placeholder="Credor / descrição (ex: Enel - energia, Contador)"
+                  value={newDescription}
+                  onChange={(e) => setNewDescription(e.target.value)}
+                  list="creditor-suggestions"
+                  className="col-span-2 rounded border px-3 py-2 text-sm"
+                  required
+                />
+                <datalist id="creditor-suggestions">
+                  {creditorSuggestions.map((d) => (
+                    <option key={d} value={d} />
+                  ))}
+                </datalist>
+              </>
             ) : (
               <select value={newCounterpartyId} onChange={(e) => setNewCounterpartyId(e.target.value)} className="col-span-2 rounded border px-3 py-2 text-sm" required>
                 <option value="">Selecione...</option>
@@ -309,14 +388,52 @@ export default function AccountsPage() {
                 ))}
               </select>
             )}
-            <select value={newChartAccountId} onChange={(e) => setNewChartAccountId(e.target.value)} className="rounded border px-3 py-2 text-sm" required>
-              {chartOfAccounts.length === 0 && <option value="">Cadastre uma conta primeiro</option>}
-              {chartOfAccounts.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+            <div className="flex gap-1">
+              <select
+                value={newChartAccountId}
+                onChange={(e) => setNewChartAccountId(e.target.value)}
+                className="min-w-0 flex-1 rounded border px-3 py-2 text-sm"
+                required
+              >
+                {chartOfAccounts.length === 0 && <option value="">Cadastre uma categoria</option>}
+                {chartOfAccounts.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => setShowNewChart((v) => !v)}
+                title="Nova categoria do plano de contas"
+                className="rounded border px-3 text-sm hover:bg-zinc-50"
+              >
+                +
+              </button>
+            </div>
+            {showNewChart && (
+              <div className="col-span-2 flex flex-wrap gap-2 rounded border bg-zinc-50 p-2 sm:col-span-4">
+                <input
+                  placeholder="Nome da categoria (ex: Energia)"
+                  value={newChartName}
+                  onChange={(e) => setNewChartName(e.target.value)}
+                  className="min-w-40 flex-1 rounded border px-3 py-1.5 text-sm"
+                />
+                <select
+                  value={newChartGroup}
+                  onChange={(e) => setNewChartGroup(e.target.value as typeof newChartGroup)}
+                  className="rounded border px-3 py-1.5 text-sm"
+                >
+                  <option value="fixed_expense">Despesa fixa</option>
+                  <option value="variable_expense">Despesa variável</option>
+                  <option value="cogs">Custo de mercadoria</option>
+                  <option value="revenue">Receita</option>
+                </select>
+                <button type="button" onClick={handleCreateChart} className="btn-brand rounded px-3 py-1.5 text-sm">
+                  Criar categoria
+                </button>
+              </div>
+            )}
             <label className="flex flex-col gap-1 text-xs text-zinc-500">
               Vencimento
               <input type="date" value={newDueDate} onChange={(e) => setNewDueDate(e.target.value)} className="rounded border px-3 py-2 text-sm" required />
@@ -330,8 +447,45 @@ export default function AccountsPage() {
               className="rounded border px-3 py-2 text-sm"
               required
             />
+            <div className="col-span-2 flex flex-wrap items-center gap-3 rounded border px-3 py-2 sm:col-span-4">
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={newPaidNow}
+                  onChange={(e) => {
+                    setNewPaidNow(e.target.checked);
+                    if (e.target.checked) ensureMoneyAccountsLoaded();
+                  }}
+                />
+                {newType === "receivable" ? "Já foi recebido" : "Já foi pago"} (dá baixa junto, na data acima)
+              </label>
+              {newPaidNow && (
+                <>
+                  <select
+                    value={newPaidAccountId}
+                    onChange={(e) => setNewPaidAccountId(e.target.value)}
+                    className="rounded border px-3 py-1.5 text-sm"
+                    required
+                  >
+                    <option value="">{newType === "receivable" ? "Entrou em qual conta..." : "Saiu de qual conta..."}</option>
+                    {moneyAccounts.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select value={newPaidMethod} onChange={(e) => setNewPaidMethod(e.target.value)} className="rounded border px-3 py-1.5 text-sm">
+                    {PAYMENT_METHOD_OPTIONS.map((m) => (
+                      <option key={m.value} value={m.value}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </>
+              )}
+            </div>
             <button type="submit" disabled={savingNewAccount} className="btn-brand col-span-2 sm:col-span-4">
-              {savingNewAccount ? "Salvando..." : "Cadastrar conta"}
+              {savingNewAccount ? "Salvando..." : newPaidNow ? "Cadastrar já pago" : "Cadastrar conta"}
             </button>
           </form>
         )}
@@ -427,6 +581,12 @@ export default function AccountsPage() {
         <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="rounded border px-3 py-2 text-sm" />
         <span className="text-zinc-400">até</span>
         <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="rounded border px-3 py-2 text-sm" />
+        <input
+          placeholder="Buscar credor, descrição ou categoria"
+          value={textSearch}
+          onChange={(e) => setTextSearch(e.target.value)}
+          className="min-w-56 flex-1 rounded border px-3 py-2 text-sm"
+        />
       </div>
 
       {error && <p className="text-sm text-red-600">{error}</p>}
@@ -469,7 +629,7 @@ export default function AccountsPage() {
             </tr>
           </thead>
           <tbody>
-            {accounts.map((a) => {
+            {visibleAccounts.map((a) => {
               const isOverdue = a.status !== "paid" && a.dueDate.slice(0, 10) < new Date().toISOString().slice(0, 10);
               const expanded = expandedAccountId === a.id;
               return (
@@ -541,7 +701,7 @@ export default function AccountsPage() {
                                   <td className="py-1">
                                     {!tx.reversedAt && (
                                       <button
-                                        onClick={() => handleReverse(a.id, tx.id)}
+                                        onClick={() => setReversing({ accountId: a.id, tx })}
                                         className="flex items-center gap-1 text-red-600 hover:underline"
                                       >
                                         <Undo2 size={12} /> Estornar
@@ -569,6 +729,47 @@ export default function AccountsPage() {
           </tbody>
         </table>
       </div>
+
+      {reversing && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setReversing(null)}>
+          <motion.div
+            className="card w-full max-w-sm space-y-3 p-5"
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className="font-medium">Estornar pagamento</h2>
+            <dl className="space-y-1 text-sm">
+              <div className="flex justify-between">
+                <dt className="text-zinc-500">Valor</dt>
+                <dd className="font-medium">R$ {reversing.tx.amount.toFixed(2)}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-zinc-500">Data</dt>
+                <dd>{new Date(reversing.tx.paidAt).toLocaleDateString("pt-BR")}</dd>
+              </div>
+              {reversing.tx.moneyAccountName && (
+                <div className="flex justify-between">
+                  <dt className="text-zinc-500">Conta</dt>
+                  <dd>{reversing.tx.moneyAccountName}</dd>
+                </div>
+              )}
+            </dl>
+            <p className="text-xs text-zinc-500">
+              O valor volta pro saldo em aberto da conta e devolve o dinheiro à conta de origem. O pagamento continua no histórico,
+              riscado — nada é apagado.
+            </p>
+            <div className="flex gap-2">
+              <button type="button" onClick={confirmReverse} disabled={reversingBusy} className="flex-1 rounded bg-red-600 px-3 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50">
+                {reversingBusy ? "Estornando..." : "Estornar"}
+              </button>
+              <button type="button" onClick={() => setReversing(null)} className="flex-1 rounded border px-3 py-2">
+                Cancelar
+              </button>
+            </div>
+          </motion.div>
+        </div>
+      )}
 
       {payingAccount && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setPayingAccount(null)}>
