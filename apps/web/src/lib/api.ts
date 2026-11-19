@@ -558,3 +558,7 @@ export const sendClosingEmailTest = (): Promise<{ sentTo: string[] }> =>
 
 export const retryFailedClosingEmails = (): Promise<{ requeued: number }> =>
   authedFetch("/settings/closing-email/retry", { method: "POST" });
+
+// ---- Contas financeiras (gaveta, cofre, banco, dinheiro com o dono) ----
+
+export const listMoneyAccounts = (): Promise<import("@pata-beer/shared-types").MoneyAccount[]> => authedFetch("/money-accounts");

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module.js';
+import { MoneyAccountsModule } from '../money-accounts/money-accounts.module.js';
 import { AccountsController } from './accounts.controller.js';
 import { AccountsService } from './accounts.service.js';
 import { AcquirersController } from './acquirers.controller.js';
@@ -10,7 +11,7 @@ import { RecurringExpensesController } from './recurring-expenses.controller.js'
 import { RecurringExpensesService } from './recurring-expenses.service.js';
 
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, MoneyAccountsModule],
   controllers: [AccountsController, RecurringExpensesController, ChartOfAccountsController, AcquirersController],
   providers: [AccountsService, RecurringExpensesService, ChartOfAccountsService, AcquirersService],
   exports: [AccountsService],

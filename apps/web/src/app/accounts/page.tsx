@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import type { AccountPayableReceivable, AccountTransaction, ChartOfAccount, Customer, RecurringExpense, Supplier } from "@pata-beer/shared-types";
+import type { AccountPayableReceivable, AccountTransaction, ChartOfAccount, Customer, MoneyAccount, RecurringExpense, Supplier } from "@pata-beer/shared-types";
 import { motion } from "framer-motion";
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, FileSpreadsheet, Repeat, Trash2, Undo2 } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
@@ -12,6 +12,7 @@ import {
   formatDateOnly,
   getAccountsSummary,
   listAccounts,
+  listMoneyAccounts,
   listAccountTransactions,
   listChartOfAccounts,
   listCustomers,
@@ -74,6 +75,8 @@ export default function AccountsPage() {
   const [payDate, setPayDate] = useState("");
   const [payMethod, setPayMethod] = useState("dinheiro");
   const [payNote, setPayNote] = useState("");
+  const [payMoneyAccountId, setPayMoneyAccountId] = useState("");
+  const [moneyAccounts, setMoneyAccounts] = useState<MoneyAccount[]>([]);
   const [paying, setPaying] = useState(false);
 
   const [expandedAccountId, setExpandedAccountId] = useState<string | null>(null);
@@ -179,13 +182,18 @@ export default function AccountsPage() {
     setPayDate(new Date().toISOString().slice(0, 10));
     setPayMethod("dinheiro");
     setPayNote("");
+    setPayMoneyAccountId("");
+    // Lista fresca a cada pagamento: saldo atualizado e contas novas/desativadas.
+    listMoneyAccounts()
+      .then((list) => setMoneyAccounts(list.filter((m) => m.active)))
+      .catch(() => setMoneyAccounts([]));
   }
 
   async function handleConfirmPay(e: React.FormEvent) {
     e.preventDefault();
     if (!payingAccount) return;
     const amount = Number(payAmount.replace(",", "."));
-    if (!amount || amount <= 0) return;
+    if (!amount || amount <= 0 || !payMoneyAccountId) return;
 
     setPaying(true);
     setError(null);
@@ -194,6 +202,7 @@ export default function AccountsPage() {
         amount,
         method: payMethod,
         accountNote: payNote || null,
+        moneyAccountId: payMoneyAccountId,
         paidAt: new Date(`${payDate}T12:00:00`).toISOString(),
       });
       setPayingAccount(null);
@@ -515,7 +524,7 @@ export default function AccountsPage() {
                                 <th className="py-1">Data</th>
                                 <th className="py-1">Valor</th>
                                 <th className="py-1">Forma</th>
-                                <th className="py-1">Conta/observação</th>
+                                <th className="py-1">Conta</th>
                                 <th className="py-1"></th>
                               </tr>
                             </thead>
@@ -525,7 +534,10 @@ export default function AccountsPage() {
                                   <td className="py-1">{new Date(tx.paidAt).toLocaleString("pt-BR")}</td>
                                   <td className="py-1 font-medium">R$ {tx.amount.toFixed(2)}</td>
                                   <td className="py-1">{PAYMENT_METHOD_OPTIONS.find((m) => m.value === tx.method)?.label ?? tx.method ?? "—"}</td>
-                                  <td className="py-1">{tx.accountNote ?? "—"}</td>
+                                  <td className="py-1">
+                                    {tx.moneyAccountName ?? "—"}
+                                    {tx.accountNote && <span className="block text-zinc-400">{tx.accountNote}</span>}
+                                  </td>
                                   <td className="py-1">
                                     {!tx.reversedAt && (
                                       <button
@@ -588,16 +600,37 @@ export default function AccountsPage() {
               </select>
             </label>
             <label className="flex flex-col gap-1 text-xs text-zinc-500">
-              De qual conta saiu (opcional)
+              {payingAccount.type === "receivable" ? "Entrou em qual conta" : "Saiu de qual conta"} *
+              <select
+                value={payMoneyAccountId}
+                onChange={(e) => setPayMoneyAccountId(e.target.value)}
+                className="rounded border px-3 py-2 text-sm"
+                required
+              >
+                <option value="">Escolha a conta...</option>
+                {moneyAccounts.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name} (saldo R$ {m.balance.toFixed(2)})
+                  </option>
+                ))}
+              </select>
+              {moneyAccounts.length === 0 && (
+                <span className="text-zinc-400">
+                  Cadastre suas contas (cofre, bancos) em Contas e saldos.
+                </span>
+              )}
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-zinc-500">
+              Observação (opcional)
               <input
-                placeholder="Ex: Banco Itaú, Caixa da loja..."
+                placeholder="Ex: Pix agendado, comprovante no WhatsApp..."
                 value={payNote}
                 onChange={(e) => setPayNote(e.target.value)}
                 className="rounded border px-3 py-2 text-sm"
               />
             </label>
             <div className="flex gap-2">
-              <button type="submit" disabled={paying} className="btn-brand flex-1">
+              <button type="submit" disabled={paying || !payMoneyAccountId} className="btn-brand flex-1">
                 {paying ? "Salvando..." : "Confirmar"}
               </button>
               <button type="button" onClick={() => setPayingAccount(null)} className="flex-1 rounded border px-3 py-2">

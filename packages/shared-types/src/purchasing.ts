@@ -145,6 +145,9 @@ export const AccountTransactionSchema = z.object({
   paidAt: z.string(),
   method: z.string().nullable(),
   accountNote: z.string().nullable(),
+  /** Conta financeira de onde saiu / pra onde entrou (null em pagamentos antigos). */
+  moneyAccountId: z.string().uuid().nullable().optional(),
+  moneyAccountName: z.string().nullable().optional(),
   reversedAt: z.string().nullable(),
 });
 
@@ -155,6 +158,8 @@ export const PayAccountSchema = z.object({
   method: z.string().nullable().optional(),
   accountNote: z.string().nullable().optional(),
   paidAt: z.string().nullable().optional(),
+  /** Obrigatória: de qual conta saiu (pagar) ou pra qual entrou (receber) — base da conciliação. */
+  moneyAccountId: z.string().uuid({ message: "Escolha a conta de onde saiu (ou pra onde entrou) o dinheiro" }),
 });
 
 export type PayAccountInput = z.infer<typeof PayAccountSchema>;
