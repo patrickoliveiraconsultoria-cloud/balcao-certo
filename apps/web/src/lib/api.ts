@@ -589,3 +589,10 @@ export const ownerDraw = (input: import("@pata-beer/shared-types").OwnerDrawInpu
 
 export const ownerPayExpense = (input: import("@pata-beer/shared-types").OwnerPayExpenseInput): Promise<MoneyAccountT> =>
   authedFetch("/money-accounts/owner/pay-expense", { method: "POST", body: JSON.stringify(input) });
+
+// ---- Ciclo de compra (sugestão de pedido) ----
+
+export const getPurchaseCycle = (): Promise<{ cycleDays: number }> => authedFetch("/reports/purchase-cycle");
+
+export const setPurchaseCycle = (cycleDays: number): Promise<{ cycleDays: number }> =>
+  authedFetch("/reports/purchase-cycle", { method: "PUT", body: JSON.stringify({ cycleDays }) });

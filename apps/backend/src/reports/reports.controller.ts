@@ -1,4 +1,4 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Put, Query, UseGuards } from '@nestjs/common';
 import type { AuthenticatedUser } from '../auth/auth.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
@@ -70,8 +70,20 @@ export class ReportsController {
     @Query('days') days?: string,
     @Query('supplierId') supplierId?: string,
     @Query('productId') productId?: string,
+    @Query('categoryId') categoryId?: string,
   ) {
-    return this.reports.purchaseSuggestions(user.storeId, Number(days) || 30, { supplierId, productId });
+    return this.reports.purchaseSuggestions(user.storeId, Number(days) || 30, { supplierId, productId, categoryId });
+  }
+
+  /** Ciclo de compra da loja (de quantos em quantos dias repõe). */
+  @Get('purchase-cycle')
+  async purchaseCycle(@CurrentUser() user: AuthenticatedUser) {
+    return { cycleDays: await this.reports.purchaseCycleDays(user.storeId) };
+  }
+
+  @Put('purchase-cycle')
+  async setPurchaseCycle(@CurrentUser() user: AuthenticatedUser, @Body() body: { cycleDays?: unknown }) {
+    return { cycleDays: await this.reports.setPurchaseCycleDays(user.storeId, Number(body?.cycleDays)) };
   }
 
   @Get('turnover-margin')

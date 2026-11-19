@@ -1,10 +1,10 @@
 ﻿"use client";
 
-import type { Product, Supplier } from "@pata-beer/shared-types";
+import type { Product, ProductCategory, Supplier } from "@pata-beer/shared-types";
 import { motion } from "framer-motion";
 import { AlertTriangle, MessageCircle, Truck } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { listProducts, listSuppliers } from "@/lib/api";
+import { getPurchaseCycle, listCategories, listProducts, listSuppliers, setPurchaseCycle } from "@/lib/api";
 import { getPurchaseSuggestions, type PurchaseSuggestion } from "@/lib/reports";
 
 const PERIOD_OPTIONS = [7, 14, 30, 60, 90];
@@ -13,6 +13,11 @@ export default function PurchaseSuggestionsPage() {
   const [days, setDays] = useState(7);
   const [supplierFilter, setSupplierFilter] = useState("");
   const [productFilter, setProductFilter] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [categories, setCategories] = useState<ProductCategory[]>([]);
+  const [cycleDays, setCycleDays] = useState(7);
+  const [cycleInput, setCycleInput] = useState("7");
+  const [savingCycle, setSavingCycle] = useState(false);
   const [suggestions, setSuggestions] = useState<PurchaseSuggestion[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -22,15 +27,44 @@ export default function PurchaseSuggestionsPage() {
   useEffect(() => {
     listSuppliers().then(setSuppliers).catch(() => {});
     listProducts().then(setProducts).catch(() => {});
+    listCategories().then(setCategories).catch(() => {});
+    getPurchaseCycle()
+      .then((c) => {
+        setCycleDays(c.cycleDays);
+        setCycleInput(String(c.cycleDays));
+      })
+      .catch(() => {});
   }, []);
+
+  async function saveCycle() {
+    const n = Number(cycleInput);
+    if (!Number.isInteger(n) || n < 1 || n > 90) {
+      setError("Ciclo de compra deve ser um número de 1 a 90 dias");
+      return;
+    }
+    setSavingCycle(true);
+    try {
+      const saved = await setPurchaseCycle(n);
+      setCycleDays(saved.cycleDays);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao salvar ciclo de compra");
+    } finally {
+      setSavingCycle(false);
+    }
+  }
 
   useEffect(() => {
     setLoading(true);
-    getPurchaseSuggestions(days, { supplierId: supplierFilter || undefined, productId: productFilter || undefined })
+    getPurchaseSuggestions(days, {
+      supplierId: supplierFilter || undefined,
+      productId: productFilter || undefined,
+      categoryId: categoryFilter || undefined,
+    })
       .then(setSuggestions)
       .catch((err) => setError(err instanceof Error ? err.message : "Erro ao carregar sugestões"))
       .finally(() => setLoading(false));
-  }, [days, supplierFilter, productFilter]);
+  }, [days, supplierFilter, productFilter, categoryFilter, cycleDays]);
 
   const toOrder = suggestions.filter((s) => s.suggestedOrderQty > 0);
   const deadStock = suggestions.filter((s) => s.isDeadStock);
@@ -77,6 +111,14 @@ export default function PurchaseSuggestionsPage() {
               </option>
             ))}
           </select>
+          <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} className="rounded border px-3 py-2">
+            <option value="">Todas as categorias</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
           <select value={productFilter} onChange={(e) => setProductFilter(e.target.value)} className="rounded border px-3 py-2">
             <option value="">Todos os produtos</option>
             {products.map((p) => (
@@ -88,9 +130,31 @@ export default function PurchaseSuggestionsPage() {
         </div>
       </div>
 
+      <div className="card flex flex-wrap items-center gap-2 p-4 text-sm">
+        <span className="text-zinc-600">Ciclo de compra (de quantos em quantos dias vocês repõem):</span>
+        <input
+          type="number"
+          min={1}
+          max={90}
+          value={cycleInput}
+          onChange={(e) => setCycleInput(e.target.value)}
+          className="w-20 rounded border px-3 py-1.5"
+        />
+        <span className="text-zinc-500">dias</span>
+        <button
+          type="button"
+          onClick={saveCycle}
+          disabled={savingCycle || Number(cycleInput) === cycleDays}
+          className="rounded border px-3 py-1.5 hover:bg-zinc-50 disabled:opacity-50"
+        >
+          {savingCycle ? "Salvando..." : "Salvar"}
+        </button>
+      </div>
+
       <p className="text-sm text-zinc-500">
-        Calcula a velocidade de venda de cada produto no período escolhido e sugere repor o suficiente pra cobrir o mesmo
-        período de novo — compara com o fornecedor da última compra de cada item.
+        Mede o giro de cada produto no período escolhido e sugere repor o suficiente pra <b>um ciclo de compra ({cycleDays} dias)</b>,
+        descontando o estoque atual. A coluna &quot;média por ciclo&quot; divide o total vendido pelo número de ciclos no período —
+        dá pra comparar a variação de um período pro outro.
       </p>
 
       {error && <p className="text-sm text-red-600">{error}</p>}
@@ -124,6 +188,7 @@ export default function PurchaseSuggestionsPage() {
                     <th className="px-3 py-2">Produto</th>
                     <th className="px-3 py-2">Estoque atual</th>
                     <th className="px-3 py-2">Vendido no período</th>
+                    <th className="px-3 py-2">Média por ciclo ({cycleDays}d)</th>
                     <th className="px-3 py-2">Sugestão de compra</th>
                   </tr>
                 </thead>
@@ -133,6 +198,7 @@ export default function PurchaseSuggestionsPage() {
                       <td className="px-3 py-2">{i.productName}</td>
                       <td className="px-3 py-2 text-zinc-500">{i.currentStock}</td>
                       <td className="px-3 py-2 text-zinc-500">{i.quantitySold}</td>
+                      <td className="px-3 py-2 text-zinc-500">{i.perCycle.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}</td>
                       <td className="px-3 py-2 font-medium text-green-700">{i.suggestedOrderQty} un.</td>
                     </tr>
                   ))}

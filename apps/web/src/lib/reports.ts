@@ -131,6 +131,9 @@ export interface PurchaseSuggestion {
   currentStock: number;
   quantitySold: number;
   dailyVelocity: number;
+  /** Média de venda por ciclo de compra (total do período ÷ nº de ciclos no período). */
+  perCycle: number;
+  cycleDays: number;
   daysOfStockRemaining: number | null;
   suggestedOrderQty: number;
   lastSupplierId: string | null;
@@ -148,6 +151,6 @@ export interface TurnoverMarginRow {
 }
 
 export const getSalesByCategory = (p: ReportPeriod) => get<SalesByCategory[]>("/reports/sales-by-category", p);
-export const getPurchaseSuggestions = (days: number, filters?: { supplierId?: string; productId?: string }) =>
+export const getPurchaseSuggestions = (days: number, filters?: { supplierId?: string; productId?: string; categoryId?: string }) =>
   get<PurchaseSuggestion[]>("/reports/purchase-suggestions", { days: String(days), ...filters });
 export const getTurnoverMargin = (p: ReportPeriod) => get<TurnoverMarginRow[]>("/reports/turnover-margin", p);

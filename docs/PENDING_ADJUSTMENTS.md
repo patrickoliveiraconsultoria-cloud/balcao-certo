@@ -64,9 +64,10 @@ Ao criar/ja ter criado uma promocao, mostrar uma analise comparativa: vendas do 
 ### 11. Importacao de nota por foto - falta configuracao (nao e bug de codigo)
 Erro reportado: precisa de `ANTHROPIC_API_KEY` configurada no `.env` do backend pra a IA de visao funcionar. **Isso e uma acao do usuario** (obter e configurar a chave), nao um ajuste de codigo - mas vale confirmar que, uma vez configurada, o fluxo funciona ponta a ponta.
 
-### 12. Sugestao de pedido de compra
-- Adicionar filtro por **categoria** (hoje so tem fornecedor e produto).
-- Quando o periodo analisado for maior que o "padrao de compra" do usuario (ex: analisa 14 dias, mas o padrao de reposicao e a cada 7 dias), mostrar ao lado da quantidade total tambem uma **media ponderada** (total do periodo dividido pelo padrao configuravel) - pra comparar a variacao de um periodo pro outro. O "padrao" (ex: 7 dias) devia ser configuravel no sistema, nao fixo.
+### 12. Sugestao de pedido de compra - RESOLVIDO (2026-11-19)
+- Filtro por **categoria** (alem de fornecedor e produto).
+- **Ciclo de compra configuravel** na propria tela (padrao 7 dias, salvo na loja - migration 023). Nova coluna "Media por ciclo" = total vendido no periodo / numero de ciclos no periodo (ex.: 14 dias analisados, ciclo de 7, vendeu 28 -> 14 por ciclo).
+- Decisao: a sugestao passa a repor o suficiente pra **um ciclo de compra** (antes cobria o periodo analisado inteiro); estoque negativo conta como 0 pra nao inflar o pedido.
 
 ### 13. Contas a pagar/receber - RESOLVIDO (2026-11-19)
 - **Pago no ato**: no cadastro, "Ja foi pago/recebido" escolhe a conta de origem/destino e a forma e da baixa junto (na data informada).

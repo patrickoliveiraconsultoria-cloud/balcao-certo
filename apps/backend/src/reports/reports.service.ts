@@ -1,6 +1,7 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import type { Pool } from 'pg';
 import { PG_POOL } from '../database/database.module.js';
+import { suggestionMath } from './purchase-suggestion.js';
 
 interface Period {
   from?: string;
@@ -405,7 +406,23 @@ export class ReportsService {
    * repor o suficiente pra cobrir o mesmo período de novo, e também
    * aponta quem não vendeu nada — candidato a não comprar mais.
    */
-  async purchaseSuggestions(storeId: string, days: number, filters: { supplierId?: string; productId?: string } = {}) {
+  async purchaseCycleDays(storeId: string): Promise<number> {
+    const { rows } = await this.pool.query<{ d: number }>(`SELECT purchase_cycle_days AS d FROM store WHERE id = $1`, [storeId]);
+    return rows[0]?.d ?? 7;
+  }
+
+  async setPurchaseCycleDays(storeId: string, days: number): Promise<number> {
+    if (!Number.isInteger(days) || days < 1 || days > 90) throw new BadRequestException('Ciclo de compra deve ser de 1 a 90 dias');
+    await this.pool.query(`UPDATE store SET purchase_cycle_days = $2 WHERE id = $1`, [storeId, days]);
+    return days;
+  }
+
+  async purchaseSuggestions(
+    storeId: string,
+    days: number,
+    filters: { supplierId?: string; productId?: string; categoryId?: string } = {},
+  ) {
+    const cycleDays = await this.purchaseCycleDays(storeId);
     const { rows } = await this.pool.query<{
       id: string;
       name: string;
@@ -429,16 +446,20 @@ export class ReportsService {
        WHERE p.store_id = $1 AND p.active = true AND p.deleted_at IS NULL AND p.is_combo = false
          AND ($3::uuid IS NULL OR p.id = $3)
          AND ($4::uuid IS NULL OR ls.supplier_id = $4)
+         AND ($5::uuid IS NULL OR p.category_id = $5)
        ORDER BY p.name`,
-      [storeId, days, filters.productId ?? null, filters.supplierId ?? null],
+      [storeId, days, filters.productId ?? null, filters.supplierId ?? null, filters.categoryId ?? null],
     );
 
     return rows.map((r) => {
       const quantitySold = Number(r.quantity_sold ?? 0);
       const currentStock = Number(r.stock_qty_cached);
-      const dailyVelocity = quantitySold / days;
-      const daysOfStockRemaining = dailyVelocity > 0 ? currentStock / dailyVelocity : null;
-      const suggestedOrderQty = Math.max(0, Math.round(dailyVelocity * days - currentStock));
+      const { dailyVelocity, perCycle, daysOfStockRemaining, suggestedOrderQty } = suggestionMath({
+        quantitySold,
+        days,
+        cycleDays,
+        currentStock,
+      });
 
       return {
         productId: r.id,
@@ -446,6 +467,8 @@ export class ReportsService {
         currentStock,
         quantitySold,
         dailyVelocity,
+        perCycle,
+        cycleDays,
         daysOfStockRemaining,
         suggestedOrderQty,
         lastSupplierId: r.last_supplier_id,
