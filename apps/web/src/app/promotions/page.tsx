@@ -2,7 +2,9 @@
 
 import type { Product, Promotion } from "@pata-beer/shared-types";
 import { motion } from "framer-motion";
-import { useEffect, useMemo, useState } from "react";
+import { BarChart3 } from "lucide-react";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { PromotionAnalysisPanel } from "@/components/PromotionAnalysisPanel";
 import { createPromotion, deactivatePromotion, listProducts, listPromotions } from "@/lib/api";
 
 type DiscountType = "percent" | "fixed_amount" | "final_price";
@@ -44,10 +46,12 @@ export default function PromotionsPage() {
   const [indefinite, setIndefinite] = useState(true);
   const [endsAt, setEndsAt] = useState("");
   const [saving, setSaving] = useState(false);
+  const [analyzingId, setAnalyzingId] = useState<string | null>(null);
 
   async function refresh() {
     try {
-      setPromotions(await listPromotions());
+      // Encerradas também: são as que mais importa analisar o resultado.
+      setPromotions(await listPromotions(true));
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao carregar promoções");
@@ -192,7 +196,8 @@ export default function PromotionsPage() {
               const product = products.find((p) => p.id === promo.productId);
               const discountedPrice = product ? discountedPriceFor(product.priceSale, promo.discountType as DiscountType, promo.discountValue) : null;
               return (
-                <tr key={promo.id} className={`border-b last:border-0 ${promo.active ? "" : "opacity-50"}`}>
+                <Fragment key={promo.id}>
+                <tr className={`border-b last:border-0 ${promo.active ? "" : "text-zinc-500"}`}>
                   <td className="px-3 py-2">{promo.productName ?? product?.name ?? "—"}</td>
                   <td className="px-3 py-2 text-zinc-500">{discountedPrice !== null ? `R$ ${discountedPrice.toFixed(2)}` : "—"}</td>
                   <td className="px-3 py-2 text-zinc-500">
@@ -201,13 +206,29 @@ export default function PromotionsPage() {
                   </td>
                   <td className="px-3 py-2 text-zinc-500">{promo.active ? "Ativa" : "Encerrada"}</td>
                   <td className="px-3 py-2 text-right">
-                    {promo.active && (
-                      <button onClick={() => handleDeactivate(promo.id)} className="text-xs text-red-600 hover:underline">
-                        Encerrar
+                    <span className="flex items-center justify-end gap-3">
+                      <button
+                        onClick={() => setAnalyzingId(analyzingId === promo.id ? null : promo.id)}
+                        className="flex items-center gap-1 text-xs text-zinc-700 hover:underline"
+                      >
+                        <BarChart3 size={13} /> {analyzingId === promo.id ? "Fechar resultado" : "Ver resultado"}
                       </button>
-                    )}
+                      {promo.active && (
+                        <button onClick={() => handleDeactivate(promo.id)} className="text-xs text-red-600 hover:underline">
+                          Encerrar
+                        </button>
+                      )}
+                    </span>
                   </td>
                 </tr>
+                {analyzingId === promo.id && (
+                  <tr className="border-b bg-zinc-50/60">
+                    <td colSpan={5}>
+                      <PromotionAnalysisPanel promotionId={promo.id} />
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               );
             })}
             {promotions.length === 0 && (

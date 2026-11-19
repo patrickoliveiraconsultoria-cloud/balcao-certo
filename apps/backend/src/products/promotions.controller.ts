@@ -22,6 +22,12 @@ export class PromotionsController {
     return this.promotions.create(user.storeId, parsed.data);
   }
 
+  /** Resultado da promoção: antes x durante, por dia, com texto de análise. */
+  @Get(':id/analysis')
+  analyze(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.promotions.analyze(user.storeId, id);
+  }
+
   @Delete(':id')
   deactivate(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.promotions.deactivate(user.storeId, id);

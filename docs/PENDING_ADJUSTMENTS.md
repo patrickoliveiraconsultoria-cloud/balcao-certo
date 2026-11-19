@@ -58,8 +58,8 @@ Causas (confirmadas com "estoque pata beer.csv"): cabecalhos "Valor de Custo"/"V
 ### 9. Red flag de cadastro de produto incompleto - RESOLVIDO (2026-11-19)
 Card no painel principal (IncompleteProductsCard + GET /dashboard/incomplete-products): produtos ativos sem preco de venda, sem preco de compra (combo nao conta) ou sem codigo de barras, com totais por motivo e link pra cada produto. Novo campo "nao tem codigo de barras" (migration 022): dispensa o codigo no cadastro manual (antes era impossivel cadastrar dose/gelo a mao) e tira o produto do alerta - marcavel no proprio card ou na edicao do produto.
 
-### 10. Promocoes - analise de resultado
-Ao criar/ja ter criado uma promocao, mostrar uma analise comparativa: vendas do produto no periodo COM promocao vs. um periodo equivalente SEM promocao (aumentou ou caiu). Em grafico, numeros e um texto de analise (se nao aumentou, pode ser pouco tempo de promocao, pouca divulgacao, ou produto que nao e bom gatilho de saida). Pode virar uma secao dentro de Promocoes ou um relatorio novo.
+### 10. Promocoes - analise de resultado - RESOLVIDO (2026-11-19)
+Em Promocoes, cada promocao (ativa ou encerrada - antes as encerradas sumiam da lista) tem "Ver resultado": compara a janela da promocao com o mesmo numero de dias logo antes, por dia (vendido, faturamento, lucro) com variacao %, grafico diario antes x durante e texto de analise - cedo demais (<3 dias), puxou venda (>= +10%; avisa se o lucro caiu = desconto alto), nao mudou ou caiu (lista: pouco tempo, pouca divulgacao, produto que nao e gatilho de saida). GET /promotions/:id/analysis; regra em promotion-analysis.ts com testes.
 
 ### 11. Importacao de nota por foto - falta configuracao (nao e bug de codigo)
 Erro reportado: precisa de `ANTHROPIC_API_KEY` configurada no `.env` do backend pra a IA de visao funcionar. **Isso e uma acao do usuario** (obter e configurar a chave), nao um ajuste de codigo - mas vale confirmar que, uma vez configurada, o fluxo funciona ponta a ponta.

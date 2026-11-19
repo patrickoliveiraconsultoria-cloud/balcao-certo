@@ -596,3 +596,27 @@ export const getPurchaseCycle = (): Promise<{ cycleDays: number }> => authedFetc
 
 export const setPurchaseCycle = (cycleDays: number): Promise<{ cycleDays: number }> =>
   authedFetch("/reports/purchase-cycle", { method: "PUT", body: JSON.stringify({ cycleDays }) });
+
+// ---- Análise de resultado da promoção (item #10) ----
+
+export interface PromotionWindowTotals {
+  days: number;
+  qty: number;
+  revenue: number;
+  profit: number;
+}
+
+export interface PromotionAnalysis {
+  promotion: Promotion;
+  period: { days: number; beforeFrom: string; duringFrom: string; duringTo: string };
+  before: PromotionWindowTotals;
+  during: PromotionWindowTotals;
+  daily: { day: number; before: number; during: number }[];
+  verdict: "too_early" | "up" | "flat" | "down";
+  qtyChangePct: number | null;
+  revenueChangePct: number | null;
+  profitChangePct: number | null;
+  messages: string[];
+}
+
+export const getPromotionAnalysis = (id: string): Promise<PromotionAnalysis> => authedFetch(`/promotions/${id}/analysis`);
