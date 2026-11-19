@@ -41,6 +41,17 @@ export default function DrePage() {
           <Line label="(−) Taxas de adquirente" value={-dre.acquirerFee} />
           <div className="my-2 border-t" />
           <Line label="= Lucro líquido" value={dre.netProfit} bold highlight />
+          {dre.ownerDraws > 0 && (
+            <>
+              <div className="my-2" />
+              <Line label="(−) Retiradas dos sócios (uso pessoal)" value={-dre.ownerDraws} />
+              <div className="my-2 border-t" />
+              <Line label="= Resultado após retiradas" value={dre.netProfit - dre.ownerDraws} bold />
+              <p className="pt-1 text-xs text-zinc-500">
+                Retirada pessoal não é despesa da empresa: não muda o lucro, mas mostra quanto dele o dono levou.
+              </p>
+            </>
+          )}
         </motion.div>
       )}
     </div>

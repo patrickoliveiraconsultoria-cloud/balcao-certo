@@ -2,6 +2,8 @@ import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Query, 
 import {
   AdjustMoneySchema,
   CreateMoneyAccountSchema,
+  OwnerDrawSchema,
+  OwnerPayExpenseSchema,
   TransferMoneySchema,
   UpdateMoneyAccountSchema,
 } from '@pata-beer/shared-types';
@@ -41,6 +43,16 @@ export class MoneyAccountsController {
   @Post('transfer')
   transfer(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
     return this.money.transfer(user.storeId, user.sub, parse(TransferMoneySchema, body));
+  }
+
+  @Post('owner/draw')
+  ownerDraw(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
+    return this.money.ownerDraw(user.storeId, user.sub, parse(OwnerDrawSchema, body));
+  }
+
+  @Post('owner/pay-expense')
+  ownerPayExpense(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
+    return this.money.ownerPayExpense(user.storeId, user.sub, parse(OwnerPayExpenseSchema, body));
   }
 
   @Post('adjust')

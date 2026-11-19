@@ -242,7 +242,15 @@ export class ReportsService {
     const grossProfit = revenue - cogs;
     const netProfit = grossProfit - fixedExpense - variableExpense - acquirerFee;
 
-    return { month: resolvedMonth, revenue, cogs, grossProfit, fixedExpense, variableExpense, acquirerFee, netProfit };
+    // Uso pessoal do dono não é despesa: mostra à parte, abaixo do lucro.
+    const { rows: drawRows } = await this.pool.query<{ total: string }>(
+      `SELECT COALESCE(-SUM(amount), 0) AS total FROM money_movement
+       WHERE store_id = $1 AND kind = 'owner_draw' AND reversed_at IS NULL AND occurred_at BETWEEN $2 AND $3`,
+      [storeId, from, to],
+    );
+    const ownerDraws = Number(drawRows[0].total);
+
+    return { month: resolvedMonth, revenue, cogs, grossProfit, fixedExpense, variableExpense, acquirerFee, netProfit, ownerDraws };
   }
 
   /** Quanto foi pago no período, agrupado por conta do plano de contas. */

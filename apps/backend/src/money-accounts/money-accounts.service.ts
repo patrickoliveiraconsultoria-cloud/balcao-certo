@@ -5,6 +5,8 @@ import type {
   MoneyAccount,
   MoneyMovement,
   MoneyMovementKind,
+  OwnerDrawInput,
+  OwnerPayExpenseInput,
   OwnerSummary,
   TransferMoneyInput,
   UpdateMoneyAccountInput,
@@ -317,6 +319,70 @@ export class MoneyAccountsService {
       new Date(),
     );
     return { accountId, accountName: account.name, balance: account.balance, outstanding, oldestDays };
+  }
+
+  private async assertOwnerAccount(db: Queryable, storeId: string, accountId: string): Promise<void> {
+    await this.assertUsable(db, storeId, accountId);
+    const { rows } = await db.query<{ kind: string }>(`SELECT kind FROM money_account WHERE id = $1`, [accountId]);
+    if (rows[0]?.kind !== 'owner') throw new BadRequestException('Essa ação é só para a conta do dono');
+  }
+
+  /** Uso pessoal do dono — sai da conta dele e fica fora das despesas do DRE ("Retiradas dos sócios"). */
+  async ownerDraw(storeId: string, userId: string | null, dto: OwnerDrawInput): Promise<MoneyAccount> {
+    await this.assertOwnerAccount(this.pool, storeId, dto.accountId);
+    await this.record(this.pool, {
+      storeId,
+      accountId: dto.accountId,
+      amount: -dto.amount,
+      kind: 'owner_draw',
+      occurredAt: dto.occurredAt ?? new Date().toISOString(),
+      description: dto.description ?? 'Uso pessoal',
+      createdBy: userId,
+    });
+    await this.audit.log({ storeId, userId, entityType: 'money_owner_draw', entityId: dto.accountId, action: 'create', after: dto });
+    return this.get(storeId, dto.accountId);
+  }
+
+  /**
+   * Dono pagou uma despesa da empresa com o dinheiro que estava com ele:
+   * cria a conta a pagar já paga (grupo do DRE vem do plano de contas), o
+   * pagamento com origem = conta do dono e o movimento — tudo junto.
+   */
+  async ownerPayExpense(storeId: string, userId: string | null, dto: OwnerPayExpenseInput): Promise<MoneyAccount> {
+    await this.inTransaction(undefined, async (db) => {
+      await this.assertOwnerAccount(db, storeId, dto.accountId);
+      const { rows: chart } = await db.query<{ dre_group: string }>(
+        `SELECT dre_group FROM chart_of_account WHERE store_id = $1 AND id = $2 AND active`,
+        [storeId, dto.chartOfAccountId],
+      );
+      if (!chart[0]) throw new BadRequestException('Plano de contas não encontrado');
+      const occurredAt = dto.occurredAt ?? new Date().toISOString();
+      const { rows: payable } = await db.query<{ id: string }>(
+        `INSERT INTO account_payable_receivable
+           (store_id, type, counterparty_type, due_date, amount, paid_amount, status, dre_category, chart_of_account_id, description, origin_reference)
+         VALUES ($1, 'payable', 'other', $2::date, $3, $3, 'paid', $4, $5, $6, 'owner_expense')
+         RETURNING id`,
+        [storeId, occurredAt, dto.amount, chart[0].dre_group, dto.chartOfAccountId, dto.description],
+      );
+      const { rows: ft } = await db.query<{ id: string }>(
+        `INSERT INTO financial_transaction (account_id, amount, paid_at, method, money_account_id)
+         VALUES ($1, $2, $3, 'dinheiro', $4) RETURNING id`,
+        [payable[0].id, dto.amount, occurredAt, dto.accountId],
+      );
+      await this.record(db, {
+        storeId,
+        accountId: dto.accountId,
+        amount: -dto.amount,
+        kind: 'payment',
+        occurredAt,
+        referenceType: 'financial_transaction',
+        referenceId: ft[0].id,
+        description: dto.description,
+        createdBy: userId,
+      });
+    });
+    await this.audit.log({ storeId, userId, entityType: 'money_owner_expense', entityId: dto.accountId, action: 'create', after: dto });
+    return this.get(storeId, dto.accountId);
   }
 
   private async inTransaction<T>(client: PoolClient | undefined, fn: (db: PoolClient) => Promise<T>): Promise<T> {

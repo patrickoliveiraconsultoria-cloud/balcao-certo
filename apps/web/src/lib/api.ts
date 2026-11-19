@@ -503,6 +503,8 @@ export interface DreResult {
   variableExpense: number;
   acquirerFee: number;
   netProfit: number;
+  /** Uso pessoal do dono no mês — não é despesa, aparece abaixo do lucro. */
+  ownerDraws: number;
 }
 
 export function getDre(month?: string): Promise<DreResult> {

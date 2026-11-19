@@ -80,6 +80,25 @@ export const AdjustMoneySchema = z.object({
 });
 export type AdjustMoneyInput = z.infer<typeof AdjustMoneySchema>;
 
+/** Uso pessoal do dono: sai da conta do dono e não é despesa da empresa (fica fora do DRE). */
+export const OwnerDrawSchema = z.object({
+  accountId: z.string().uuid(),
+  amount: z.number().positive(),
+  description: z.string().trim().max(200).optional(),
+  occurredAt: z.string().datetime().optional(),
+});
+export type OwnerDrawInput = z.infer<typeof OwnerDrawSchema>;
+
+/** Dono pagou uma despesa da empresa com o dinheiro que estava com ele: vira conta paga, origem = conta do dono. */
+export const OwnerPayExpenseSchema = z.object({
+  accountId: z.string().uuid(),
+  amount: z.number().positive(),
+  chartOfAccountId: z.string().uuid(),
+  description: z.string().trim().min(1, "Descreva a despesa").max(200),
+  occurredAt: z.string().datetime().optional(),
+});
+export type OwnerPayExpenseInput = z.infer<typeof OwnerPayExpenseSchema>;
+
 export interface OwnerSummary {
   accountId: string;
   accountName: string;
