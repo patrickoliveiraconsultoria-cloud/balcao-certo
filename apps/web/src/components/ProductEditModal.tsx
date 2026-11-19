@@ -18,7 +18,10 @@ export function ProductEditModal({
   categories: ProductCategory[];
   allProducts: Product[];
   onClose: () => void;
-  onSave: (id: string, patch: { name: string; categoryId: string | null; costLast: number; priceSale: number; active: boolean }) => Promise<void>;
+  onSave: (
+    id: string,
+    patch: { name: string; categoryId: string | null; costLast: number; priceSale: number; active: boolean; noBarcode: boolean },
+  ) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
 }) {
   const [name, setName] = useState(product?.name ?? "");
@@ -26,6 +29,7 @@ export function ProductEditModal({
   const [costLast, setCostLast] = useState(String(product?.costLast ?? 0));
   const [priceSale, setPriceSale] = useState(String(product?.priceSale ?? 0));
   const [active, setActive] = useState(product?.active ?? true);
+  const [noBarcode, setNoBarcode] = useState(product?.noBarcode ?? false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -70,6 +74,7 @@ export function ProductEditModal({
         costLast: Number(costLast) || 0,
         priceSale: Number(priceSale) || 0,
         active,
+        noBarcode,
       });
       await setComboItemsApi(product.id, {
         items: isCombo ? comboItems.map((i) => ({ componentProductId: i.componentProductId, quantity: i.quantity })) : [],
@@ -164,6 +169,11 @@ export function ProductEditModal({
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
               Ativo (aparece na venda)
+            </label>
+
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={noBarcode} onChange={(e) => setNoBarcode(e.target.checked)} />
+              Não tem código de barras (dose, gelo, porção...)
             </label>
 
             <label className="flex items-center gap-2 text-sm">

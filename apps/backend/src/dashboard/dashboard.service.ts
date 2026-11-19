@@ -212,4 +212,49 @@ export class DashboardService {
       lastPurchaseAt: r.last_purchase_at?.toISOString() ?? null,
     }));
   }
+
+  /**
+   * Cadastro incompleto: produtos ativos sem preço de venda, sem custo (combo
+   * não conta — custo vem dos componentes) ou sem código de barras (a menos que
+   * marcados como "não tem código de barras"). Totais por motivo + os primeiros
+   * itens, mais incompletos primeiro.
+   */
+  async incompleteProducts(storeId: string, limit: number) {
+    const { rows } = await this.pool.query<{
+      id: string;
+      name: string;
+      category_name: string | null;
+      no_price: boolean;
+      no_cost: boolean;
+      no_barcode: boolean;
+    }>(
+      `WITH flags AS (
+         SELECT p.id, p.name, c.name AS category_name,
+                p.price_sale <= 0 AS no_price,
+                (NOT p.is_combo AND p.cost_last <= 0) AS no_cost,
+                (NOT p.no_barcode AND NOT p.is_combo
+                 AND NOT EXISTS (SELECT 1 FROM product_barcode b WHERE b.product_id = p.id)) AS no_barcode
+         FROM product p
+         LEFT JOIN product_category c ON c.id = p.category_id
+         WHERE p.store_id = $1 AND p.active AND p.deleted_at IS NULL
+       )
+       SELECT * FROM flags WHERE no_price OR no_cost OR no_barcode
+       ORDER BY (no_price::int + no_cost::int + no_barcode::int) DESC, name`,
+      [storeId],
+    );
+    return {
+      totals: {
+        products: rows.length,
+        noPrice: rows.filter((r) => r.no_price).length,
+        noCost: rows.filter((r) => r.no_cost).length,
+        noBarcode: rows.filter((r) => r.no_barcode).length,
+      },
+      items: rows.slice(0, limit).map((r) => ({
+        id: r.id,
+        name: r.name,
+        categoryName: r.category_name,
+        missing: [r.no_price && 'price', r.no_cost && 'cost', r.no_barcode && 'barcode'].filter(Boolean) as ('price' | 'cost' | 'barcode')[],
+      })),
+    };
+  }
 }

@@ -21,6 +21,7 @@ interface ProductRow {
   ncm: string | null;
   cest: string | null;
   icms_origin: string | null;
+  no_barcode: boolean;
   version: number;
   updated_at: Date;
   deleted_at: Date | null;
@@ -69,8 +70,8 @@ export class ProductsService {
     try {
       await client.query('BEGIN');
       const { rows } = await client.query<ProductRow>(
-        `INSERT INTO product (store_id, sku, name, category_id, unit, cost_last, cost_avg, price_sale, stock_min, ncm, cest, icms_origin)
-         VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9, $10, $11)
+        `INSERT INTO product (store_id, sku, name, category_id, unit, cost_last, cost_avg, price_sale, stock_min, ncm, cest, icms_origin, no_barcode)
+         VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9, $10, $11, $12)
          RETURNING *`,
         [
           storeId,
@@ -84,6 +85,7 @@ export class ProductsService {
           dto.ncm ?? null,
           dto.cest ?? null,
           dto.icmsOrigin ?? null,
+          dto.noBarcode ?? false,
         ],
       );
       const product = rows[0];
@@ -128,6 +130,7 @@ export class ProductsService {
            ncm = COALESCE($11, ncm),
            cest = COALESCE($12, cest),
            icms_origin = COALESCE($13, icms_origin),
+           no_barcode = COALESCE($14, no_barcode),
            version = version + 1,
            updated_at = now()
          WHERE store_id = $1 AND id = $2 AND deleted_at IS NULL
@@ -146,6 +149,7 @@ export class ProductsService {
           dto.ncm ?? null,
           dto.cest ?? null,
           dto.icmsOrigin ?? null,
+          dto.noBarcode ?? null,
         ],
       );
       if (!rows[0]) throw new NotFoundException('Produto não encontrado');
@@ -334,6 +338,7 @@ function toProductDto(row: ProductRow) {
     ncm: row.ncm,
     cest: row.cest,
     icmsOrigin: row.icms_origin,
+    noBarcode: row.no_barcode ?? false,
     version: row.version,
     updatedAt: row.updated_at.toISOString(),
     deletedAt: row.deleted_at?.toISOString() ?? null,

@@ -44,6 +44,11 @@ export class DashboardController {
     return this.dashboard.negativeStock(user.storeId, Number(days) || 30);
   }
 
+  @Get('incomplete-products')
+  incompleteProducts(@CurrentUser() user: AuthenticatedUser, @Query('limit') limit?: string) {
+    return this.dashboard.incompleteProducts(user.storeId, Number(limit) || 12);
+  }
+
   @Get('low-stock')
   lowStock(@CurrentUser() user: AuthenticatedUser, @Query('limit') limit?: string) {
     return this.dashboard.lowStock(user.storeId, Number(limit) || 10);

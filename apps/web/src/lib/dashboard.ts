@@ -73,6 +73,12 @@ export interface NegativeStockItem {
   lastPurchaseAt: string | null;
 }
 
+export interface IncompleteProducts {
+  totals: { products: number; noPrice: number; noCost: number; noBarcode: number };
+  items: { id: string; name: string; categoryName: string | null; missing: ("price" | "cost" | "barcode")[] }[];
+}
+
+export const getIncompleteProducts = (limit = 12) => get<IncompleteProducts>(`/dashboard/incomplete-products?limit=${limit}`);
 export const getNegativeStock = (days = 30) => get<NegativeStockItem[]>(`/dashboard/negative-stock?days=${days}`);
 export const getCashDiscrepancies = (days = 30) => get<CashDiscrepancy[]>(`/dashboard/cash-discrepancies?days=${days}`);
 export const getSummary = () => get<DashboardSummary>("/dashboard/summary");

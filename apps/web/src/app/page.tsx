@@ -4,6 +4,7 @@ import type { AccountPayableReceivable, MoneyAccount, OwnerSummary } from "@pata
 import { useEffect, useState } from "react";
 import { useBranding } from "@/components/BrandingProvider";
 import { CashDiscrepancyCard } from "@/components/dashboard/CashDiscrepancyCard";
+import { IncompleteProductsCard } from "@/components/dashboard/IncompleteProductsCard";
 import { KpiCard } from "@/components/dashboard/KpiCard";
 import { MoneyBalancesCard } from "@/components/dashboard/MoneyBalancesCard";
 import { NegativeStockCard } from "@/components/dashboard/NegativeStockCard";
@@ -15,6 +16,7 @@ import { UpcomingAccountsCard } from "@/components/dashboard/UpcomingAccountsCar
 import { getAccountsSummary, getOwnerSummary, listAccounts, listMoneyAccounts, type AccountsSummary } from "@/lib/api";
 import {
   getCashDiscrepancies,
+  getIncompleteProducts,
   getLowStock,
   getNegativeStock,
   getSalesByDay,
@@ -22,6 +24,7 @@ import {
   getSummary,
   getTopProducts,
   type CashDiscrepancy,
+  type IncompleteProducts,
   type DashboardSummary,
   type LowStockItem,
   type NegativeStockItem,
@@ -52,6 +55,7 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [discrepancies, setDiscrepancies] = useState<CashDiscrepancy[] | null>(null);
   const [negativeStock, setNegativeStock] = useState<NegativeStockItem[] | null>(null);
+  const [incomplete, setIncomplete] = useState<IncompleteProducts | null>(null);
   const [moneyAccounts, setMoneyAccounts] = useState<MoneyAccount[] | null>(null);
   const [ownerSummary, setOwnerSummary] = useState<OwnerSummary | null>(null);
 
@@ -82,6 +86,9 @@ export default function Home() {
     getNegativeStock(ALERT_DAYS)
       .then(setNegativeStock)
       .catch(() => setNegativeStock(null));
+    getIncompleteProducts()
+      .then(setIncomplete)
+      .catch(() => setIncomplete(null));
     Promise.all([listMoneyAccounts(), getOwnerSummary()])
       .then(([list, owner]) => {
         setMoneyAccounts(list);
@@ -108,6 +115,10 @@ export default function Home() {
 
       <CashDiscrepancyCard items={discrepancies} days={DISCREPANCY_DAYS} />
       <NegativeStockCard items={negativeStock} days={ALERT_DAYS} />
+      <IncompleteProductsCard
+        data={incomplete}
+        onChanged={() => getIncompleteProducts().then(setIncomplete).catch(() => undefined)}
+      />
       <MoneyBalancesCard accounts={moneyAccounts} owner={ownerSummary} />
 
       {summary && (

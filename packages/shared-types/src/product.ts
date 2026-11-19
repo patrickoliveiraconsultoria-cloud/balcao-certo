@@ -16,6 +16,8 @@ export const ProductSchema = z.object({
   ncm: z.string().nullable().optional(),
   cest: z.string().nullable().optional(),
   icmsOrigin: z.string().nullable().optional(),
+  /** Produto sem código de barras de verdade (dose, gelo...) — não entra no alerta de cadastro incompleto. */
+  noBarcode: z.boolean().default(false).optional(),
   version: z.number().int().nonnegative(),
   updatedAt: z.string().datetime(),
   deletedAt: z.string().datetime().nullable(),
@@ -47,7 +49,7 @@ export const CreateProductCategorySchema = z.object({
 
 export type CreateProductCategoryInput = z.infer<typeof CreateProductCategorySchema>;
 
-export const CreateProductSchema = z.object({
+const ProductFieldsSchema = z.object({
   sku: z.string().nullable().optional(),
   name: z.string().min(1),
   categoryId: z.string().uuid().nullable().optional(),
@@ -55,15 +57,27 @@ export const CreateProductSchema = z.object({
   costLast: z.number().positive('Preço de compra é obrigatório'),
   priceSale: z.number().positive('Preço de venda é obrigatório'),
   stockMin: z.number().nonnegative().default(0),
-  barcodes: z.array(z.string().min(1)).min(1, 'Pelo menos um código de barras é obrigatório'),
+  barcodes: z.array(z.string().min(1)),
+  /** Sem código de barras de verdade: dispensa o código no cadastro manual. */
+  noBarcode: z.boolean().optional(),
   ncm: z.string().nullable().optional(),
   cest: z.string().nullable().optional(),
   icmsOrigin: z.string().nullable().optional(),
 });
 
+export const CreateProductSchema = ProductFieldsSchema.superRefine((p, ctx) => {
+  if (!p.noBarcode && p.barcodes.length === 0) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['barcodes'],
+      message: 'Pelo menos um código de barras é obrigatório (ou marque "não tem código de barras")',
+    });
+  }
+});
+
 export type CreateProductInput = z.infer<typeof CreateProductSchema>;
 
-export const UpdateProductSchema = CreateProductSchema.partial().extend({
+export const UpdateProductSchema = ProductFieldsSchema.partial().extend({
   active: z.boolean().optional(),
 });
 

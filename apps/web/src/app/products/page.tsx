@@ -25,6 +25,7 @@ export default function ProductsPage() {
   const [priceSale, setPriceSale] = useState("");
   const [costLast, setCostLast] = useState("");
   const [barcode, setBarcode] = useState("");
+  const [noBarcode, setNoBarcode] = useState(false);
   const [categoryId, setCategoryId] = useState("");
   const [ncm, setNcm] = useState("");
   const [cest, setCest] = useState("");
@@ -55,8 +56,12 @@ export default function ProductsPage() {
   }
 
   useEffect(() => {
-    refresh();
+    // ?q=<nome> (ex.: link do alerta de cadastro incompleto) já abre filtrado.
+    const q = new URLSearchParams(window.location.search).get("q") ?? "";
+    if (q) setSearch(q);
+    refresh(q || undefined);
     refreshCategories();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function categoryName(id: string | null) {
@@ -83,7 +88,8 @@ export default function ProductsPage() {
         unit: "un",
         stockMin: 0,
         categoryId: categoryId || null,
-        barcodes: barcode ? [barcode] : [],
+        barcodes: barcode && !noBarcode ? [barcode] : [],
+        noBarcode,
         ncm: ncm || null,
         cest: cest || null,
         icmsOrigin: icmsOrigin || null,
@@ -92,6 +98,7 @@ export default function ProductsPage() {
       setPriceSale("");
       setCostLast("");
       setBarcode("");
+      setNoBarcode(false);
       setCategoryId("");
       setNcm("");
       setCest("");
@@ -175,13 +182,20 @@ export default function ProductsPage() {
           className="col-span-2 rounded border px-3 py-2"
           required
         />
-        <input
-          placeholder="Código de barras *"
-          value={barcode}
-          onChange={(e) => setBarcode(e.target.value)}
-          className="rounded border px-3 py-2"
-          required
-        />
+        <div className="flex flex-col gap-1">
+          <input
+            placeholder={noBarcode ? "Sem código de barras" : "Código de barras *"}
+            value={noBarcode ? "" : barcode}
+            onChange={(e) => setBarcode(e.target.value)}
+            className="rounded border px-3 py-2 disabled:bg-zinc-50"
+            required={!noBarcode}
+            disabled={noBarcode}
+          />
+          <label className="flex items-center gap-1.5 text-xs text-zinc-500">
+            <input type="checkbox" checked={noBarcode} onChange={(e) => setNoBarcode(e.target.checked)} />
+            Não tem código
+          </label>
+        </div>
         <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className="rounded border px-3 py-2">
           <option value="">Sem categoria</option>
           {categories.map((c) => (
