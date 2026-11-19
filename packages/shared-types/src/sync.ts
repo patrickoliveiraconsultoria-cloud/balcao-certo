@@ -59,6 +59,8 @@ export const SyncPullResponseSchema = z.object({
   promotions: z.array(z.record(z.string(), z.unknown())),
   acquirers: z.array(z.record(z.string(), z.unknown())),
   acquirerFeeRules: z.array(z.record(z.string(), z.unknown())),
+  // Contas financeiras ativas (sem gavetas) — destino/origem na troca de turno, aporte e retirada.
+  moneyAccounts: z.array(z.object({ id: z.string().uuid(), name: z.string(), kind: z.string() })).default([]),
 });
 
 export type SyncPullResponse = z.infer<typeof SyncPullResponseSchema>;
@@ -143,6 +145,8 @@ export const CashClosingEventPayloadSchema = z.object({
   openingId: z.string().uuid().nullable().optional(),
   openingAmount: z.number().optional(),
   note: z.string().nullable().optional(),
+  // Vendas em dinheiro do turno — entram na gaveta no livro-razão.
+  cashSales: z.number().optional(),
 });
 
 export type CashClosingEventPayload = z.infer<typeof CashClosingEventPayloadSchema>;
@@ -165,6 +169,11 @@ export const CashMovementEventPayloadSchema = z.object({
   amount: z.number().positive(),
   description: z.string().nullable(),
   createdAt: z.string().datetime(),
+  // Controle de espécie (opcionais: PDVs antigos não mandam). Conta do outro lado
+  // do aporte/retirada; null = "Dinheiro com o dono". purpose: retirada pra pagar
+  // despesa (vira conta paga) ou só entregar o dinheiro a outra conta (transferência).
+  counterpartAccountId: z.string().uuid().nullable().optional(),
+  purpose: z.enum(['expense', 'transfer']).nullable().optional(),
 });
 
 export type CashMovementEventPayload = z.infer<typeof CashMovementEventPayloadSchema>;
@@ -174,6 +183,8 @@ export const CashOpeningEventPayloadSchema = z.object({
   amount: z.number().nonnegative(),
   suggestedAmount: z.number().nullable(),
   openedAt: z.string().datetime(),
+  // Pra onde foi (ou de onde veio) a diferença entre o fechamento anterior e esta abertura.
+  handoverAccountId: z.string().uuid().nullable().optional(),
 });
 
 export type CashOpeningEventPayload = z.infer<typeof CashOpeningEventPayloadSchema>;

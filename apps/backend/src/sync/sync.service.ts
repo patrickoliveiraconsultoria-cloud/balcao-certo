@@ -15,6 +15,8 @@ import {
 } from '@pata-beer/shared-types';
 import type { PoolClient, Pool } from 'pg';
 import { PG_POOL } from '../database/database.module.js';
+import { MoneyAccountsService } from '../money-accounts/money-accounts.service.js';
+import { handoverTransfer } from './cash-ledger.js';
 
 /**
  * Real push/pull implementation for Fase 1. Covers the aggregate types that
@@ -24,7 +26,26 @@ import { PG_POOL } from '../database/database.module.js';
  */
 @Injectable()
 export class SyncService {
-  constructor(@Inject(PG_POOL) private readonly pool: Pool) {}
+  constructor(
+    @Inject(PG_POOL) private readonly pool: Pool,
+    private readonly money: MoneyAccountsService,
+  ) {}
+
+  /**
+   * Conta indicada pelo PDV, se ainda existir e estiver ativa; senão a
+   * conta do dono. Nunca falha: um id velho no PDV não pode travar a fila
+   * de sincronização do caixa.
+   */
+  private async accountOrOwner(client: PoolClient, storeId: string, accountId: string | null | undefined): Promise<string> {
+    if (accountId) {
+      const { rows } = await client.query<{ id: string }>(
+        `SELECT id FROM money_account WHERE store_id = $1 AND id = $2 AND active AND kind <> 'drawer'`,
+        [storeId, accountId],
+      );
+      if (rows[0]) return rows[0].id;
+    }
+    return this.money.ownerAccountId(client, storeId);
+  }
 
   async push(request: SyncPushRequest): Promise<SyncPushResult[]> {
     const results: SyncPushResult[] = [];
@@ -172,6 +193,19 @@ export class SyncService {
             [line.id, event.aggregateId, line.method, line.cardBrand, line.expectedAmount, line.countedAmount, line.difference],
           );
         }
+
+        // Livro-razão: vendas em dinheiro do turno + sobra/falta contada no
+        // dinheiro entram na gaveta — depois disso, saldo da gaveta = contado.
+        const drawerId = await this.money.ensureDrawer(client, storeId, terminalId);
+        const ref = { storeId, accountId: drawerId, occurredAt: p.createdAt, referenceType: 'cash_closing', referenceId: event.aggregateId };
+        await this.money.record(client, { ...ref, kind: 'cash_sales', amount: p.cashSales ?? 0, description: 'Vendas em dinheiro do turno' });
+        const cashLine = p.lines.find((l) => l.method === 'cash' && !l.cardBrand);
+        await this.money.record(client, {
+          ...ref,
+          kind: 'closing_difference',
+          amount: cashLine?.difference ?? 0,
+          description: (cashLine?.difference ?? 0) < 0 ? 'Falta no fechamento' : 'Sobra no fechamento',
+        });
         return;
       }
       case 'cash_opening': {
@@ -189,6 +223,28 @@ export class SyncService {
            ON CONFLICT (id) DO NOTHING`,
           [event.aggregateId, storeId, terminalId, p.employeeId, p.amount, p.suggestedAmount, p.openedAt],
         );
+
+        // Troca de turno: a diferença entre o contado no fechamento anterior e
+        // a abertura saiu (ou entrou) da gaveta — vira transferência registrada.
+        const handover = handoverTransfer(p.suggestedAmount, p.amount);
+        if (handover.direction) {
+          const drawerId = await this.money.ensureDrawer(client, storeId, terminalId);
+          const otherId = await this.accountOrOwner(client, storeId, p.handoverAccountId);
+          await this.money.transfer(
+            storeId,
+            p.employeeId,
+            {
+              fromAccountId: handover.direction === 'out' ? drawerId : otherId,
+              toAccountId: handover.direction === 'out' ? otherId : drawerId,
+              amount: handover.amount,
+              occurredAt: p.openedAt,
+              description: handover.direction === 'out' ? 'Retirado da gaveta na troca de turno' : 'Colocado na gaveta na troca de turno',
+              referenceType: 'cash_opening',
+              referenceId: event.aggregateId,
+            },
+            client,
+          );
+        }
         return;
       }
       case 'customer_ledger': {
@@ -221,8 +277,10 @@ export class SyncService {
         // caixa agora) e entra no financeiro sozinha, sem o lojista
         // precisar lançar de novo — mesma ideia do "cadastrar despesa a
         // partir de uma linha do extrato" na conciliação bancária.
+        const drawerId = await this.money.ensureDrawer(client, storeId, terminalId);
+        const purpose = p.purpose ?? (p.type === 'withdrawal' && p.description && !p.counterpartAccountId ? 'expense' : 'transfer');
         let accountId: string | null = null;
-        if (p.type === 'withdrawal' && p.description) {
+        if (p.type === 'withdrawal' && purpose === 'expense' && p.description) {
           // origin_reference segue o mesmo padrão usado em conciliação/recorrência
           // ("bank_line:<id>", "recurring:<id>") — a descrição livre do caixa fica
           // no campo description, não na dre_category (que é só a classificação fixa).
@@ -233,9 +291,38 @@ export class SyncService {
             [storeId, p.createdAt, p.amount, `cash_movement:${event.aggregateId}`, p.description],
           );
           accountId = accountRows[0].id;
-          await client.query(
-            `INSERT INTO financial_transaction (account_id, amount, paid_at, method) VALUES ($1, $2, $3, 'cash')`,
-            [accountId, p.amount, p.createdAt],
+          const { rows: ftRows } = await client.query<{ id: string }>(
+            `INSERT INTO financial_transaction (account_id, amount, paid_at, method, money_account_id)
+             VALUES ($1, $2, $3, 'cash', $4) RETURNING id`,
+            [accountId, p.amount, p.createdAt, drawerId],
+          );
+          await this.money.record(client, {
+            storeId,
+            accountId: drawerId,
+            amount: -p.amount,
+            kind: 'payment',
+            occurredAt: p.createdAt,
+            referenceType: 'financial_transaction',
+            referenceId: ftRows[0].id,
+            description: p.description,
+            createdBy: p.employeeId,
+          });
+        } else {
+          // Aporte (veio de outra conta) ou retirada entregue a outra conta: transferência.
+          const otherId = await this.accountOrOwner(client, storeId, p.counterpartAccountId);
+          await this.money.transfer(
+            storeId,
+            p.employeeId,
+            {
+              fromAccountId: p.type === 'deposit' ? otherId : drawerId,
+              toAccountId: p.type === 'deposit' ? drawerId : otherId,
+              amount: p.amount,
+              occurredAt: p.createdAt,
+              description: p.description ?? (p.type === 'deposit' ? 'Aporte no caixa' : 'Retirada do caixa'),
+              referenceType: 'cash_movement',
+              referenceId: event.aggregateId,
+            },
+            client,
           );
         }
 
@@ -269,6 +356,7 @@ export class SyncService {
         promotions: [],
         acquirers: [],
         acquirerFeeRules: [],
+        moneyAccounts: [],
       };
     }
 
@@ -346,6 +434,15 @@ export class SyncService {
       [storeId],
     );
 
+    // Contas financeiras ativas (sem gavetas): o PDV oferece como destino/origem
+    // na troca de turno, aporte e retirada. Snapshot completo, como acquirers.
+    const { rows: moneyAccounts } = await this.pool.query(
+      `SELECT id, name, kind FROM money_account
+       WHERE store_id = $1 AND active AND kind <> 'drawer'
+       ORDER BY array_position(ARRAY['owner','safe','bank','other'], kind), name`,
+      [storeId],
+    );
+
     return {
       serverTime: new Date().toISOString(),
       products,
@@ -356,6 +453,7 @@ export class SyncService {
       promotions,
       acquirers,
       acquirerFeeRules,
+      moneyAccounts,
     };
   }
 }
