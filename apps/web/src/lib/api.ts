@@ -620,3 +620,15 @@ export interface PromotionAnalysis {
 }
 
 export const getPromotionAnalysis = (id: string): Promise<PromotionAnalysis> => authedFetch(`/promotions/${id}/analysis`);
+
+// ---- Busca de produto pelo código de barras (cadastro) ----
+
+export interface BarcodeLookupResult {
+  barcode: string;
+  existing: { id: string; name: string } | null;
+  found: { name: string; brand: string | null; quantity: string | null } | null;
+  source: string | null;
+}
+
+export const lookupBarcode = (barcode: string): Promise<BarcodeLookupResult> =>
+  authedFetch(`/products/barcode-lookup/${encodeURIComponent(barcode)}`);

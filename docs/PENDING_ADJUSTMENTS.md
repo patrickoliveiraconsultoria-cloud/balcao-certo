@@ -47,9 +47,10 @@ Contas financeiras + livro-razao (migration 021; desenho em docs/superpowers/spe
 [Fica pra 2a etapa: cartao/pix caindo no banco pela conciliacao; compra paga no ato e despesa criada pela conciliacao bancaria ainda nao lancam movimento na conta.]
 [Bug pre-existente achado no caminho: o DRE soma pagamentos estornados como despesa - corrigir junto do item 13.]
 
-### 7. Codigo de barras no cadastro de produto
-- Permitir ler o codigo de barras com o leitor diretamente no campo (hoje e so um input de texto - verificar se autofocus/Enter ja funciona com leitor USB/HID, que digita rapido + Enter).
-- Puxar automaticamente os dados do produto a partir do codigo de barras via alguma base nacional (ex: Cosmos/Bluesoft, GS1) - deixando so o preco pra preencher manualmente. [Preciso checar se existe uma API publica/gratuita confiavel pra isso antes de prometer - ao contrario do CNPJ (Receita Federal, ja implementado), bases de codigo de barras no Brasil costumam ser pagas ou com limite de uso.]
+### 7. Codigo de barras no cadastro de produto - RESOLVIDO (2026-11-19)
+- **Leitor no campo**: o Enter que o leitor USB manda depois do codigo enviava o formulario pela metade; agora o Enter (ou sair do campo) busca o produto e pula pro proximo campo.
+- **Dados pelo codigo de barras**: GET /products/barcode-lookup/:ean consulta 1) o proprio catalogo (avisa "ja cadastrado"), 2) Cosmos/Bluesoft se COSMOS_TOKEN estiver no .env (base brasileira, paga), 3) Open Food Facts (publica e gratuita). Achou: preenche o nome e leva o cursor pro preco. Timeout de 5s; falha nunca trava o cadastro.
+[Cobertura da Open Food Facts e parcial (no teste: Coca-Cola 2L e 51 Ice achados, 2 de 4). Pra cobertura quase total, assinar a Cosmos e por o token em COSMOS_TOKEN.]
 
 ### 8. Importacao de planilha de estoque - RESOLVIDO (2026-11-18)
 Causas (confirmadas com "estoque pata beer.csv"): cabecalhos "Valor de Custo"/"Valor de Venda" sem alias; SheetJS lia "4,29" como 429 em CSV; categoria nao era suportada; "SEM GTIN" gravado como codigo de barras real; codigos UPC-A perdiam o zero a esquerda (leitor do PDV nao achava). Corrigido em import.service.ts (+ teste import.service.spec.ts) e categoryName em shared-types. Reimportar a planilha atualiza os 671 produtos existentes (custo/venda/categoria) sem duplicar.

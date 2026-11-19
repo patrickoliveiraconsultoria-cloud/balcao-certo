@@ -12,6 +12,7 @@ import {
   importProductsFile,
   listCategories,
   listProducts,
+  lookupBarcode,
   updateProduct,
 } from "@/lib/api";
 
@@ -26,6 +27,42 @@ export default function ProductsPage() {
   const [costLast, setCostLast] = useState("");
   const [barcode, setBarcode] = useState("");
   const [noBarcode, setNoBarcode] = useState(false);
+  const [barcodeHint, setBarcodeHint] = useState<{ tone: "ok" | "warn" | "muted"; text: string } | null>(null);
+  const [lookingUp, setLookingUp] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const priceRef = useRef<HTMLInputElement>(null);
+
+  // Leitor USB digita o código e manda Enter: aqui o Enter busca os dados do
+  // produto (catálogo → base de códigos) em vez de enviar o formulário pela metade.
+  async function handleBarcodeLookup() {
+    const code = barcode.trim();
+    if (!code) return;
+    setLookingUp(true);
+    setBarcodeHint(null);
+    try {
+      const r = await lookupBarcode(code);
+      if (r.existing) {
+        setBarcodeHint({ tone: "warn", text: `Esse código já está cadastrado: ${r.existing.name}` });
+      } else if (r.found) {
+        const qty = r.found.quantity;
+        const suggested = qty && !r.found.name.toLowerCase().includes(qty.toLowerCase()) ? `${r.found.name} ${qty}` : r.found.name;
+        if (!name.trim()) setName(suggested);
+        setBarcodeHint({
+          tone: "ok",
+          text: `Encontrado na ${r.source}: ${suggested}${r.found.brand ? ` (${r.found.brand})` : ""} — confira o nome e preencha os preços.`,
+        });
+        priceRef.current?.focus();
+        return;
+      } else {
+        setBarcodeHint({ tone: "muted", text: "Não encontrado nas bases de códigos — preencha o nome." });
+      }
+      nameRef.current?.focus();
+    } catch (err) {
+      setBarcodeHint({ tone: "muted", text: err instanceof Error ? err.message : "Não foi possível consultar o código." });
+    } finally {
+      setLookingUp(false);
+    }
+  }
   const [categoryId, setCategoryId] = useState("");
   const [ncm, setNcm] = useState("");
   const [cest, setCest] = useState("");
@@ -99,6 +136,7 @@ export default function ProductsPage() {
       setCostLast("");
       setBarcode("");
       setNoBarcode(false);
+      setBarcodeHint(null);
       setCategoryId("");
       setNcm("");
       setCest("");
@@ -176,6 +214,7 @@ export default function ProductsPage() {
 
       <form onSubmit={handleCreate} className="card grid grid-cols-2 gap-3 p-5 sm:grid-cols-6">
         <input
+          ref={nameRef}
           placeholder="Nome"
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -184,9 +223,22 @@ export default function ProductsPage() {
         />
         <div className="flex flex-col gap-1">
           <input
-            placeholder={noBarcode ? "Sem código de barras" : "Código de barras *"}
+            placeholder={noBarcode ? "Sem código de barras" : lookingUp ? "Buscando..." : "Código de barras * (bipe aqui)"}
             value={noBarcode ? "" : barcode}
-            onChange={(e) => setBarcode(e.target.value)}
+            onChange={(e) => {
+              setBarcode(e.target.value);
+              setBarcodeHint(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                handleBarcodeLookup();
+              }
+            }}
+            onBlur={() => {
+              if (barcode.trim() && !barcodeHint && !lookingUp) handleBarcodeLookup();
+            }}
+            inputMode="numeric"
             className="rounded border px-3 py-2 disabled:bg-zinc-50"
             required={!noBarcode}
             disabled={noBarcode}
@@ -195,6 +247,13 @@ export default function ProductsPage() {
             <input type="checkbox" checked={noBarcode} onChange={(e) => setNoBarcode(e.target.checked)} />
             Não tem código
           </label>
+          {barcodeHint && (
+            <span
+              className={`text-xs ${barcodeHint.tone === "ok" ? "text-green-700" : barcodeHint.tone === "warn" ? "text-amber-700" : "text-zinc-500"}`}
+            >
+              {barcodeHint.text}
+            </span>
+          )}
         </div>
         <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className="rounded border px-3 py-2">
           <option value="">Sem categoria</option>
@@ -205,6 +264,7 @@ export default function ProductsPage() {
           ))}
         </select>
         <input
+          ref={priceRef}
           placeholder="Preço de compra *"
           type="number"
           step="0.01"

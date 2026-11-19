@@ -24,6 +24,7 @@ import {
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/auth.service.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { BarcodeLookupService } from './barcode-lookup.js';
 import { ImportService } from './import.service.js';
 import { ProductsService } from './products.service.js';
 
@@ -33,11 +34,18 @@ export class ProductsController {
   constructor(
     private readonly products: ProductsService,
     private readonly importService: ImportService,
+    private readonly barcodeLookup: BarcodeLookupService,
   ) {}
 
   @Get()
   findAll(@CurrentUser() user: AuthenticatedUser, @Query('search') search?: string) {
     return this.products.findAll(user.storeId, search);
+  }
+
+  /** Dados do produto pelo código de barras (catálogo → Cosmos → Open Food Facts) pra pré-preencher o cadastro. */
+  @Get('barcode-lookup/:barcode')
+  lookupBarcode(@CurrentUser() user: AuthenticatedUser, @Param('barcode') barcode: string) {
+    return this.barcodeLookup.lookup(user.storeId, barcode);
   }
 
   @Get('by-barcode/:barcode')
