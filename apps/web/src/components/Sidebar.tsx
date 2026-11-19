@@ -9,6 +9,7 @@ import {
   Landmark,
   LayoutDashboard,
   MessageCircle,
+  PiggyBank,
   Monitor,
   Package,
   PieChart,
@@ -49,7 +50,8 @@ const SECTIONS: { label: string; items: { href: string; label: string; icon: typ
   {
     label: "Financeiro",
     items: [
-      { href: "/accounts", label: "Contas", icon: Wallet },
+      { href: "/money-accounts", label: "Contas e saldos", icon: PiggyBank },
+      { href: "/accounts", label: "Contas a pagar/receber", icon: Wallet },
       { href: "/reconciliation", label: "Conciliação", icon: Landmark },
       { href: "/dre", label: "DRE", icon: PieChart },
       { href: "/reports", label: "Relatórios", icon: BarChart3 },

@@ -1,17 +1,18 @@
 "use client";
 
-import type { AccountPayableReceivable } from "@pata-beer/shared-types";
+import type { AccountPayableReceivable, MoneyAccount, OwnerSummary } from "@pata-beer/shared-types";
 import { useEffect, useState } from "react";
 import { useBranding } from "@/components/BrandingProvider";
 import { CashDiscrepancyCard } from "@/components/dashboard/CashDiscrepancyCard";
 import { KpiCard } from "@/components/dashboard/KpiCard";
+import { MoneyBalancesCard } from "@/components/dashboard/MoneyBalancesCard";
 import { NegativeStockCard } from "@/components/dashboard/NegativeStockCard";
 import { LowStockCard } from "@/components/dashboard/LowStockCard";
 import { PaymentMethodChart } from "@/components/dashboard/PaymentMethodChart";
 import { SalesLineChart } from "@/components/dashboard/SalesLineChart";
 import { TopProductsChart } from "@/components/dashboard/TopProductsChart";
 import { UpcomingAccountsCard } from "@/components/dashboard/UpcomingAccountsCard";
-import { getAccountsSummary, listAccounts, type AccountsSummary } from "@/lib/api";
+import { getAccountsSummary, getOwnerSummary, listAccounts, listMoneyAccounts, type AccountsSummary } from "@/lib/api";
 import {
   getCashDiscrepancies,
   getLowStock,
@@ -51,6 +52,8 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [discrepancies, setDiscrepancies] = useState<CashDiscrepancy[] | null>(null);
   const [negativeStock, setNegativeStock] = useState<NegativeStockItem[] | null>(null);
+  const [moneyAccounts, setMoneyAccounts] = useState<MoneyAccount[] | null>(null);
+  const [ownerSummary, setOwnerSummary] = useState<OwnerSummary | null>(null);
 
   useEffect(() => {
     Promise.all([
@@ -79,6 +82,12 @@ export default function Home() {
     getNegativeStock(ALERT_DAYS)
       .then(setNegativeStock)
       .catch(() => setNegativeStock(null));
+    Promise.all([listMoneyAccounts(), getOwnerSummary()])
+      .then(([list, owner]) => {
+        setMoneyAccounts(list);
+        setOwnerSummary(owner);
+      })
+      .catch(() => setMoneyAccounts(null));
   }, []);
 
   const todayRaw = new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
@@ -99,6 +108,7 @@ export default function Home() {
 
       <CashDiscrepancyCard items={discrepancies} days={DISCREPANCY_DAYS} />
       <NegativeStockCard items={negativeStock} days={ALERT_DAYS} />
+      <MoneyBalancesCard accounts={moneyAccounts} owner={ownerSummary} />
 
       {summary && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

@@ -74,7 +74,7 @@ infra/
 
 ## Migrations aplicadas (infra/migrations/)
 
-001 schema inicial - 004 card_brand em sale_payment - 005 cash_closing - 006 recurring_expense + conciliacao bancaria - 008 cash_movement - 009 description em account_payable_receivable - 010 chart_of_account - 011 promotions - 012 acquirer_settlement (conciliacao de cartao) - 013 promotion final_price - 014 payment reversal (account_note/reversed_at) - 015 acquirer_fee_rule card_brand - 016 supplier fiscal fields (state_registration/contact_name/salesperson_name) - 017 product fiscal fields (ncm/cest/icms_origin) - 018 cash_opening (abertura de caixa + opening_id/opening_amount em cash_closing) - 019 note em cash_closing (justificativa de diferenca) - 020 e-mail do fechamento (store.closing_report_emails + fila em cash_closing).
+001 schema inicial - 004 card_brand em sale_payment - 005 cash_closing - 006 recurring_expense + conciliacao bancaria - 008 cash_movement - 009 description em account_payable_receivable - 010 chart_of_account - 011 promotions - 012 acquirer_settlement (conciliacao de cartao) - 013 promotion final_price - 014 payment reversal (account_note/reversed_at) - 015 acquirer_fee_rule card_brand - 016 supplier fiscal fields (state_registration/contact_name/salesperson_name) - 017 product fiscal fields (ncm/cest/icms_origin) - 018 cash_opening (abertura de caixa + opening_id/opening_amount em cash_closing) - 019 note em cash_closing (justificativa de diferenca) - 020 e-mail do fechamento (store.closing_report_emails + fila em cash_closing) - 021 contas financeiras e livro-razao (money_account, money_movement, financial_transaction.money_account_id).
 
 ## Limitacoes conhecidas / gaps (nao sao bugs, sao escopo nao coberto ainda)
 

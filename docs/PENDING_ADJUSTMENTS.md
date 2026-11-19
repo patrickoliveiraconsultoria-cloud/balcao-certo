@@ -38,8 +38,14 @@ Card de alerta no painel principal (NegativeStockCard + GET /dashboard/negative-
 
 ## Painel Web
 
-### 6. Controle de dinheiro em especie entre caixas
-Hoje: cada abertura comeca com um valor X, fecha com X + entradas do dia, e no dia seguinte retira-se o excedente pra manter sempre o mesmo valor de abertura - esse valor retirado "se perde" no controle atual. Pedido: registrar quanto foi efetivamente retirado de um fechamento pra servir de abertura do dia seguinte, e conciliar/lancar onde esse dinheiro retirado foi gasto - pra ter controle financeiro 100% efetivo (especie + cartao + pix), nao so cartao/pix como hoje.
+### 6. Controle de dinheiro em especie entre caixas - RESOLVIDO (2026-11-19)
+Contas financeiras + livro-razao (migration 021; desenho em docs/superpowers/specs/2026-11-18-controle-de-especie-design.md):
+- Cadastro de contas (gaveta por caixa automatica, cofre, bancos, "Dinheiro com o dono"), saldo por conta, extrato, transferencias e acertos com motivo - painel em Financeiro > "Contas e saldos".
+- Fechamento sincronizado lanca vendas em dinheiro e sobra/falta na gaveta; troca de turno no PDV pergunta pra onde foi (ou de onde veio) a diferenca; aporte pergunta de onde veio; retirada escolhe "Pagar despesa" ou "Entregar para".
+- Prestacao de contas do dono: saldo a explicar + idade; acoes "paguei conta em aberto", "paguei outra despesa", "depositei/guardei", "uso pessoal". Uso pessoal fica fora das despesas e aparece no DRE como "Retiradas dos socios".
+- Dashboard: card de saldos + alerta de dinheiro com o dono sem prestacao de contas (vermelho a partir de 7 dias).
+[Fica pra 2a etapa: cartao/pix caindo no banco pela conciliacao; compra paga no ato e despesa criada pela conciliacao bancaria ainda nao lancam movimento na conta.]
+[Bug pre-existente achado no caminho: o DRE soma pagamentos estornados como despesa - corrigir junto do item 13.]
 
 ### 7. Codigo de barras no cadastro de produto
 - Permitir ler o codigo de barras com o leitor diretamente no campo (hoje e so um input de texto - verificar se autofocus/Enter ja funciona com leitor USB/HID, que digita rapido + Enter).
@@ -65,6 +71,6 @@ Erro reportado: precisa de `ANTHROPIC_API_KEY` configurada no `.env` do backend 
 ### 13. Contas a pagar/receber
 - **Primeiro filtro (tipo)**: falta uma opcao "PAGO" - quando a despesa que esta sendo cadastrada ja foi paga no ato, ela devia poder ir direto pro financeiro ja baixada, sem precisar dos 2 passos separados (cadastrar conta + depois dar baixa).
 - **Segundo filtro (contraparte)**: contas como energia, internet, contador nao sao nem fornecedor nem cliente - como lancar e buscar o credor certo nesses casos? [Hoje `counterpartyType` aceita `supplier`/`customer`/`acquirer`/`other`, mas "other" so tem a `description` livre, sem um cadastro de credor proprio. Avaliar se precisa de um cadastro simples de "credor diverso" (concessionarias, contador etc.) ou se "other" + description ja resolve com um pouco mais de UI.]
-- **Registrar pagamento**: o campo "de qual conta saiu" (hoje opcional) precisa ser **obrigatorio**, pra garantir que a conciliacao financeira funcione certo depois.
+- **Registrar pagamento**: RESOLVIDO no item 6 - conta de origem/destino obrigatoria, escolhida entre as contas financeiras.
 - **Excluir/estornar conta ja paga**: depois de paga, nao da pra excluir o lancamento (esperado, ja que tem pagamento - precisa estornar primeiro). Mas ao clicar em estornar, ainda abre um dropdown simples antigo, nao o modal novo (igual o de "Registrar pagamento"). Unificar o visual do estorno com o modelo novo. [A acao de estornar (handleReverse em accounts/page.tsx) hoje so usa confirm() do navegador - revisar se deveria virar um modal como o de pagamento.]
 - **Plano de contas**: no dropdown de categoria (financial-settings), adicionar um "+" pra cadastrar uma categoria nova sem sair da tela, do mesmo jeito que ja existe pra categoria de produto.

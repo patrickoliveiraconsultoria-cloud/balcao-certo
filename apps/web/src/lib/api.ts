@@ -564,3 +564,28 @@ export const retryFailedClosingEmails = (): Promise<{ requeued: number }> =>
 // ---- Contas financeiras (gaveta, cofre, banco, dinheiro com o dono) ----
 
 export const listMoneyAccounts = (): Promise<import("@pata-beer/shared-types").MoneyAccount[]> => authedFetch("/money-accounts");
+
+type MoneyAccountT = import("@pata-beer/shared-types").MoneyAccount;
+
+export const createMoneyAccount = (input: import("@pata-beer/shared-types").CreateMoneyAccountInput): Promise<MoneyAccountT> =>
+  authedFetch("/money-accounts", { method: "POST", body: JSON.stringify(input) });
+
+export const updateMoneyAccount = (id: string, input: import("@pata-beer/shared-types").UpdateMoneyAccountInput): Promise<MoneyAccountT> =>
+  authedFetch(`/money-accounts/${id}`, { method: "PATCH", body: JSON.stringify(input) });
+
+export const getMoneyStatement = (id: string): Promise<import("@pata-beer/shared-types").MoneyMovement[]> =>
+  authedFetch(`/money-accounts/${id}/statement`);
+
+export const transferMoney = (input: import("@pata-beer/shared-types").TransferMoneyInput): Promise<{ transferId: string }> =>
+  authedFetch("/money-accounts/transfer", { method: "POST", body: JSON.stringify(input) });
+
+export const adjustMoney = (input: import("@pata-beer/shared-types").AdjustMoneyInput): Promise<MoneyAccountT> =>
+  authedFetch("/money-accounts/adjust", { method: "POST", body: JSON.stringify(input) });
+
+export const getOwnerSummary = (): Promise<import("@pata-beer/shared-types").OwnerSummary> => authedFetch("/money-accounts/owner-summary");
+
+export const ownerDraw = (input: import("@pata-beer/shared-types").OwnerDrawInput): Promise<MoneyAccountT> =>
+  authedFetch("/money-accounts/owner/draw", { method: "POST", body: JSON.stringify(input) });
+
+export const ownerPayExpense = (input: import("@pata-beer/shared-types").OwnerPayExpenseInput): Promise<MoneyAccountT> =>
+  authedFetch("/money-accounts/owner/pay-expense", { method: "POST", body: JSON.stringify(input) });
