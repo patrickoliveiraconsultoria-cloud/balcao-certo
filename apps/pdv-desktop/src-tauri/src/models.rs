@@ -160,6 +160,18 @@ pub struct OpenRegisterInput {
     #[serde(default)]
     pub employee_id: Option<String>,
     pub amount: f64,
+    /// Conta pra onde foi (ou de onde veio) a diferença em relação ao fechamento anterior.
+    #[serde(default)]
+    pub handover_account_id: Option<String>,
+}
+
+/// Conta financeira (cofre, banco, dinheiro com o dono) vinda do painel pelo sync.
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct MoneyAccountOption {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -211,4 +223,10 @@ pub struct CreateCashMovementInput {
     pub amount: f64,
     #[serde(default)]
     pub description: Option<String>,
+    /// Conta do outro lado (de onde veio o aporte / pra onde foi a retirada); None = dono.
+    #[serde(default)]
+    pub counterpart_account_id: Option<String>,
+    /// Retirada: "expense" (pagar despesa) ou "transfer" (entregar a outra conta).
+    #[serde(default)]
+    pub purpose: Option<String>,
 }

@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { CARD_BRANDS, METHOD_LABELS, paymentLabel } from "../components/PaymentPanel";
-import type { CardBrand, CashSummary, CloseRegisterResult, PaymentInput, UserSession } from "../types";
+import type { CardBrand, CashSummary, CloseRegisterResult, MoneyAccountOption, PaymentInput, UserSession } from "../types";
 
 interface Row {
   method: PaymentInput["method"];
@@ -43,6 +43,10 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
   const [movementSaving, setMovementSaving] = useState(false);
   const [movementError, setMovementError] = useState<string | null>(null);
   const [movementDone, setMovementDone] = useState<string | null>(null);
+  // Retirada: "expense" = pagar uma despesa (vira conta paga); "transfer" = entregar o dinheiro a outra conta.
+  const [withdrawalPurpose, setWithdrawalPurpose] = useState<"expense" | "transfer">("expense");
+  const [accounts, setAccounts] = useState<MoneyAccountOption[]>([]);
+  const [counterpartAccountId, setCounterpartAccountId] = useState("");
 
   async function refresh(keepCounted = false) {
     try {
@@ -63,7 +67,16 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
 
   useEffect(() => {
     refresh();
+    invoke<MoneyAccountOption[]>("list_money_accounts")
+      .then((list) => {
+        setAccounts(list);
+        setCounterpartAccountId(list[0]?.id ?? "");
+      })
+      .catch(() => setAccounts([]));
   }, []);
+
+  const isTransfer = movementType === "deposit" || withdrawalPurpose === "transfer";
+  const counterpartName = accounts.find((a) => a.id === counterpartAccountId)?.name ?? "Dinheiro com o dono";
 
   function updateCounted(index: number, value: string) {
     setRows((prev) => prev.map((r, i) => (i === index ? { ...r, countedAmount: value } : r)));
@@ -95,8 +108,8 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
       setMovementError("Informe um valor maior que zero");
       return;
     }
-    if (movementType === "withdrawal" && !movementDescription.trim()) {
-      setMovementError("Retirada precisa de uma descrição (ex.: pagamento fornecedor gelo) — ela entra direto como despesa no financeiro");
+    if (movementType === "withdrawal" && withdrawalPurpose === "expense" && !movementDescription.trim()) {
+      setMovementError("Pagamento de despesa precisa de uma descrição (ex.: fornecedor gelo) — ela entra direto como despesa no financeiro");
       return;
     }
     setMovementSaving(true);
@@ -108,12 +121,16 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
           type: movementType,
           amount,
           description: movementDescription.trim() || null,
+          counterpartAccountId: isTransfer ? counterpartAccountId || null : null,
+          purpose: movementType === "withdrawal" ? withdrawalPurpose : "transfer",
         },
       });
       setMovementDone(
         movementType === "deposit"
-          ? `Aporte de ${brl(amount)} registrado.`
-          : `Retirada de ${brl(amount)} registrada${movementDescription.trim() ? " e lançada no financeiro" : ""}.`,
+          ? `Aporte de ${brl(amount)} registrado (veio de: ${counterpartName}).`
+          : withdrawalPurpose === "expense"
+            ? `Retirada de ${brl(amount)} registrada e lançada no financeiro como despesa paga.`
+            : `Retirada de ${brl(amount)} registrada (entregue para: ${counterpartName}).`,
       );
       setMovementAmount("");
       setMovementDescription("");
@@ -241,6 +258,36 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
             </button>
           ))}
         </div>
+        {movementType === "withdrawal" && (
+          <div className="row" style={{ gap: 8 }}>
+            {(["expense", "transfer"] as const).map((p) => (
+              <button
+                key={p}
+                className={withdrawalPurpose === p ? "btn-primary" : "btn-ghost"}
+                onClick={() => {
+                  setWithdrawalPurpose(p);
+                  setMovementError(null);
+                }}
+              >
+                {p === "expense" ? "Pagar despesa" : "Entregar para..."}
+              </button>
+            ))}
+          </div>
+        )}
+        {isTransfer && accounts.length > 0 && (
+          <label className="row" style={{ gap: 8 }}>
+            <span style={{ color: "var(--text-muted)", fontSize: "0.9rem" }}>
+              {movementType === "deposit" ? "Veio de" : "Entregue para"}
+            </span>
+            <select value={counterpartAccountId} onChange={(e) => setCounterpartAccountId(e.target.value)}>
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <div className="row" style={{ gap: 8, alignItems: "flex-start" }}>
           <input
             type="number"
@@ -252,7 +299,11 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
           />
           <input
             type="text"
-            placeholder={movementType === "withdrawal" ? "Descrição (ex.: pagamento fornecedor gelo)" : "Descrição (opcional)"}
+            placeholder={
+              movementType === "withdrawal" && withdrawalPurpose === "expense"
+                ? "Descrição (ex.: pagamento fornecedor gelo)"
+                : "Descrição (opcional)"
+            }
             value={movementDescription}
             onChange={(e) => setMovementDescription(e.target.value)}
             style={{ flex: 1, minWidth: 220 }}
@@ -261,9 +312,14 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
             {movementSaving ? "Salvando..." : movementType === "deposit" ? "Lançar aporte" : "Lançar retirada"}
           </button>
         </div>
-        {movementType === "withdrawal" && (
+        {movementType === "withdrawal" && withdrawalPurpose === "expense" && (
           <p style={{ color: "var(--text-muted)", fontSize: "0.8rem", margin: 0 }}>
             Essa descrição vira a despesa no financeiro — já entra como paga, sem precisar lançar de novo.
+          </p>
+        )}
+        {movementType === "withdrawal" && withdrawalPurpose === "transfer" && (
+          <p style={{ color: "var(--text-muted)", fontSize: "0.8rem", margin: 0 }}>
+            O dinheiro sai da gaveta e fica registrado na conta escolhida (não é despesa).
           </p>
         )}
         {movementError && <p style={{ color: "var(--danger)", margin: 0 }}>{movementError}</p>}

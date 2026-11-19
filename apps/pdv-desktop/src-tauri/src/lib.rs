@@ -43,6 +43,7 @@ pub fn run() {
             commands::sales::list_closed_sales,
             commands::cash_closing::get_cash_session,
             commands::cash_closing::open_register,
+            commands::cash_closing::list_money_accounts,
             commands::cash_closing::get_cash_summary,
             commands::cash_closing::close_register,
             commands::cash_closing::create_cash_movement,

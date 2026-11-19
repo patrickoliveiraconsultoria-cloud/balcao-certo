@@ -107,6 +107,13 @@ export interface CashSummary {
   onAccountTotal: number;
 }
 
+/** Conta financeira do painel (cofre, banco, dinheiro com o dono) — sincronizada. */
+export interface MoneyAccountOption {
+  id: string;
+  name: string;
+  kind: "owner" | "safe" | "bank" | "other";
+}
+
 export interface CashOpening {
   id: string;
   employeeId: string | null;

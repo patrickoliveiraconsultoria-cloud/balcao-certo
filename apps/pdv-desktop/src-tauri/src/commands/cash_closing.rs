@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use crate::models::{
     CashBreakdown, CashClosingLineResult, CashLine, CashMovementRow, CashOpening, CashSessionState, CashSummary,
-    CloseRegisterInput, CloseRegisterResult, CreateCashMovementInput, OpenRegisterInput,
+    CloseRegisterInput, CloseRegisterResult, CreateCashMovementInput, MoneyAccountOption, OpenRegisterInput,
 };
 use crate::sync::outbox_worker::{enqueue, OutboxEvent};
 use crate::AppState;
@@ -86,17 +86,22 @@ pub fn get_cash_session(state: State<AppState>) -> Result<CashSessionState, Stri
 /// fechamento encerra.
 #[tauri::command]
 pub fn open_register(state: State<AppState>, input: OpenRegisterInput) -> Result<CashOpening, String> {
+    let mut conn = state.db.lock().map_err(|e| e.to_string())?;
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    let opening = open_register_in(&tx, &input)?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(opening)
+}
+
+pub(crate) fn open_register_in(tx: &Connection, input: &OpenRegisterInput) -> Result<CashOpening, String> {
     if !input.amount.is_finite() || input.amount < 0.0 {
         return Err("Valor de abertura inválido".to_string());
     }
-    let mut conn = state.db.lock().map_err(|e| e.to_string())?;
-    let tx = conn.transaction().map_err(|e| e.to_string())?;
-
-    if let Some(existing) = open_session(&tx)? {
+    if let Some(existing) = open_session(tx)? {
         return Ok(existing);
     }
 
-    let suggested = last_counted_cash(&tx)?;
+    let suggested = last_counted_cash(tx)?;
     let id = Uuid::now_v7();
     let id_str = id.to_string();
     let opened_at = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
@@ -108,7 +113,7 @@ pub fn open_register(state: State<AppState>, input: OpenRegisterInput) -> Result
     .map_err(|e| e.to_string())?;
 
     enqueue(
-        &tx,
+        tx,
         &OutboxEvent {
             id: Uuid::now_v7(),
             aggregate_type: "cash_opening".to_string(),
@@ -118,15 +123,34 @@ pub fn open_register(state: State<AppState>, input: OpenRegisterInput) -> Result
                 "amount": input.amount,
                 "suggestedAmount": suggested,
                 "openedAt": opened_at,
+                "handoverAccountId": input.handover_account_id,
             }),
             idempotency_key: format!("{id_str}:0"),
         },
     )
     .map_err(|e| e.to_string())?;
 
-    let opening = open_session(&tx)?.ok_or("Falha ao abrir o caixa")?;
-    tx.commit().map_err(|e| e.to_string())?;
-    Ok(opening)
+    Ok(open_session(tx)?.ok_or("Falha ao abrir o caixa")?)
+}
+
+/// Contas financeiras sincronizadas do painel, dono primeiro (é o padrão).
+#[tauri::command]
+pub fn list_money_accounts(state: State<AppState>) -> Result<Vec<MoneyAccountOption>, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    list_money_accounts_in(&conn)
+}
+
+pub(crate) fn list_money_accounts_in(conn: &Connection) -> Result<Vec<MoneyAccountOption>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, name, kind FROM money_account
+             ORDER BY CASE kind WHEN 'owner' THEN 0 WHEN 'safe' THEN 1 WHEN 'bank' THEN 2 ELSE 3 END, name",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |r| Ok(MoneyAccountOption { id: r.get(0)?, name: r.get(1)?, kind: r.get(2)? }))
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
 }
 
 /// Aporte entra como esperado a mais, retirada como esperado a menos — o
@@ -271,13 +295,19 @@ fn require_note_on_difference(lines: &[CashClosingLineResult], note: Option<&str
 pub fn close_register(state: State<AppState>, input: CloseRegisterInput) -> Result<CloseRegisterResult, String> {
     let mut conn = state.db.lock().map_err(|e| e.to_string())?;
     let tx = conn.transaction().map_err(|e| e.to_string())?;
+    let result = close_register_in(&tx, &input)?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(result)
+}
 
-    let since = period_start(&tx)?;
+pub(crate) fn close_register_in(tx: &Connection, input: &CloseRegisterInput) -> Result<CloseRegisterResult, String> {
+    let since = period_start(tx)?;
     let until = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
-    let opening = open_session(&tx)?;
+    let opening = open_session(tx)?;
     let opening_amount = opening.as_ref().map(|o| o.amount).unwrap_or(0.0);
     let opening_id = opening.as_ref().map(|o| o.id.clone());
-    let expected = expected_lines(&tx, &since, &until, opening_amount)?;
+    let expected = expected_lines(tx, &since, &until, opening_amount)?;
+    let cash_sales = sum_payments(tx, &since, &until, "cash")?;
 
     let find_counted = |method: &str, brand: Option<&str>| -> f64 {
         input
@@ -352,7 +382,7 @@ pub fn close_register(state: State<AppState>, input: CloseRegisterInput) -> Resu
     }
 
     enqueue(
-        &tx,
+        tx,
         &OutboxEvent {
             id: Uuid::now_v7(),
             aggregate_type: "cash_closing".to_string(),
@@ -361,13 +391,12 @@ pub fn close_register(state: State<AppState>, input: CloseRegisterInput) -> Resu
                 "periodStart": since, "periodEnd": until, "employeeId": input.employee_id,
                 "createdAt": created_at, "lines": payload_lines,
                 "openingId": opening_id, "openingAmount": opening_amount, "note": note,
+                "cashSales": cash_sales,
             }),
             idempotency_key: format!("{closing_id}:0"),
         },
     )
     .map_err(|e| e.to_string())?;
-
-    tx.commit().map_err(|e| e.to_string())?;
 
     Ok(CloseRegisterResult { id: closing_id, period_start: since, period_end: until, lines: result_lines })
 }
@@ -380,7 +409,12 @@ pub fn close_register(state: State<AppState>, input: CloseRegisterInput) -> Resu
 pub fn create_cash_movement(state: State<AppState>, input: CreateCashMovementInput) -> Result<String, String> {
     let mut conn = state.db.lock().map_err(|e| e.to_string())?;
     let tx = conn.transaction().map_err(|e| e.to_string())?;
+    let id = create_cash_movement_in(&tx, &input)?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(id)
+}
 
+pub(crate) fn create_cash_movement_in(tx: &Connection, input: &CreateCashMovementInput) -> Result<String, String> {
     let id = Uuid::now_v7();
     let id_str = id.to_string();
     let created_at = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
@@ -392,7 +426,7 @@ pub fn create_cash_movement(state: State<AppState>, input: CreateCashMovementInp
     .map_err(|e| e.to_string())?;
 
     enqueue(
-        &tx,
+        tx,
         &OutboxEvent {
             id: Uuid::now_v7(),
             aggregate_type: "cash_movement".to_string(),
@@ -403,15 +437,109 @@ pub fn create_cash_movement(state: State<AppState>, input: CreateCashMovementInp
                 "amount": input.amount,
                 "description": input.description,
                 "createdAt": created_at,
+                "counterpartAccountId": input.counterpart_account_id,
+                "purpose": input.purpose,
             }),
             idempotency_key: format!("{id_str}:0"),
         },
     )
     .map_err(|e| e.to_string())?;
 
-    tx.commit().map_err(|e| e.to_string())?;
-
     Ok(id_str)
+}
+
+#[cfg(test)]
+mod money_tests {
+    use super::*;
+    use crate::models::CountedLineInput;
+
+    fn db() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(include_str!("../db/schema.sql")).unwrap();
+        conn
+    }
+
+    fn last_payload(conn: &Connection, aggregate: &str) -> serde_json::Value {
+        let raw: String = conn
+            .query_row(
+                "SELECT payload_json FROM outbox_event WHERE aggregate_type = ?1 ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                params![aggregate],
+                |r| r.get(0),
+            )
+            .unwrap();
+        serde_json::from_str(&raw).unwrap()
+    }
+
+    #[test]
+    fn opening_sends_where_the_handover_money_went() {
+        let mut conn = db();
+        let tx = conn.transaction().unwrap();
+        open_register_in(
+            &tx,
+            &OpenRegisterInput { employee_id: None, amount: 100.0, handover_account_id: Some("acc-owner".into()) },
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        assert_eq!(last_payload(&conn, "cash_opening")["handoverAccountId"], "acc-owner");
+    }
+
+    #[test]
+    fn cash_movement_sends_counterpart_and_purpose() {
+        let mut conn = db();
+        let tx = conn.transaction().unwrap();
+        create_cash_movement_in(
+            &tx,
+            &CreateCashMovementInput {
+                employee_id: None,
+                movement_type: "withdrawal".into(),
+                amount: 30.0,
+                description: None,
+                counterpart_account_id: Some("acc-safe".into()),
+                purpose: Some("transfer".into()),
+            },
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        let p = last_payload(&conn, "cash_movement");
+        assert_eq!(p["counterpartAccountId"], "acc-safe");
+        assert_eq!(p["purpose"], "transfer");
+    }
+
+    #[test]
+    fn closing_sends_cash_sales_of_the_shift() {
+        let mut conn = db();
+        conn.execute_batch(
+            "INSERT INTO sale (id, status, type, opened_at, closed_at) VALUES ('s1', 'closed', 'avulsa', '2026-11-18T09:00:00.000Z', '2026-11-18T09:00:00.000Z');
+             INSERT INTO sale_payment (id, sale_id, method, amount) VALUES ('p1', 's1', 'cash', 42.5), ('p2', 's1', 'pix', 10.0);",
+        )
+        .unwrap();
+        let tx = conn.transaction().unwrap();
+        close_register_in(
+            &tx,
+            &CloseRegisterInput {
+                employee_id: None,
+                note: None,
+                lines: vec![
+                    CountedLineInput { method: "cash".into(), card_brand: None, counted_amount: 42.5 },
+                    CountedLineInput { method: "pix".into(), card_brand: None, counted_amount: 10.0 },
+                ],
+            },
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        assert_eq!(last_payload(&conn, "cash_closing")["cashSales"], 42.5);
+    }
+
+    #[test]
+    fn money_accounts_list_puts_owner_first() {
+        let conn = db();
+        conn.execute_batch(
+            "INSERT INTO money_account (id, name, kind) VALUES ('b', 'Banco Inter', 'bank'), ('o', 'Dinheiro com o dono', 'owner'), ('c', 'Cofre', 'safe');",
+        )
+        .unwrap();
+        let list = list_money_accounts_in(&conn).unwrap();
+        assert_eq!(list.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), vec!["o", "c", "b"]);
+    }
 }
 
 #[cfg(test)]

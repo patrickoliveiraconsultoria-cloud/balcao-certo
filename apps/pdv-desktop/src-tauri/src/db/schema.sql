@@ -129,6 +129,14 @@ CREATE TABLE IF NOT EXISTS sale_payment (
   net_amount            REAL
 );
 
+-- Contas financeiras do painel (cofre, banco, dinheiro com o dono) — snapshot
+-- do sync, oferecidas como destino/origem na troca de turno, aporte e retirada.
+CREATE TABLE IF NOT EXISTS money_account (
+  id    TEXT PRIMARY KEY,
+  name  TEXT NOT NULL,
+  kind  TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS acquirer (
   id    TEXT PRIMARY KEY,
   name  TEXT NOT NULL

@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
-import type { CashOpening, CashSessionState, UserSession } from "../types";
+import type { CashOpening, CashSessionState, MoneyAccountOption, UserSession } from "../types";
 
 /**
  * Abertura de caixa: aparece depois do login quando não há turno aberto
@@ -22,10 +22,19 @@ export function OpenRegisterScreen({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const [accounts, setAccounts] = useState<MoneyAccountOption[]>([]);
+  const [handoverAccountId, setHandoverAccountId] = useState("");
 
   useEffect(() => {
     inputRef.current?.focus();
     inputRef.current?.select();
+    // Contas do painel (sincronizadas). Sem nenhuma, a diferença vai pro dono no backend.
+    invoke<MoneyAccountOption[]>("list_money_accounts")
+      .then((list) => {
+        setAccounts(list);
+        setHandoverAccountId(list[0]?.id ?? "");
+      })
+      .catch(() => setAccounts([]));
   }, []);
 
   const parsed = Number(amount.replace(",", "."));
@@ -42,7 +51,11 @@ export function OpenRegisterScreen({
     setError(null);
     try {
       const opening = await invoke<CashOpening>("open_register", {
-        input: { employeeId: session.id, amount: parsed },
+        input: {
+          employeeId: session.id,
+          amount: parsed,
+          handoverAccountId: differsFromSuggestion ? handoverAccountId || null : null,
+        },
       });
       onOpened(opening);
     } catch (err) {
@@ -84,6 +97,21 @@ export function OpenRegisterScreen({
               </span>
             )}
           </p>
+        )}
+
+        {differsFromSuggestion && accounts.length > 0 && (
+          <label className="stack" style={{ gap: 6 }}>
+            <span style={{ fontWeight: 600 }}>
+              {parsed < (suggestedAmount ?? 0) ? "Para onde foi a diferença?" : "De onde veio a diferença?"}
+            </span>
+            <select value={handoverAccountId} onChange={(e) => setHandoverAccountId(e.target.value)}>
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </label>
         )}
 
         {error && <p style={{ color: "var(--danger)", margin: 0 }}>{error}</p>}

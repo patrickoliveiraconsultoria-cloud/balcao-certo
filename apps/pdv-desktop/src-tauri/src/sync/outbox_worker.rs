@@ -263,6 +263,19 @@ async fn pull_catalog(
         }
     }
 
+    // Contas financeiras — snapshot completo (sem gavetas): destino/origem
+    // oferecidos na troca de turno, aporte e retirada.
+    if let Some(accounts) = body.get("moneyAccounts").and_then(|v| v.as_array()) {
+        conn.execute("DELETE FROM money_account", []).map_err(|e| e.to_string())?;
+        for a in accounts {
+            conn.execute(
+                "INSERT INTO money_account (id, name, kind) VALUES (?1, ?2, ?3)",
+                params![a["id"].as_str(), a["name"].as_str(), a["kind"].as_str()],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+
     // promotion também é snapshot completo — uma promoção desativada no
     // painel simplesmente some da lista e deixa de existir aqui.
     if let Some(promotions) = body.get("promotions").and_then(|v| v.as_array()) {
