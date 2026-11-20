@@ -1,4 +1,5 @@
 ﻿"use client";
+import { ErrorState } from "@/components/ui/States";
 
 import type { InventoryAdjustment, InventoryCount, InventoryCountItem, Product, StockAdjustmentResult } from "@pata-beer/shared-types";
 import { motion } from "framer-motion";
@@ -153,9 +154,9 @@ export default function InventoryPage() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 p-6 md:p-8">
+    <div className="page">
       <div className="flex items-center justify-between">
-        <h1 className="font-display text-2xl">Contagem de estoque</h1>
+        <h1 className="page-title">Contagem de estoque</h1>
         {!active && (
           <button onClick={handleStart} className="btn-brand">
             Nova contagem
@@ -163,7 +164,7 @@ export default function InventoryPage() {
         )}
       </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <ErrorState message={error} compact />}
 
       <motion.div className="card space-y-3 p-5" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -173,7 +174,7 @@ export default function InventoryPage() {
               type="button"
               onClick={handleZeroNegative}
               disabled={zeroing !== null}
-              className="rounded border px-3 py-1.5 text-sm text-red-700 hover:bg-red-50 disabled:opacity-50"
+              className="btn-secondary btn-sm !text-[var(--danger)]"
             >
               {zeroing === "negative" ? "Zerando..." : "Zerar estoque negativo"}
             </button>
@@ -181,7 +182,7 @@ export default function InventoryPage() {
               type="button"
               onClick={handleZeroAll}
               disabled={zeroing !== null}
-              className="rounded border px-3 py-1.5 text-sm text-red-700 hover:bg-red-50 disabled:opacity-50"
+              className="btn-secondary btn-sm !text-[var(--danger)]"
             >
               {zeroing === "all" ? "Zerando..." : "Zerar todo o estoque"}
             </button>
@@ -268,7 +269,7 @@ export default function InventoryPage() {
               </table>
             </div>
           )}
-          <button onClick={() => setAdjustments(null)} className="rounded border px-3 py-1.5 text-sm">
+          <button onClick={() => setAdjustments(null)} className="btn-secondary btn-sm">
             Ok
           </button>
         </motion.div>
@@ -294,7 +295,7 @@ export default function InventoryPage() {
               onChange={(e) => setCountedQty(e.target.value)}
               className="w-32 rounded border px-3 py-2 text-sm"
             />
-            <button type="button" onClick={handleAddItem} className="rounded border px-3 py-2 text-sm hover:bg-zinc-50">
+            <button type="button" onClick={handleAddItem} className="btn-secondary">
               Lançar
             </button>
           </div>

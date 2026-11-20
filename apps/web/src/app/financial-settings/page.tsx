@@ -1,4 +1,5 @@
 "use client";
+import { ErrorState } from "@/components/ui/States";
 
 import type { Acquirer, AcquirerFeeRule, ChartOfAccount } from "@pata-beer/shared-types";
 import { motion } from "framer-motion";
@@ -44,8 +45,8 @@ export default function FinancialSettingsPage() {
   const [tab, setTab] = useState<"chart" | "acquirers" | "closingEmail">("chart");
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 p-6 md:p-8">
-      <h1 className="font-display text-2xl">Configurações</h1>
+    <div className="page">
+      <h1 className="page-title">Configurações</h1>
 
       <div className="flex gap-2">
         <button
@@ -150,7 +151,7 @@ function ChartOfAccountsSection() {
         </button>
       </motion.form>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <ErrorState message={error} compact />}
 
       <div className="card overflow-hidden p-0">
         <table className="w-full text-sm">
@@ -285,7 +286,7 @@ function AcquirersSection() {
         </button>
       </motion.form>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <ErrorState message={error} compact />}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="card space-y-2 p-4">
@@ -335,7 +336,7 @@ function AcquirersSection() {
                   className="w-24 rounded border px-2 py-1.5 text-sm"
                   required
                 />
-                <button type="submit" disabled={savingFee} className="rounded border px-3 py-1.5 text-sm hover:bg-zinc-50">
+                <button type="submit" disabled={savingFee} className="btn-secondary btn-sm">
                   {savingFee ? "Salvando..." : "Adicionar"}
                 </button>
               </form>

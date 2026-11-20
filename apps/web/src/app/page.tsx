@@ -1,7 +1,8 @@
 "use client";
 
 import type { AccountPayableReceivable, MoneyAccount, OwnerSummary } from "@pata-beer/shared-types";
-import { useEffect, useState } from "react";
+import { CheckCircle2 } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import { useBranding } from "@/components/BrandingProvider";
 import { CashDiscrepancyCard } from "@/components/dashboard/CashDiscrepancyCard";
 import { IncompleteProductsCard } from "@/components/dashboard/IncompleteProductsCard";
@@ -13,6 +14,8 @@ import { PaymentMethodChart } from "@/components/dashboard/PaymentMethodChart";
 import { SalesLineChart } from "@/components/dashboard/SalesLineChart";
 import { TopProductsChart } from "@/components/dashboard/TopProductsChart";
 import { UpcomingAccountsCard } from "@/components/dashboard/UpcomingAccountsCard";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { CardSkeleton, ErrorState, Skeleton } from "@/components/ui/States";
 import { getAccountsSummary, getOwnerSummary, listAccounts, listMoneyAccounts, type AccountsSummary } from "@/lib/api";
 import {
   getCashDiscrepancies,
@@ -43,15 +46,24 @@ function greeting() {
   return "Boa noite";
 }
 
+interface MainData {
+  summary: DashboardSummary;
+  salesByDay: SalesByDayPoint[];
+  topProducts: TopProduct[];
+  salesByMethod: SalesByMethod[];
+  lowStock: LowStockItem[];
+  accountsSummary: AccountsSummary;
+  upcomingAccounts: AccountPayableReceivable[];
+}
+
+/**
+ * Início — responde, nesta ordem: quanto vendi (hoje/semana/mês), o que
+ * precisa de atenção agora (alertas compactos, abrem sob demanda), como as
+ * vendas andaram, e por fim dinheiro e contas.
+ */
 export default function Home() {
   const { branding } = useBranding();
-  const [summary, setSummary] = useState<DashboardSummary | null>(null);
-  const [salesByDay, setSalesByDay] = useState<SalesByDayPoint[]>([]);
-  const [topProducts, setTopProducts] = useState<TopProduct[]>([]);
-  const [salesByMethod, setSalesByMethod] = useState<SalesByMethod[]>([]);
-  const [lowStock, setLowStock] = useState<LowStockItem[]>([]);
-  const [accountsSummary, setAccountsSummary] = useState<AccountsSummary | null>(null);
-  const [upcomingAccounts, setUpcomingAccounts] = useState<AccountPayableReceivable[]>([]);
+  const [main, setMain] = useState<MainData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [discrepancies, setDiscrepancies] = useState<CashDiscrepancy[] | null>(null);
   const [negativeStock, setNegativeStock] = useState<NegativeStockItem[] | null>(null);
@@ -59,7 +71,8 @@ export default function Home() {
   const [moneyAccounts, setMoneyAccounts] = useState<MoneyAccount[] | null>(null);
   const [ownerSummary, setOwnerSummary] = useState<OwnerSummary | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setError(null);
     Promise.all([
       getSummary(),
       getSalesByDay(14),
@@ -69,26 +82,14 @@ export default function Home() {
       getAccountsSummary(),
       listAccounts({ type: "payable", status: "open" }),
     ])
-      .then(([s, byDay, products, byMethod, stock, accSummary, accounts]) => {
-        setSummary(s);
-        setSalesByDay(byDay);
-        setTopProducts(products);
-        setSalesByMethod(byMethod);
-        setLowStock(stock);
-        setAccountsSummary(accSummary);
-        setUpcomingAccounts(accounts.slice(0, 5));
-      })
-      .catch((err) => setError(err instanceof Error ? err.message : "Erro ao carregar o dashboard"));
-    // Separado do Promise.all: um alerta que falhe não pode derrubar o dashboard inteiro.
-    getCashDiscrepancies(DISCREPANCY_DAYS)
-      .then(setDiscrepancies)
-      .catch(() => setDiscrepancies(null));
-    getNegativeStock(ALERT_DAYS)
-      .then(setNegativeStock)
-      .catch(() => setNegativeStock(null));
-    getIncompleteProducts()
-      .then(setIncomplete)
-      .catch(() => setIncomplete(null));
+      .then(([summary, salesByDay, topProducts, salesByMethod, lowStock, accountsSummary, accounts]) =>
+        setMain({ summary, salesByDay, topProducts, salesByMethod, lowStock, accountsSummary, upcomingAccounts: accounts.slice(0, 5) }),
+      )
+      .catch((err) => setError(err instanceof Error ? err.message : "Erro ao carregar o painel"));
+    // Separado do Promise.all: um alerta que falhe não pode derrubar o painel inteiro.
+    getCashDiscrepancies(DISCREPANCY_DAYS).then(setDiscrepancies).catch(() => setDiscrepancies(null));
+    getNegativeStock(ALERT_DAYS).then(setNegativeStock).catch(() => setNegativeStock(null));
+    getIncompleteProducts().then(setIncomplete).catch(() => setIncomplete(null));
     Promise.all([listMoneyAccounts(), getOwnerSummary()])
       .then(([list, owner]) => {
         setMoneyAccounts(list);
@@ -97,70 +98,113 @@ export default function Home() {
       .catch(() => setMoneyAccounts(null));
   }, []);
 
+  useEffect(load, [load]);
+
   const todayRaw = new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
   const today = todayRaw.charAt(0).toUpperCase() + todayRaw.slice(1);
 
+  const alertsLoaded = discrepancies !== null && negativeStock !== null && incomplete !== null;
+  const allClear =
+    alertsLoaded && discrepancies.length === 0 && negativeStock.length === 0 && incomplete.totals.products === 0;
+
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-6 md:p-8">
-      <div>
-        <h1 className="font-display text-3xl">
-          {greeting()}, {branding?.name ?? "bem-vindo"}
-        </h1>
-        <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
-          {today}
-        </p>
-      </div>
-
-      {error && <p className="text-sm text-red-600">{error}</p>}
-
-      <CashDiscrepancyCard items={discrepancies} days={DISCREPANCY_DAYS} />
-      <NegativeStockCard items={negativeStock} days={ALERT_DAYS} />
-      <IncompleteProductsCard
-        data={incomplete}
-        onChanged={() => getIncompleteProducts().then(setIncomplete).catch(() => undefined)}
+    <div className="page">
+      <PageHeader
+        title={branding ? `${greeting()}, ${branding.name}` : <Skeleton className="h-8 w-72" />}
+        subtitle={today}
       />
-      <MoneyBalancesCard accounts={moneyAccounts} owner={ownerSummary} />
 
-      {summary && (
+      {error && <ErrorState message={error} onRetry={load} />}
+
+      {/* 1. Quanto vendi */}
+      {main ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <KpiCard
             label="Venda de hoje"
-            total={summary.today.total}
-            previousTotal={summary.today.previousTotal}
+            total={main.summary.today.total}
+            previousTotal={main.summary.today.previousTotal}
             previousLabel="ontem até esta hora"
-            changePercent={summary.today.changePercent}
-            delay={0}
+            changePercent={main.summary.today.changePercent}
           />
           <KpiCard
             label="Venda na semana"
-            total={summary.thisWeek.total}
-            previousTotal={summary.thisWeek.previousTotal}
+            total={main.summary.thisWeek.total}
+            previousTotal={main.summary.thisWeek.previousTotal}
             previousLabel="na semana passada até hoje"
-            changePercent={summary.thisWeek.changePercent}
-            delay={0.05}
+            changePercent={main.summary.thisWeek.changePercent}
           />
           <KpiCard
             label="Venda no mês"
-            total={summary.thisMonth.total}
-            previousTotal={summary.thisMonth.previousTotal}
+            total={main.summary.thisMonth.total}
+            previousTotal={main.summary.thisMonth.previousTotal}
             previousLabel="no mês passado até hoje"
-            changePercent={summary.thisMonth.changePercent}
-            delay={0.1}
+            changePercent={main.summary.thisMonth.changePercent}
           />
         </div>
+      ) : (
+        !error && (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3" aria-busy="true" aria-label="Carregando vendas">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="card-hero space-y-3 p-6">
+                <Skeleton className="h-4 w-28" />
+                <Skeleton className="h-9 w-40" />
+                <Skeleton className="h-4 w-48" />
+              </div>
+            ))}
+          </div>
+        )
       )}
 
-      <SalesLineChart data={salesByDay} />
+      {/* 2. O que precisa de atenção */}
+      {alertsLoaded && (
+        <section className="space-y-2" aria-label="Precisa de atenção">
+          {allClear ? (
+            <p className="card flex items-center gap-2 px-4 py-3 text-sm text-zinc-700">
+              <CheckCircle2 size={16} style={{ color: "var(--success)" }} aria-hidden />
+              Tudo em ordem: sem quebra de caixa, sem estoque negativo e cadastros completos.
+            </p>
+          ) : (
+            <>
+              <h2 className="section-title">Precisa de atenção</h2>
+              <CashDiscrepancyCard items={discrepancies} days={DISCREPANCY_DAYS} />
+              <NegativeStockCard items={negativeStock} days={ALERT_DAYS} />
+              <IncompleteProductsCard
+                data={incomplete}
+                onChanged={() => getIncompleteProducts().then(setIncomplete).catch(() => undefined)}
+              />
+            </>
+          )}
+        </section>
+      )}
 
+      {/* 3. Como as vendas andaram */}
+      {main ? (
+        <>
+          <SalesLineChart data={main.salesByDay} />
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <TopProductsChart data={main.topProducts} />
+            <PaymentMethodChart data={main.salesByMethod} />
+          </div>
+        </>
+      ) : (
+        !error && (
+          <>
+            <CardSkeleton height={240} />
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <CardSkeleton height={200} />
+              <CardSkeleton height={200} />
+            </div>
+          </>
+        )
+      )}
+
+      {/* 4. Dinheiro e contas */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <TopProductsChart data={topProducts} />
-        <PaymentMethodChart data={salesByMethod} />
+        <MoneyBalancesCard accounts={moneyAccounts} owner={ownerSummary} />
+        {main && <UpcomingAccountsCard summary={main.accountsSummary} upcoming={main.upcomingAccounts} />}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <LowStockCard items={lowStock} />
-        <UpcomingAccountsCard summary={accountsSummary} upcoming={upcomingAccounts} />
-      </div>
+      {main && <LowStockCard items={main.lowStock} />}
     </div>
   );
 }

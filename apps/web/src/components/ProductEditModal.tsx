@@ -227,10 +227,10 @@ export function ProductEditModal({
                 Excluir produto
               </button>
               <div className="flex gap-2">
-                <button onClick={onClose} className="rounded border px-3 py-1.5 text-sm">
+                <button onClick={onClose} className="btn-secondary btn-sm">
                   Cancelar
                 </button>
-                <button onClick={handleSave} disabled={saving} className="btn-brand text-sm">
+                <button onClick={handleSave} disabled={saving} className="btn-brand">
                   {saving ? "Salvando..." : "Salvar"}
                 </button>
               </div>

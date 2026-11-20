@@ -1,13 +1,27 @@
 @import "tailwindcss";
 
 :root {
+  /* Painel sempre claro: as telas usam cores fixas (zinc, branco) e não têm
+     versão escura — seguir o modo escuro do Windows deixava o fundo escuro
+     com cards e textos claros por cima. */
+  color-scheme: light;
+
   /* Fundo da área de conteúdo é um branco quente (não cinza frio, não
      branco estéril) — contrasta com a sidebar escura sem brigar com ela. */
   --background: #faf8f4;
   --foreground: #1a1816;
   --surface-page: #faf8f4;
   --surface-card: #ffffff;
-  --text-muted: #837e74;
+  --surface-sunken: #f4f1eb;
+  /* Texto secundário: 5,2:1 sobre o fundo (o anterior, #837e74, ficava em 3,9:1). */
+  --text-muted: #6f6a62;
+  --border: #e6e2da;
+  --border-strong: #d4cfc5;
+  --danger: #c2322f;
+  --danger-soft: #fdf0ef;
+  --warning: #9a6200;
+  --warning-soft: #fff7e0;
+  --success: #1d7a36;
   /* Overwritten at runtime from the store's branding — see BrandingProvider.
      Defaults here only matter before that fetch resolves. */
   --color-brand-primary: #141414;
@@ -22,15 +36,6 @@
   --font-display: var(--font-display-raw);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #16110a;
-    --foreground: #f1ece4;
-    --surface-page: #16110a;
-    --surface-card: #1f1a12;
-  }
-}
-
 body {
   background: var(--background);
   color: var(--foreground);
@@ -38,11 +43,28 @@ body {
 }
 
 @layer base {
+  /* Tailwind 4 desenha `border` na cor do texto (quase preto) quando não se
+     diz a cor — era isso que deixava tabelas, campos e botões com contorno
+     pesado. Padrão do painel: borda clara e quente. */
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border);
+  }
+
   input,
   select,
   textarea {
     border-radius: 8px;
+    border-color: var(--border-strong);
+    background-color: var(--surface-card);
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  input:disabled,
+  select:disabled,
+  textarea:disabled {
+    background-color: var(--surface-sunken);
   }
 
   input:focus,
@@ -55,11 +77,18 @@ body {
 
   button {
     border-radius: 8px;
-    transition: transform 0.08s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+    transition: transform 0.08s ease, box-shadow 0.15s ease, opacity 0.15s ease, background-color 0.15s ease;
   }
 
   button:active:not(:disabled) {
     transform: scale(0.98);
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  summary:focus-visible {
+    outline: 2px solid var(--color-brand-accent);
+    outline-offset: 2px;
   }
 
   table {
@@ -68,53 +97,188 @@ body {
 
   th {
     font-size: 0.72rem;
+    font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.04em;
-    color: color-mix(in srgb, var(--foreground) 55%, transparent);
+    color: var(--text-muted);
+  }
+
+  td {
+    font-variant-numeric: tabular-nums;
   }
 
   tbody tr:hover {
-    background: color-mix(in srgb, var(--color-brand-primary) 4%, transparent);
+    background: color-mix(in srgb, var(--color-brand-primary) 3%, transparent);
   }
 }
 
 @layer components {
+  /* ---- Página ---------------------------------------------------------- */
+  .page {
+    margin-inline: auto;
+    width: 100%;
+    max-width: 72rem; /* 1152px — mesma largura em todas as telas */
+    padding: 1.5rem 1rem 3rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+  }
+
+  @media (min-width: 768px) {
+    .page {
+      padding: 2rem 2rem 4rem;
+    }
+  }
+
+  .page-title {
+    font-family: var(--font-display);
+    font-size: 1.75rem;
+    line-height: 1.2;
+    color: var(--foreground);
+  }
+
+  .page-subtitle {
+    margin-top: 0.25rem;
+    font-size: 0.875rem;
+    color: var(--text-muted);
+  }
+
+  .section-title {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: #3f3c37;
+  }
+
+  .text-muted {
+    color: var(--text-muted);
+  }
+
+  /* ---- Cards ----------------------------------------------------------- */
   .card {
     background: var(--surface-card);
-    border: 1px solid color-mix(in srgb, var(--foreground) 8%, transparent);
+    border: 1px solid var(--border);
     border-radius: 14px;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 4px 14px rgba(0, 0, 0, 0.04);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 4px 14px rgba(0, 0, 0, 0.03);
   }
 
-  /* Cartão de destaque (KPI/hero) — raio maior e leve elevação no hover,
-     reservado pra conteúdo que de fato é o ponto focal da tela. */
+  /* Cartão de destaque (KPI/hero) — reservado pro ponto focal da tela. */
   .card-hero {
     background: var(--surface-card);
-    border: 1px solid color-mix(in srgb, var(--foreground) 8%, transparent);
-    border-radius: 20px;
+    border: 1px solid var(--border);
+    border-radius: 16px;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 4px 14px rgba(0, 0, 0, 0.04);
-    transition: box-shadow 0.2s ease, transform 0.2s ease;
   }
 
-  .card-hero:hover {
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.04), 0 10px 28px rgba(0, 0, 0, 0.07);
-    transform: translateY(-1px);
+  /* ---- Botões ---------------------------------------------------------- */
+  .btn-brand,
+  .btn-secondary,
+  .btn-danger,
+  .btn-ghost {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    min-height: 2.25rem;
+    padding: 0.5rem 1rem;
+    border-radius: 8px;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    white-space: nowrap;
   }
 
   .btn-brand {
     background: var(--color-brand-accent);
     color: var(--color-brand-primary);
     font-weight: 700;
-    padding: 0.5rem 1rem;
-    border-radius: 8px;
   }
 
   .btn-brand:hover:not(:disabled) {
     filter: brightness(1.06);
-    box-shadow: 0 2px 8px color-mix(in srgb, var(--color-brand-accent) 50%, transparent);
+    box-shadow: 0 2px 8px color-mix(in srgb, var(--color-brand-accent) 45%, transparent);
   }
 
-  .btn-brand:disabled {
-    opacity: 0.5;
+  .btn-secondary {
+    background: var(--surface-card);
+    color: var(--foreground);
+    border: 1px solid var(--border-strong);
   }
+
+  .btn-secondary:hover:not(:disabled) {
+    background: var(--surface-sunken);
+  }
+
+  .btn-danger {
+    background: var(--danger);
+    color: #fff;
+  }
+
+  .btn-danger:hover:not(:disabled) {
+    filter: brightness(1.08);
+  }
+
+  .btn-ghost {
+    color: #3f3c37;
+    padding-inline: 0.625rem;
+  }
+
+  .btn-ghost:hover:not(:disabled) {
+    background: var(--surface-sunken);
+  }
+
+  .btn-sm {
+    min-height: 1.875rem;
+    padding: 0.25rem 0.625rem;
+    font-size: 0.8125rem;
+  }
+
+  .btn-brand:disabled,
+  .btn-secondary:disabled,
+  .btn-danger:disabled,
+  .btn-ghost:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /* Link de ação discreto em cabeçalho de card ("ver tudo"). */
+  .link-subtle {
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  .link-subtle:hover {
+    color: var(--foreground);
+    text-decoration: underline;
+  }
+
+  /* ---- Estados --------------------------------------------------------- */
+  .skeleton {
+    border-radius: 6px;
+    background: linear-gradient(90deg, #efebe4 0%, #f7f4ef 50%, #efebe4 100%);
+    background-size: 200% 100%;
+    animation: skeleton-shimmer 1.4s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .skeleton {
+      animation: none;
+    }
+  }
+}
+
+@keyframes skeleton-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+
+/* Barra de rolagem fina na sidebar escura (a padrão do Windows destoava). */
+.sidebar-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
 }

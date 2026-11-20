@@ -1,4 +1,5 @@
 "use client";
+import { ErrorState } from "@/components/ui/States";
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -71,7 +72,7 @@ export default function LoginPage() {
           />
         </div>
 
-        {error && <p className="text-sm text-red-600">{error}</p>}
+        {error && <ErrorState message={error} compact />}
 
         <button type="submit" disabled={loading} className="btn-brand w-full">
           {loading ? "Entrando..." : "Entrar"}

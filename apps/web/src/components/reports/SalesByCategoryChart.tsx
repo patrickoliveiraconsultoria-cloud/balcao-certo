@@ -21,7 +21,7 @@ function CustomTooltip({ active, payload }: { active?: boolean; payload?: { payl
 export function SalesByCategoryChart({ data }: { data: SalesByCategory[] }) {
   return (
     <motion.div className="card p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }}>
-      <h3 className="mb-4 text-sm font-semibold text-zinc-600">Vendas por categoria</h3>
+      <h3 className="section-title mb-4">Vendas por categoria</h3>
       {data.length === 0 ? (
         <p className="py-8 text-center text-sm text-zinc-500">Sem vendas no período.</p>
       ) : (

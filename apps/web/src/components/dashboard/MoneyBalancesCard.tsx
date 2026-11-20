@@ -20,8 +20,8 @@ export function MoneyBalancesCard({ accounts, owner }: { accounts: MoneyAccount[
   return (
     <motion.div className="card space-y-3 p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }}>
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-zinc-600">Saldos</h3>
-        <Link href="/money-accounts" className="text-xs text-zinc-400 hover:text-zinc-700">
+        <h3 className="section-title">Saldos</h3>
+        <Link href="/money-accounts" className="link-subtle">
           contas e saldos
         </Link>
       </div>
@@ -40,7 +40,7 @@ export function MoneyBalancesCard({ accounts, owner }: { accounts: MoneyAccount[
         </Link>
       )}
 
-      <ul className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+      <ul className="space-y-1.5 text-sm">
         {active.map((a) => (
           <li key={a.id} className="flex justify-between gap-3">
             <span className="text-zinc-600">{a.name}</span>

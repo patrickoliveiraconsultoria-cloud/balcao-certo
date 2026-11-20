@@ -1,4 +1,5 @@
 "use client";
+import { ErrorState } from "@/components/ui/States";
 
 import { brl, pct } from "@/lib/format";
 import type { Product, Promotion } from "@pata-beer/shared-types";
@@ -104,8 +105,8 @@ export default function PromotionsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 p-6 md:p-8">
-      <h1 className="font-display text-2xl">Promoções</h1>
+    <div className="page">
+      <h1 className="page-title">Promoções</h1>
       <p className="text-sm text-zinc-500">
         O preço já sai aplicado no PDV na hora da venda, dentro do prazo cadastrado — sem precisar mudar o cadastro do produto.
       </p>
@@ -178,7 +179,7 @@ export default function PromotionsPage() {
         </button>
       </motion.form>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <ErrorState message={error} compact />}
 
       <div className="card overflow-hidden p-0">
         <table className="w-full text-sm">

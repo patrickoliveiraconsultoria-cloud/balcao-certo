@@ -1,4 +1,5 @@
 "use client";
+import { ErrorState, Skeleton } from "@/components/ui/States";
 import { brl, pct } from "@/lib/format";
 
 import type { Supplier } from "@pata-beer/shared-types";
@@ -84,6 +85,8 @@ export default function ReportsPage() {
   const [purchasesBySupplier, setPurchasesBySupplier] = useState<PurchasesBySupplierRow[]>([]);
   const [tab, setTab] = useState<(typeof TABS)[number]["value"]>("vendas");
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
   const [exporting, setExporting] = useState<"excel" | "pdf" | null>(null);
 
   function exportData() {
@@ -118,6 +121,7 @@ export default function ReportsPage() {
 
   useEffect(() => {
     const period = { from, to };
+    setLoading(true);
     Promise.all([
       getSalesSummaryReport(period),
       getSalesByEmployee(period),
@@ -151,14 +155,15 @@ export default function ReportsPage() {
         setPurchasesBySupplier(purchases);
         setError(null);
       })
-      .catch((err) => setError(err instanceof Error ? err.message : "Erro ao carregar relatórios"));
+      .catch((err) => setError(err instanceof Error ? err.message : "Erro ao carregar relatórios"))
+      .finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [from, to, supplierFilter]);
+  }, [from, to, supplierFilter, reloadKey]);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-6 md:p-8">
+    <div className="page">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-display text-2xl">Relatórios</h1>
+        <h1 className="page-title">Relatórios</h1>
         <div className="flex items-center gap-2 text-sm">
           <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="rounded border px-3 py-2" />
           <span className="text-zinc-400">até</span>
@@ -167,7 +172,7 @@ export default function ReportsPage() {
             type="button"
             onClick={handleExportExcel}
             disabled={exporting !== null}
-            className="flex items-center gap-1.5 rounded border px-3 py-2 hover:bg-zinc-50 disabled:opacity-50"
+            className="btn-secondary"
           >
             <FileSpreadsheet size={15} />
             {exporting === "excel" ? "Gerando..." : "Excel"}
@@ -176,7 +181,7 @@ export default function ReportsPage() {
             type="button"
             onClick={handleExportPdf}
             disabled={exporting !== null}
-            className="flex items-center gap-1.5 rounded border px-3 py-2 hover:bg-zinc-50 disabled:opacity-50"
+            className="btn-secondary"
           >
             <FileText size={15} />
             {exporting === "pdf" ? "Gerando..." : "PDF"}
@@ -198,13 +203,14 @@ export default function ReportsPage() {
         ))}
       </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <ErrorState message={error} onRetry={() => setReloadKey((k) => k + 1)} />}
 
       {tab === "vendas" && (
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <StatTile
               label="Faturamento no período"
+              loading={loading}
               value={`${brl((summary?.total ?? 0))}`}
               comparison={
                 summary?.changePercent == null
@@ -212,8 +218,8 @@ export default function ReportsPage() {
                   : `${summary.changePercent > 0 ? "+" : ""}${pct(summary.changePercent)} · ${brl(summary.previousTotal)} no período anterior`
               }
             />
-            <StatTile label="Vendas" value={String(summary?.saleCount ?? 0)} />
-            <StatTile label="Ticket médio" value={`${brl((summary?.averageTicket ?? 0))}`} />
+            <StatTile loading={loading} label="Vendas" value={(summary?.saleCount ?? 0).toLocaleString("pt-BR")} />
+            <StatTile loading={loading} label="Ticket médio" value={`${brl((summary?.averageTicket ?? 0))}`} />
           </div>
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -545,16 +551,20 @@ export default function ReportsPage() {
   );
 }
 
-function StatTile({ label, value, comparison }: { label: string; value: string; comparison?: string }) {
+function StatTile({ label, value, comparison, loading = false }: { label: string; value: string; comparison?: string; loading?: boolean }) {
   return (
-    <motion.div className="card-hero p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+    <motion.div className="card-hero p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} aria-busy={loading}>
       <p className="text-sm" style={{ color: "var(--text-muted)" }}>
         {label}
       </p>
-      <p className="font-display mt-1 text-3xl" style={{ color: "var(--color-brand-primary)" }}>
-        {value}
-      </p>
-      {comparison && (
+      {loading ? (
+        <Skeleton className="mt-2 h-8 w-36" />
+      ) : (
+        <p className="font-display mt-1 text-3xl tabular-nums" style={{ color: "var(--color-brand-primary)" }}>
+          {value}
+        </p>
+      )}
+      {comparison && !loading && (
         <p className="mt-2 text-sm font-medium" style={{ color: "var(--text-muted)" }}>
           {comparison}
         </p>

@@ -1,4 +1,5 @@
 ﻿"use client";
+import { ErrorState } from "@/components/ui/States";
 
 import { useEffect, useState } from "react";
 import { createEmployee, listEmployees, type Employee } from "@/lib/api";
@@ -39,8 +40,8 @@ export default function EmployeesPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 p-6 md:p-8">
-      <h1 className="font-display text-2xl">Funcionários</h1>
+    <div className="page">
+      <h1 className="page-title">Funcionários</h1>
 
       <form onSubmit={handleCreate} className="card grid grid-cols-2 gap-3 p-5">
         <input placeholder="Nome" value={name} onChange={(e) => setName(e.target.value)} className="rounded border px-3 py-2" required />
@@ -64,7 +65,7 @@ export default function EmployeesPage() {
         </button>
       </form>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <ErrorState message={error} compact />}
 
       <div className="card overflow-hidden p-0">
         <table className="w-full">

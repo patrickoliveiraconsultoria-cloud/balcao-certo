@@ -1,4 +1,5 @@
 "use client";
+import { ErrorState } from "@/components/ui/States";
 import { brl, pct } from "@/lib/format";
 
 import type { Product, PurchaseImportPreview, Supplier } from "@pata-beer/shared-types";
@@ -155,8 +156,8 @@ export default function PurchasesPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 p-6 md:p-8">
-      <h1 className="font-display text-2xl">Compras</h1>
+    <div className="page">
+      <h1 className="page-title">Compras</h1>
 
       <div className="card space-y-3 p-5">
         <h2 className="font-medium">Lançar nota por foto ou PDF</h2>
@@ -311,7 +312,7 @@ export default function PurchasesPage() {
           </button>
         </div>
 
-        {error && <p className="text-sm text-red-600">{error}</p>}
+        {error && <ErrorState message={error} compact />}
         {success && <p className="text-sm text-green-700">{success}</p>}
       </form>
 

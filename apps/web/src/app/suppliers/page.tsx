@@ -1,4 +1,5 @@
 ﻿"use client";
+import { ErrorState } from "@/components/ui/States";
 
 import type { Supplier } from "@pata-beer/shared-types";
 import { motion } from "framer-motion";
@@ -120,8 +121,8 @@ export default function SuppliersPage() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 p-6 md:p-8">
-      <h1 className="font-display text-2xl">Fornecedores</h1>
+    <div className="page">
+      <h1 className="page-title">Fornecedores</h1>
 
       <motion.form
         onSubmit={handleCreate}
@@ -142,7 +143,7 @@ export default function SuppliersPage() {
             onClick={handleLookupCnpj}
             disabled={lookingUp}
             title="Buscar dados pelo CNPJ (Receita Federal)"
-            className="flex items-center gap-1 rounded border px-3 py-2 text-sm hover:bg-zinc-50"
+            className="btn-secondary"
           >
             <Search size={14} /> {lookingUp ? "Buscando..." : "Buscar"}
           </button>
@@ -176,7 +177,7 @@ export default function SuppliersPage() {
         </p>
       </motion.form>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <ErrorState message={error} compact />}
 
       <div className="card space-y-3 p-5">
         <input

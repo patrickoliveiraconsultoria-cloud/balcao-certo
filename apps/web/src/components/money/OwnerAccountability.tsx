@@ -212,7 +212,7 @@ export function OwnerAccountability({
             </label>
           )}
           <div className="sm:col-span-2">
-            <button type="submit" disabled={saving || !(value > 0)} className="btn-brand rounded px-4 py-1.5 text-sm disabled:opacity-50">
+            <button type="submit" disabled={saving || !(value > 0)} className="btn-brand btn-sm">
               {saving ? "Salvando..." : "Registrar"}
             </button>
           </div>

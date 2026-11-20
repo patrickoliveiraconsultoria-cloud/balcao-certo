@@ -109,7 +109,7 @@ export function TransferForm({ accounts, onDone }: { accounts: MoneyAccount[]; o
       </div>
 
       <div className="flex items-center gap-3">
-        <button type="submit" disabled={saving || !(value > 0)} className="btn-brand rounded px-4 py-1.5 text-sm disabled:opacity-50">
+        <button type="submit" disabled={saving || !(value > 0)} className="btn-brand btn-sm">
           {saving ? "Salvando..." : mode === "transfer" ? "Transferir" : "Lançar acerto"}
         </button>
         {error && <p className="text-sm text-red-600">{error}</p>}

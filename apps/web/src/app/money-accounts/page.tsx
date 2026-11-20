@@ -1,4 +1,5 @@
 "use client";
+import { ErrorState } from "@/components/ui/States";
 
 import type { MoneyAccount, MoneyAccountKind, MoneyMovement, OwnerSummary } from "@pata-beer/shared-types";
 import { ChevronDown, ChevronRight } from "lucide-react";
@@ -95,15 +96,15 @@ export default function MoneyAccountsPage() {
   const total = accounts.filter((a) => a.active).reduce((sum, a) => sum + a.balance, 0);
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 p-6 md:p-8">
+    <div className="page">
       <div>
-        <h1 className="font-display text-2xl">Contas e saldos</h1>
+        <h1 className="page-title">Contas e saldos</h1>
         <p className="mt-1 text-sm text-zinc-500">
           Onde está o dinheiro da loja. Gavetas são atualizadas a cada fechamento de caixa sincronizado.
         </p>
       </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <ErrorState message={error} compact />}
 
       {owner && <OwnerAccountability summary={owner} accounts={accounts} onChanged={refresh} />}
 
@@ -222,7 +223,7 @@ export default function MoneyAccountsPage() {
           <input type="number" step="0.01" value={form.openingBalance} onChange={(e) => setForm({ ...form, openingBalance: e.target.value })} className="rounded border px-3 py-2 text-sm" />
         </label>
         <div className="flex items-end">
-          <button type="submit" disabled={saving || !form.name.trim()} className="btn-brand w-full rounded px-4 py-2 text-sm disabled:opacity-50">
+          <button type="submit" disabled={saving || !form.name.trim()} className="btn-brand w-full">
             {saving ? "Criando..." : "Criar conta"}
           </button>
         </div>

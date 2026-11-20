@@ -1,4 +1,5 @@
 ﻿"use client";
+import { ErrorState } from "@/components/ui/States";
 
 import { motion } from "framer-motion";
 import { useEffect, useState } from "react";
@@ -35,8 +36,8 @@ export default function TerminalsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 p-6 md:p-8">
-      <h1 className="font-display text-2xl">Terminais (caixas)</h1>
+    <div className="page">
+      <h1 className="page-title">Terminais (caixas)</h1>
 
       <form onSubmit={handleCreate} className="card flex gap-2 p-5">
         <input
@@ -51,7 +52,7 @@ export default function TerminalsPage() {
         </button>
       </form>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <ErrorState message={error} compact />}
 
       {created && (
         <motion.div

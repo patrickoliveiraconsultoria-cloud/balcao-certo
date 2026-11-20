@@ -127,7 +127,7 @@ export function ClosingEmailSection() {
             placeholder="email@exemplo.com"
             className="min-w-56 flex-1 rounded border px-3 py-1.5 text-sm"
           />
-          <button type="submit" className="rounded border px-3 py-1.5 text-sm hover:bg-zinc-50">
+          <button type="submit" className="btn-secondary btn-sm">
             Adicionar
           </button>
         </form>
@@ -137,7 +137,7 @@ export function ClosingEmailSection() {
             type="button"
             onClick={save}
             disabled={!dirty || busy !== null}
-            className="btn-brand rounded px-4 py-1.5 text-sm disabled:opacity-50"
+            className="btn-brand btn-sm"
           >
             {busy === "save" ? "Salvando..." : "Salvar"}
           </button>

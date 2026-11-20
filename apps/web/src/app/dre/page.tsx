@@ -1,4 +1,5 @@
 "use client";
+import { ErrorState } from "@/components/ui/States";
 
 import { motion } from "framer-motion";
 import { useEffect, useState } from "react";
@@ -21,13 +22,13 @@ export default function DrePage() {
   }, [month]);
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6 p-6 md:p-8">
+    <div className="page">
       <div className="flex items-center justify-between">
-        <h1 className="font-display text-2xl">DRE — fechamento do mês</h1>
+        <h1 className="page-title">DRE — fechamento do mês</h1>
         <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="rounded border px-3 py-2 text-sm" />
       </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <ErrorState message={error} compact />}
 
       {dre && (
         <motion.div className="card-hero space-y-1 p-6" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>

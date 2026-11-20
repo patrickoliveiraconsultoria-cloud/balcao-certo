@@ -1,4 +1,5 @@
 "use client";
+import { ErrorState } from "@/components/ui/States";
 
 import { motion } from "framer-motion";
 import { ChevronDown, ChevronRight } from "lucide-react";
@@ -58,8 +59,8 @@ export default function AuditPage() {
   }, [entityType, from, to]);
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 p-6 md:p-8">
-      <h1 className="font-display text-2xl">Auditoria</h1>
+    <div className="page">
+      <h1 className="page-title">Auditoria</h1>
       <p className="text-sm text-zinc-500">
         Histórico de alterações feitas no painel — criação, edição e exclusão de cadastros e lançamentos financeiros.
       </p>
@@ -78,7 +79,7 @@ export default function AuditPage() {
         <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="rounded border px-3 py-2 text-sm" />
       </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <ErrorState message={error} compact />}
 
       <div className="card overflow-hidden p-0">
         <table className="w-full text-sm">

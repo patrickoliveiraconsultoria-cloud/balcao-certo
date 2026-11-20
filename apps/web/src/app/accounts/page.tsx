@@ -1,4 +1,5 @@
 "use client";
+import { ErrorState } from "@/components/ui/States";
 import { brl } from "@/lib/format";
 
 import type { AccountPayableReceivable, AccountTransaction, ChartOfAccount, Customer, MoneyAccount, RecurringExpense, Supplier } from "@pata-beer/shared-types";
@@ -325,8 +326,8 @@ export default function AccountsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 p-6 md:p-8">
-      <h1 className="font-display text-2xl">Contas a Pagar / Receber</h1>
+    <div className="page">
+      <h1 className="page-title">Contas a pagar e receber</h1>
 
       {summary && (
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
@@ -340,7 +341,7 @@ export default function AccountsPage() {
       <motion.div className="card space-y-3 p-5" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
         <div className="flex items-center justify-between">
           <h2 className="font-medium">Contas avulsas</h2>
-          <button type="button" onClick={() => setShowNewAccountForm((v) => !v)} className="rounded border px-3 py-1.5 text-sm hover:bg-zinc-50">
+          <button type="button" onClick={() => setShowNewAccountForm((v) => !v)} className="btn-secondary btn-sm">
             {showNewAccountForm ? "Cancelar" : "+ Nova conta"}
           </button>
         </div>
@@ -423,14 +424,14 @@ export default function AccountsPage() {
                 <select
                   value={newChartGroup}
                   onChange={(e) => setNewChartGroup(e.target.value as typeof newChartGroup)}
-                  className="rounded border px-3 py-1.5 text-sm"
+                  className="btn-secondary btn-sm"
                 >
                   <option value="fixed_expense">Despesa fixa</option>
                   <option value="variable_expense">Despesa variável</option>
                   <option value="cogs">Custo de mercadoria</option>
                   <option value="revenue">Receita</option>
                 </select>
-                <button type="button" onClick={handleCreateChart} className="btn-brand rounded px-3 py-1.5 text-sm">
+                <button type="button" onClick={handleCreateChart} className="btn-brand btn-sm">
                   Criar categoria
                 </button>
               </div>
@@ -465,7 +466,7 @@ export default function AccountsPage() {
                   <select
                     value={newPaidAccountId}
                     onChange={(e) => setNewPaidAccountId(e.target.value)}
-                    className="rounded border px-3 py-1.5 text-sm"
+                    className="btn-secondary btn-sm"
                     required
                   >
                     <option value="">{newType === "receivable" ? "Entrou em qual conta..." : "Saiu de qual conta..."}</option>
@@ -475,7 +476,7 @@ export default function AccountsPage() {
                       </option>
                     ))}
                   </select>
-                  <select value={newPaidMethod} onChange={(e) => setNewPaidMethod(e.target.value)} className="rounded border px-3 py-1.5 text-sm">
+                  <select value={newPaidMethod} onChange={(e) => setNewPaidMethod(e.target.value)} className="btn-secondary btn-sm">
                     {PAYMENT_METHOD_OPTIONS.map((m) => (
                       <option key={m.value} value={m.value}>
                         {m.label}
@@ -497,7 +498,7 @@ export default function AccountsPage() {
           <h2 className="flex items-center gap-2 font-medium">
             <Repeat size={16} /> Despesas fixas recorrentes
           </h2>
-          <button type="button" onClick={() => setShowRecurringForm((v) => !v)} className="rounded border px-3 py-1.5 text-sm hover:bg-zinc-50">
+          <button type="button" onClick={() => setShowRecurringForm((v) => !v)} className="btn-secondary btn-sm">
             {showRecurringForm ? "Cancelar" : "+ Nova recorrente"}
           </button>
         </div>
@@ -590,7 +591,7 @@ export default function AccountsPage() {
         />
       </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <ErrorState message={error} compact />}
 
       <div className="flex justify-end">
         <button
@@ -761,7 +762,7 @@ export default function AccountsPage() {
               riscado — nada é apagado.
             </p>
             <div className="flex gap-2">
-              <button type="button" onClick={confirmReverse} disabled={reversingBusy} className="flex-1 rounded bg-red-600 px-3 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50">
+              <button type="button" onClick={confirmReverse} disabled={reversingBusy} className="btn-danger flex-1">
                 {reversingBusy ? "Estornando..." : "Estornar"}
               </button>
               <button type="button" onClick={() => setReversing(null)} className="flex-1 rounded border px-3 py-2">

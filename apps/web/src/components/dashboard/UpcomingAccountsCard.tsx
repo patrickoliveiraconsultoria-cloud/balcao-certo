@@ -27,8 +27,8 @@ export function UpcomingAccountsCard({ summary, upcoming }: { summary: AccountsS
   return (
     <motion.div className="card p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, delay: 0.4 }}>
       <div className="mb-4 flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-zinc-600">Contas a vencer</h3>
-        <Link href="/accounts" className="text-xs text-zinc-400 hover:text-zinc-700">
+        <h3 className="section-title">Contas a vencer</h3>
+        <Link href="/accounts" className="link-subtle">
           ver tudo
         </Link>
       </div>
@@ -40,7 +40,7 @@ export function UpcomingAccountsCard({ summary, upcoming }: { summary: AccountsS
       )}
 
       {upcoming.length === 0 ? (
-        <p className="py-6 text-center text-sm text-zinc-500">Nenhuma conta a vencer nos próximos dias. 🎉</p>
+        <p className="py-6 text-center text-sm text-zinc-500">Nenhuma conta a vencer nos próximos dias.</p>
       ) : (
         <ul className="space-y-2">
           {upcoming.map((a) => {

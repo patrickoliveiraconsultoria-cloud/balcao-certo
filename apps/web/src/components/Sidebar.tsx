@@ -8,12 +8,12 @@ import {
   History,
   Landmark,
   LayoutDashboard,
-  MessageCircle,
   PiggyBank,
   Monitor,
   Package,
   PieChart,
   ReceiptText,
+  ShoppingCart,
   Settings,
   Tag,
   Truck,
@@ -44,18 +44,17 @@ const SECTIONS: { label: string; items: { href: string; label: string; icon: typ
     items: [
       { href: "/suppliers", label: "Fornecedores", icon: Truck },
       { href: "/purchases", label: "Compras", icon: ReceiptText },
-      { href: "/purchase-suggestions", label: "Sugestão de pedido", icon: MessageCircle },
+      { href: "/purchase-suggestions", label: "Sugestão de pedido", icon: ShoppingCart },
     ],
   },
   {
     label: "Financeiro",
     items: [
       { href: "/money-accounts", label: "Contas e saldos", icon: PiggyBank },
-      { href: "/accounts", label: "Contas a pagar/receber", icon: Wallet },
+      { href: "/accounts", label: "Contas a pagar e receber", icon: Wallet },
       { href: "/reconciliation", label: "Conciliação", icon: Landmark },
       { href: "/dre", label: "DRE", icon: PieChart },
       { href: "/reports", label: "Relatórios", icon: BarChart3 },
-      { href: "/financial-settings", label: "Configurações", icon: Settings },
     ],
   },
   {
@@ -64,6 +63,7 @@ const SECTIONS: { label: string; items: { href: string; label: string; icon: typ
       { href: "/terminals", label: "Terminais", icon: Monitor },
       { href: "/employees", label: "Funcionários", icon: Users },
       { href: "/audit", label: "Auditoria", icon: History },
+      { href: "/financial-settings", label: "Configurações", icon: Settings },
     ],
   },
 ];
@@ -81,8 +81,9 @@ export function Sidebar({
   const pathname = usePathname();
 
   return (
+    <div className="relative h-full">
     <div
-      className={`relative flex h-full flex-col gap-1 overflow-y-auto py-5 transition-[width] duration-200 ${collapsed ? "w-16 px-2" : "w-64 px-3"}`}
+      className={`sidebar-scroll flex h-full flex-col gap-1 overflow-x-hidden overflow-y-auto py-5 transition-[width] duration-200 ${collapsed ? "w-16 px-2" : "w-64 px-3"}`}
       style={{ background: "var(--color-brand-primary)" }}
     >
       <Link
@@ -112,7 +113,7 @@ export function Sidebar({
         {SECTIONS.map((section, i) => (
           <div key={i} className="flex flex-col gap-0.5">
             {section.label && !collapsed && (
-              <p className="px-3 pb-1 text-[11px] font-medium text-white/35" style={{ letterSpacing: "0.03em" }}>
+              <p className="px-3 pb-1 text-[11px] font-medium uppercase text-white/45" style={{ letterSpacing: "0.03em" }}>
                 {section.label}
               </p>
             )}
@@ -125,9 +126,10 @@ export function Sidebar({
                   href={item.href}
                   onClick={onNavigate}
                   title={collapsed ? item.label : undefined}
+                  aria-current={active ? "page" : undefined}
                   className={`relative flex items-center gap-2.5 rounded-lg py-2 text-sm font-medium transition-colors ${
                     collapsed ? "justify-center px-0" : "px-3"
-                  }`}
+                  } ${active ? "" : "hover:bg-white/5 hover:!text-white"}`}
                   style={
                     active
                       ? { background: "color-mix(in srgb, white 10%, transparent)", color: "var(--color-brand-accent)" }
@@ -148,6 +150,7 @@ export function Sidebar({
           </div>
         ))}
       </nav>
+    </div>
 
       {onToggleCollapse && (
         <button

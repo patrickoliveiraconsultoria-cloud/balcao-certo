@@ -1,4 +1,5 @@
 "use client";
+import { ErrorState } from "@/components/ui/States";
 import { brl } from "@/lib/format";
 
 import type { ImportedProductRow, Product, ProductCategory } from "@pata-beer/shared-types";
@@ -210,8 +211,8 @@ export default function ProductsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-8 p-6 md:p-8">
-      <h1 className="font-display text-2xl">Produtos</h1>
+    <div className="page">
+      <h1 className="page-title">Produtos</h1>
 
       <form onSubmit={handleCreate} className="card grid grid-cols-2 gap-3 p-5 sm:grid-cols-6">
         <input
@@ -387,7 +388,7 @@ export default function ProductsPage() {
           className="w-full rounded border px-3 py-2"
         />
 
-        {error && <p className="text-sm text-red-600">{error}</p>}
+        {error && <ErrorState message={error} compact />}
 
         {selectedIds.length > 0 && (
           <div className="flex items-center justify-between rounded border border-red-200 bg-red-50 px-3 py-2 text-sm">

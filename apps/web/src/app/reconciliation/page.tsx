@@ -1,4 +1,5 @@
 "use client";
+import { ErrorState } from "@/components/ui/States";
 import { brl } from "@/lib/format";
 
 import type { AcquirerSettlementImportResult, BankImportResult } from "@pata-beer/shared-types";
@@ -22,8 +23,8 @@ export default function ReconciliationPage() {
   const [tab, setTab] = useState<"banco" | "adquirente">("banco");
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 p-6 md:p-8">
-      <h1 className="font-display text-2xl">Conciliação</h1>
+    <div className="page">
+      <h1 className="page-title">Conciliação</h1>
 
       <div className="flex gap-2">
         <button onClick={() => setTab("banco")} className={`rounded px-3 py-1.5 text-sm ${tab === "banco" ? "btn-brand" : "border hover:bg-zinc-50"}`}>
@@ -118,7 +119,7 @@ function BankReconciliationSection() {
         {importing && <p className="text-sm text-zinc-500">Processando extrato...</p>}
       </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <ErrorState message={error} compact />}
 
       {result && (
         <>
@@ -325,7 +326,7 @@ function AcquirerReconciliationSection() {
         {importing && <p className="text-sm text-zinc-500">Processando extrato...</p>}
       </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <ErrorState message={error} compact />}
 
       {result && (
         <>

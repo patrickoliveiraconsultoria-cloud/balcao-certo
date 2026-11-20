@@ -1,4 +1,5 @@
 ﻿"use client";
+import { ErrorState } from "@/components/ui/States";
 
 import type { Product, ProductCategory, Supplier } from "@pata-beer/shared-types";
 import { motion } from "framer-motion";
@@ -91,9 +92,9 @@ export default function PurchaseSuggestionsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 p-6 md:p-8">
+    <div className="page">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-display text-2xl">Sugestão de Pedido de Compra</h1>
+        <h1 className="page-title">Sugestão de pedido</h1>
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-zinc-500">Período de análise:</span>
           <select value={days} onChange={(e) => setDays(Number(e.target.value))} className="rounded border px-3 py-2">
@@ -145,7 +146,7 @@ export default function PurchaseSuggestionsPage() {
           type="button"
           onClick={saveCycle}
           disabled={savingCycle || Number(cycleInput) === cycleDays}
-          className="rounded border px-3 py-1.5 hover:bg-zinc-50 disabled:opacity-50"
+          className="btn-secondary btn-sm"
         >
           {savingCycle ? "Salvando..." : "Salvar"}
         </button>
@@ -157,7 +158,7 @@ export default function PurchaseSuggestionsPage() {
         dá pra comparar a variação de um período pro outro.
       </p>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <ErrorState message={error} compact />}
       {loading && <p className="text-sm text-zinc-500">Calculando...</p>}
 
       {groupedBySupplier.length === 0 && !loading ? (
@@ -173,7 +174,7 @@ export default function PurchaseSuggestionsPage() {
                 href={whatsappLink(supplierName, items)}
                 target="_blank"
                 rel="noreferrer"
-                className="btn-brand flex items-center gap-1.5 text-sm"
+                className="btn-brand"
               >
                 <MessageCircle size={15} /> Enviar por WhatsApp
               </a>

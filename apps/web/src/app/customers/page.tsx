@@ -1,4 +1,5 @@
 "use client";
+import { ErrorState } from "@/components/ui/States";
 
 import { brl } from "@/lib/format";
 import type { Customer, CustomerLedgerEntry } from "@pata-beer/shared-types";
@@ -124,8 +125,8 @@ export default function CustomersPage() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 p-6 md:p-8">
-      <h1 className="font-display text-2xl">Clientes</h1>
+    <div className="page">
+      <h1 className="page-title">Clientes</h1>
 
       <motion.form
         onSubmit={handleCreate}
@@ -157,7 +158,7 @@ export default function CustomersPage() {
         </button>
       </motion.form>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <ErrorState message={error} compact />}
 
       <div className="card space-y-3 p-5">
         <input

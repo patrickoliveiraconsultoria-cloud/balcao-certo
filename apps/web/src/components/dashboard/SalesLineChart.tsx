@@ -37,7 +37,7 @@ export function SalesLineChart({ data }: { data: SalesByDayPoint[] }) {
   return (
     <motion.div className="card p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, delay: 0.15 }}>
       <div className="mb-4 flex items-baseline justify-between gap-3">
-        <h3 className="text-sm font-semibold text-zinc-600">Vendas por dia — últimos {data.length} dias</h3>
+        <h3 className="section-title">Vendas por dia — últimos {data.length} dias</h3>
         <span className="text-xs tabular-nums" style={{ color: "var(--text-muted)" }}>
           total {brl(total)}
         </span>
