@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Fragment, useEffect, useState } from "react";
 import { METHOD_LABELS, paymentLabel } from "../components/PaymentPanel";
 import type { ClosedSale, PaymentInput } from "../types";
+import { brl } from "../format";
 
 type Scope = "shift" | "today";
 
@@ -10,7 +11,7 @@ const SCOPES: { value: Scope; label: string; hint: string }[] = [
   { value: "today", label: "Hoje", hint: "Todas as vendas fechadas hoje, de todos os turnos." },
 ];
 
-const fmt = (n: number) => `R$ ${n.toFixed(2)}`;
+const fmt = brl;
 const time = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
 /**

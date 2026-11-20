@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import type { AcquirerFeeInfo, CardBrand, CustomerSummary, PaymentInput } from "../types";
 import { IconCard, IconCash, IconPix, IconUser } from "./Icons";
+import { brl } from "../format";
 
 export const PAYMENT_METHODS: {
   value: PaymentInput["method"];
@@ -144,7 +145,7 @@ export function PaymentPanel({
     }
 
     if (amt > remaining + 0.005) {
-      setPendingAmountError(`Valor maior que o restante (R$ ${remaining.toFixed(2)})`);
+      setPendingAmountError(`Valor maior que o restante (${brl(remaining)})`);
       return;
     }
 
@@ -219,7 +220,7 @@ export function PaymentPanel({
     <div className="stack">
       <div className="row" style={{ justifyContent: "space-between" }}>
         <h3>Pagamento</h3>
-        <span style={{ color: "var(--text-muted)", fontSize: "0.85rem" }}>Falta: R$ {remaining.toFixed(2)}</span>
+        <span style={{ color: "var(--text-muted)", fontSize: "0.85rem" }}>Falta: {brl(remaining)}</span>
       </div>
 
       {pendingStep === "amount" ? (
@@ -255,7 +256,7 @@ export function PaymentPanel({
       ) : pendingStep === "brand" ? (
         <div className="stack">
           <p style={{ margin: 0, fontWeight: 600 }}>
-            Bandeira — {pendingMethod === "debit" ? "Débito" : "Crédito"} · R$ {Number(pendingAmountInput).toFixed(2)}
+            Bandeira — {pendingMethod === "debit" ? "Débito" : "Crédito"} · {brl(Number(pendingAmountInput))}
           </p>
           <div className="row" style={{ flexWrap: "wrap" }}>
             {CARD_BRANDS.map((b) => (
@@ -271,7 +272,7 @@ export function PaymentPanel({
       ) : pendingStep === "fiado" ? (
         <div className="stack">
           <p style={{ margin: 0, fontWeight: 600 }}>
-            Fiado — cliente ou funcionário · R$ {Number(pendingAmountInput).toFixed(2)}
+            Fiado — cliente ou funcionário · {brl(Number(pendingAmountInput))}
           </p>
           <input
             placeholder="Buscar nome..."
@@ -293,7 +294,7 @@ export function PaymentPanel({
                     {c.name}
                     {c.employeeUserId ? " (funcionário)" : ""}
                   </span>
-                  <span style={{ color: "var(--text-muted)" }}>saldo R$ {c.balanceCached.toFixed(2)}</span>
+                  <span style={{ color: "var(--text-muted)" }}>saldo {brl(c.balanceCached)}</span>
                 </button>
               ))}
             </div>
@@ -322,7 +323,7 @@ export function PaymentPanel({
       {lastChange !== null && (
         <div className="card" style={{ background: "var(--surface-muted)", textAlign: "center" }}>
           <span style={{ color: "var(--text-muted)" }}>Troco: </span>
-          <strong style={{ fontSize: "1.3rem", color: "var(--brand-primary)" }}>R$ {lastChange.toFixed(2)}</strong>
+          <strong style={{ fontSize: "1.3rem", color: "var(--brand-primary)" }}>{brl(lastChange)}</strong>
         </div>
       )}
 
@@ -335,7 +336,7 @@ export function PaymentPanel({
                 {p.method === "on_account" && fiadoCustomer ? ` · ${fiadoCustomer.name}` : ""}
               </span>
               <span className="row" style={{ gap: 8 }}>
-                <span style={{ fontWeight: 600 }}>R$ {p.amount.toFixed(2)}</span>
+                <span style={{ fontWeight: 600 }}>{brl(p.amount)}</span>
                 <button className="btn-ghost" onClick={() => removePayment(i)}>
                   ✕
                 </button>
@@ -361,7 +362,7 @@ export function PaymentPanel({
           />
           {splitPeople > 1 && (
             <span>
-              Cada um paga <strong>R$ {(total / splitPeople).toFixed(2)}</strong>
+              Cada um paga <strong>{brl((total / splitPeople))}</strong>
             </span>
           )}
         </div>

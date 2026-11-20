@@ -1,5 +1,6 @@
 "use client";
 
+import { brl, pct } from "@/lib/format";
 import type { Product, Promotion } from "@pata-beer/shared-types";
 import { motion } from "framer-motion";
 import { BarChart3 } from "lucide-react";
@@ -115,7 +116,7 @@ export default function PromotionsPage() {
             <option value="">Selecione o produto...</option>
             {products.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.name} (R$ {p.priceSale.toFixed(2)})
+                {p.name} ({brl(p.priceSale)})
               </option>
             ))}
           </select>
@@ -162,12 +163,11 @@ export default function PromotionsPage() {
         {preview && (
           <div className="rounded-lg border bg-zinc-50 p-3 text-sm">
             <p>
-              Preço promocional: <strong>R$ {preview.discountedPrice.toFixed(2)}</strong> — {preview.percentOff.toFixed(1)}% de desconto (R${" "}
-              {(selectedProduct!.priceSale - preview.discountedPrice).toFixed(2)} a menos)
+              Preço promocional: <strong>{brl(preview.discountedPrice)}</strong> — {pct(preview.percentOff)} de desconto ({brl(selectedProduct!.priceSale - preview.discountedPrice)} a menos)
             </p>
             <p className="mt-1">
-              Margem cai de <strong>{preview.normalMargin.toFixed(1)}%</strong> para{" "}
-              <strong style={{ color: preview.promoMargin < 0 ? "#dc2626" : undefined }}>{preview.promoMargin.toFixed(1)}%</strong>
+              Margem cai de <strong>{pct(preview.normalMargin)}</strong> para{" "}
+              <strong style={{ color: preview.promoMargin < 0 ? "#dc2626" : undefined }}>{pct(preview.promoMargin)}</strong>
               {preview.promoMargin < 0 && " — vendendo abaixo do custo!"}
             </p>
           </div>
@@ -199,7 +199,7 @@ export default function PromotionsPage() {
                 <Fragment key={promo.id}>
                 <tr className={`border-b last:border-0 ${promo.active ? "" : "text-zinc-500"}`}>
                   <td className="px-3 py-2">{promo.productName ?? product?.name ?? "—"}</td>
-                  <td className="px-3 py-2 text-zinc-500">{discountedPrice !== null ? `R$ ${discountedPrice.toFixed(2)}` : "—"}</td>
+                  <td className="px-3 py-2 text-zinc-500">{discountedPrice !== null ? `${brl(discountedPrice)}` : "—"}</td>
                   <td className="px-3 py-2 text-zinc-500">
                     de {new Date(promo.startsAt).toLocaleDateString("pt-BR")}
                     {promo.endsAt ? ` até ${new Date(promo.endsAt).toLocaleDateString("pt-BR")}` : " (indeterminado)"}

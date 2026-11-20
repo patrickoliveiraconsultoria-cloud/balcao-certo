@@ -1,4 +1,5 @@
-﻿"use client";
+"use client";
+import { brl } from "@/lib/format";
 
 import type { ImportedProductRow, Product, ProductCategory } from "@pata-beer/shared-types";
 import { useEffect, useRef, useState } from "react";
@@ -348,8 +349,8 @@ export default function ProductsPage() {
                       <td className="px-3 py-2">{row.name}</td>
                       <td className="px-3 py-2">{row.barcode ?? "—"}</td>
                       <td className="px-3 py-2">{row.categoryName ?? "—"}</td>
-                      <td className="px-3 py-2">{row.costLast != null ? `R$ ${row.costLast.toFixed(2)}` : "—"}</td>
-                      <td className="px-3 py-2">{row.priceSale != null ? `R$ ${row.priceSale.toFixed(2)}` : "—"}</td>
+                      <td className="px-3 py-2">{row.costLast != null ? `${brl(row.costLast)}` : "—"}</td>
+                      <td className="px-3 py-2">{row.priceSale != null ? `${brl(row.priceSale)}` : "—"}</td>
                       <td className="px-3 py-2 text-xs">
                         {row.matchedProductId ? `Atualiza "${row.matchedProductName}"` : "Produto novo"}
                       </td>
@@ -424,8 +425,8 @@ export default function ProductsPage() {
                   </td>
                   <td className="px-3 py-2">{p.name}</td>
                   <td className="px-3 py-2 text-zinc-500">{categoryName(p.categoryId)}</td>
-                  <td className="px-3 py-2">R$ {p.costAvg.toFixed(2)}</td>
-                  <td className="px-3 py-2 font-medium">R$ {p.priceSale.toFixed(2)}</td>
+                  <td className="px-3 py-2">{brl(p.costAvg)}</td>
+                  <td className="px-3 py-2 font-medium">{brl(p.priceSale)}</td>
                   <td className="px-3 py-2">{p.stockQtyCached}</td>
                   <td className="px-3 py-2">
                     <button onClick={() => setEditingProduct(p)} className="text-zinc-500 hover:text-black">

@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useState } from "react";
 import type { Product } from "../types";
+import { brl } from "../format";
 
 export function StockScreen() {
   const [query, setQuery] = useState("");
@@ -36,8 +37,8 @@ export function StockScreen() {
               {results.map((p) => (
                 <tr key={p.id}>
                   <td>{p.name}</td>
-                  <td>R$ {p.costAvg.toFixed(2)}</td>
-                  <td>R$ {p.priceSale.toFixed(2)}</td>
+                  <td>{brl(p.costAvg)}</td>
+                  <td>{brl(p.priceSale)}</td>
                   <td style={{ color: p.stockQty <= 0 ? "var(--danger)" : undefined, fontWeight: 600 }}>
                     {p.stockQty}
                   </td>

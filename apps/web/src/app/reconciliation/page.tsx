@@ -1,4 +1,5 @@
-﻿"use client";
+"use client";
+import { brl } from "@/lib/format";
 
 import type { AcquirerSettlementImportResult, BankImportResult } from "@pata-beer/shared-types";
 import { motion } from "framer-motion";
@@ -141,7 +142,7 @@ function BankReconciliationSection() {
                     <div>
                       <p className="font-medium">{l.description ?? "Sem descrição"}</p>
                       <p className="text-zinc-500">
-                        {formatDateOnly(l.postedAt)} · R$ {Math.abs(l.amount).toFixed(2)}
+                        {formatDateOnly(l.postedAt)} · {brl(Math.abs(l.amount))}
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -193,7 +194,7 @@ function BankReconciliationSection() {
                         <td className="px-3 py-2">{new Date(p.paidAt).toLocaleDateString("pt-BR")}</td>
                         <td className="px-3 py-2">{p.counterpartyName ?? "—"}</td>
                         <td className="px-3 py-2 text-zinc-500">{p.dreCategory}</td>
-                        <td className="px-3 py-2 font-medium">R$ {p.amount.toFixed(2)}</td>
+                        <td className="px-3 py-2 font-medium">{brl(p.amount)}</td>
                         <td className="px-3 py-2 text-zinc-500">{p.method ?? "—"}</td>
                       </tr>
                     ))}
@@ -364,7 +365,7 @@ function AcquirerReconciliationSection() {
                         </td>
                         <td className="px-3 py-2 text-zinc-500">{l.cardBrand ?? "—"}</td>
                         <td className="px-3 py-2 text-zinc-500">{l.paymentType === "credit" ? "Crédito" : "Débito"}</td>
-                        <td className="px-3 py-2 font-medium">R$ {l.grossAmount.toFixed(2)}</td>
+                        <td className="px-3 py-2 font-medium">{brl(l.grossAmount)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -396,7 +397,7 @@ function AcquirerReconciliationSection() {
                         <td className="px-3 py-2 font-medium text-amber-700">
                           {l.settlementDays !== null ? (SETTLEMENT_DAYS_LABEL[l.settlementDays] ?? `D+${l.settlementDays}`) : "—"}
                         </td>
-                        <td className="px-3 py-2">R$ {l.grossAmount.toFixed(2)}</td>
+                        <td className="px-3 py-2">{brl(l.grossAmount)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -426,8 +427,8 @@ function AcquirerReconciliationSection() {
                     </td>
                     <td className="px-3 py-2 text-zinc-500">{l.cardBrand ?? "—"}</td>
                     <td className="px-3 py-2 text-zinc-500">{l.paymentType === "credit" ? "Crédito" : "Débito"}</td>
-                    <td className="px-3 py-2">R$ {l.grossAmount.toFixed(2)}</td>
-                    <td className="px-3 py-2 text-zinc-500">R$ {l.netAmount.toFixed(2)}</td>
+                    <td className="px-3 py-2">{brl(l.grossAmount)}</td>
+                    <td className="px-3 py-2 text-zinc-500">{brl(l.netAmount)}</td>
                     <td className="px-3 py-2 text-zinc-500">{l.depositDate ? formatDateOnly(l.depositDate) : "—"}</td>
                     <td className="px-3 py-2">
                       {l.status === "matched" ? (

@@ -10,7 +10,11 @@ export function LowStockCard({ items }: { items: LowStockItem[] }) {
     <motion.div className="card p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, delay: 0.35 }}>
       <h3 className="mb-4 text-sm font-semibold text-zinc-600">Estoque baixo</h3>
       {items.length === 0 ? (
-        <p className="py-6 text-center text-sm text-zinc-500">Nenhum produto abaixo do mínimo. 🎉</p>
+        <p className="py-6 text-center text-sm text-zinc-500">
+          Nenhum produto abaixo do estoque mínimo.
+          <br />
+          <span className="text-xs">Só entram aqui os produtos com estoque mínimo definido no cadastro.</span>
+        </p>
       ) : (
         <ul className="space-y-2">
           {items.map((item) => {
@@ -23,8 +27,8 @@ export function LowStockCard({ items }: { items: LowStockItem[] }) {
                   <Icon size={15} color={color} />
                   {item.name}
                 </span>
-                <span className="font-medium" style={{ color }}>
-                  {item.stock} / mín. {item.stockMin}
+                <span className="whitespace-nowrap font-medium tabular-nums" style={{ color }}>
+                  tem {item.stock} · mín. {item.stockMin}
                 </span>
               </li>
             );

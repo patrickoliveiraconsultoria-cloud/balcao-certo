@@ -1,5 +1,6 @@
 "use client";
 
+import { brl } from "@/lib/format";
 import { motion } from "framer-motion";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import type { SalesByMethod } from "@/lib/dashboard";
@@ -11,7 +12,7 @@ function CustomTooltip({ active, payload }: { active?: boolean; payload?: { payl
   return (
     <div className="card px-3 py-2 text-sm shadow-lg">
       <p className="font-medium">{PAYMENT_METHOD_LABEL[p.method] ?? p.method}</p>
-      <p>R$ {p.total.toFixed(2)}</p>
+      <p>{brl(p.total)}</p>
     </div>
   );
 }

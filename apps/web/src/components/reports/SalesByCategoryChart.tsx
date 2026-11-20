@@ -1,5 +1,6 @@
 "use client";
 
+import { brl } from "@/lib/format";
 import { motion } from "framer-motion";
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { SalesByCategory } from "@/lib/reports";
@@ -11,7 +12,7 @@ function CustomTooltip({ active, payload }: { active?: boolean; payload?: { payl
   return (
     <div className="card px-3 py-2 text-sm shadow-lg">
       <p className="font-medium">{p.categoryName ?? "Sem categoria"}</p>
-      <p style={{ color: SEQUENTIAL_BLUE.line }}>R$ {p.total.toFixed(2)}</p>
+      <p style={{ color: SEQUENTIAL_BLUE.line }}>{brl(p.total)}</p>
       <p className="text-zinc-500">{p.quantity} un. vendidas</p>
     </div>
   );

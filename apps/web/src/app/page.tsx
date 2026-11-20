@@ -127,7 +127,7 @@ export default function Home() {
             label="Venda de hoje"
             total={summary.today.total}
             previousTotal={summary.today.previousTotal}
-            previousLabel="ontem"
+            previousLabel="ontem até esta hora"
             changePercent={summary.today.changePercent}
             delay={0}
           />
@@ -135,7 +135,7 @@ export default function Home() {
             label="Venda na semana"
             total={summary.thisWeek.total}
             previousTotal={summary.thisWeek.previousTotal}
-            previousLabel="semana passada"
+            previousLabel="na semana passada até hoje"
             changePercent={summary.thisWeek.changePercent}
             delay={0.05}
           />
@@ -143,7 +143,7 @@ export default function Home() {
             label="Venda no mês"
             total={summary.thisMonth.total}
             previousTotal={summary.thisMonth.previousTotal}
-            previousLabel="mês passado"
+            previousLabel="no mês passado até hoje"
             changePercent={summary.thisMonth.changePercent}
             delay={0.1}
           />

@@ -4,6 +4,7 @@ import { PaymentPanel } from "../components/PaymentPanel";
 import { ReceiptModal, type ReceiptData } from "../components/Receipt";
 import { useToast } from "../components/Toast";
 import type { CartLine, CustomerSummary, PaymentInput, Product, SaleSummary, UserSession } from "../types";
+import { brl } from "../format";
 
 export function SaleScreen({ session }: { session: UserSession }) {
   const [query, setQuery] = useState("");
@@ -115,7 +116,7 @@ export function SaleScreen({ session }: { session: UserSession }) {
             closeNow: false,
           },
         });
-        toast(`Comanda aberta (#${summary.saleId.slice(0, 8)}) — total parcial R$ ${summary.total.toFixed(2)}`, "success");
+        toast(`Comanda aberta (#${summary.saleId.slice(0, 8)}) — total parcial ${brl(summary.total)}`, "success");
       } else {
         if (paid < total) {
           setMessage("O total pago é menor que o valor da venda.");
@@ -132,7 +133,7 @@ export function SaleScreen({ session }: { session: UserSession }) {
             closeNow: true,
           },
         });
-        toast(`Venda finalizada — total R$ ${summary.total.toFixed(2)}`, "success");
+        toast(`Venda finalizada — total ${brl(summary.total)}`, "success");
         setLastSale({
           saleId: summary.saleId,
           closedAt: new Date().toISOString(),
@@ -208,7 +209,7 @@ export function SaleScreen({ session }: { session: UserSession }) {
                   >
                     <span>{p.name}</span>
                     <span style={{ color: "var(--text-muted)" }}>
-                      R$ {p.priceSale.toFixed(2)} · estoque {p.stockQty}
+                      {brl(p.priceSale)} · estoque {p.stockQty}
                     </span>
                   </button>
                 ))}
@@ -222,7 +223,7 @@ export function SaleScreen({ session }: { session: UserSession }) {
             {quickProducts.map((p) => (
               <button key={p.id} className="product-tile" onClick={() => addToCart(p)}>
                 <span className="name">{p.name}</span>
-                <span className="price">R$ {p.priceSale.toFixed(2)}</span>
+                <span className="price">{brl(p.priceSale)}</span>
               </button>
             ))}
           </div>
@@ -260,8 +261,8 @@ export function SaleScreen({ session }: { session: UserSession }) {
                       style={{ width: 64 }}
                     />
                   </td>
-                  <td>R$ {line.unitPrice.toFixed(2)}</td>
-                  <td style={{ fontWeight: 600 }}>R$ {(line.quantity * line.unitPrice - line.discount).toFixed(2)}</td>
+                  <td>{brl(line.unitPrice)}</td>
+                  <td style={{ fontWeight: 600 }}>{brl((line.quantity * line.unitPrice - line.discount))}</td>
                   <td>
                     <button className="btn-ghost" onClick={() => removeLine(line.product.id)}>
                       ✕
@@ -276,7 +277,7 @@ export function SaleScreen({ session }: { session: UserSession }) {
         <div className="card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <span style={{ color: "var(--text-muted)", fontWeight: 600 }}>Total</span>
           <span style={{ fontSize: "1.8rem", fontWeight: 700, color: "var(--brand-primary)" }}>
-            R$ {total.toFixed(2)}
+            {brl(total)}
           </span>
         </div>
       </div>

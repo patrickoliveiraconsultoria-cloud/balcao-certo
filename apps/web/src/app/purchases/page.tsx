@@ -1,4 +1,5 @@
-﻿"use client";
+"use client";
+import { brl, pct } from "@/lib/format";
 
 import type { Product, PurchaseImportPreview, Supplier } from "@pata-beer/shared-types";
 import { motion } from "framer-motion";
@@ -101,10 +102,10 @@ export default function PurchasesPage() {
         })),
       });
 
-      let message = `Compra registrada — total R$ ${result.totalValue.toFixed(2)}.`;
+      let message = `Compra registrada — total ${brl(result.totalValue)}.`;
       if (result.costAlerts.length > 0) {
         message += ` Atenção: ${result.costAlerts
-          .map((a) => `${a.productName} subiu ${a.increasePercent.toFixed(1)}%`)
+          .map((a) => `${a.productName} subiu ${pct(a.increasePercent)}`)
           .join(", ")}.`;
       }
       setSuccess(message);
@@ -189,7 +190,7 @@ export default function PurchasesPage() {
                   <tr key={i} className="border-b last:border-0">
                     <td className="px-3 py-2">{row.rawDescription}</td>
                     <td className="px-3 py-2">{row.quantity}</td>
-                    <td className="px-3 py-2">R$ {row.unitCost.toFixed(2)}</td>
+                    <td className="px-3 py-2">{brl(row.unitCost)}</td>
                     <td className="px-3 py-2">
                       {row.matchedProductName ?? <span className="text-amber-600">não encontrado — ajuste abaixo</span>}
                     </td>
@@ -304,7 +305,7 @@ export default function PurchasesPage() {
         </div>
 
         <div className="flex items-center justify-between border-t pt-3">
-          <span className="font-medium">Total: R$ {total.toFixed(2)}</span>
+          <span className="font-medium">Total: {brl(total)}</span>
           <button type="submit" disabled={saving} className="btn-brand">
             {saving ? "Salvando..." : "Registrar compra"}
           </button>
@@ -354,7 +355,7 @@ export default function PurchasesPage() {
                 <td className="px-3 py-2">{formatDateOnly(p.purchaseDate)}</td>
                 <td className="px-3 py-2">{p.supplierName ?? "—"}</td>
                 <td className="px-3 py-2 text-zinc-500">{p.invoiceNumber ?? "—"}</td>
-                <td className="px-3 py-2 font-medium">{p.totalValue != null ? `R$ ${p.totalValue.toFixed(2)}` : "—"}</td>
+                <td className="px-3 py-2 font-medium">{p.totalValue != null ? `${brl(p.totalValue)}` : "—"}</td>
                 <td className="px-3 py-2 text-xs text-zinc-500">{p.source === "ocr_photo" ? <span className="flex items-center gap-1"><Upload size={12} /> foto/PDF</span> : "manual"}</td>
               </tr>
             ))}

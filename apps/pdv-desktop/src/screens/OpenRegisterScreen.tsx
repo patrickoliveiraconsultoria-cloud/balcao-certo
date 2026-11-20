@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import type { CashOpening, CashSessionState, MoneyAccountOption, UserSession } from "../types";
+import { brl } from "../format";
 
 /**
  * Abertura de caixa: aparece depois do login quando não há turno aberto
@@ -89,11 +90,11 @@ export function OpenRegisterScreen({
 
         {suggestedAmount != null && (
           <p style={{ margin: 0, fontSize: "0.85rem", color: "var(--text-muted)" }}>
-            No último fechamento ficaram R$ {suggestedAmount.toFixed(2)} contados na gaveta.
+            No último fechamento ficaram {brl(suggestedAmount)} contados na gaveta.
             {differsFromSuggestion && (
               <span style={{ display: "block", color: "var(--brand-primary)", fontWeight: 600, marginTop: 4 }}>
-                Valor diferente do último fechamento ({parsed - suggestedAmount > 0 ? "+" : "−"}R${" "}
-                {Math.abs(parsed - suggestedAmount).toFixed(2)}) — confira se houve retirada.
+                Valor diferente do último fechamento ({parsed - suggestedAmount > 0 ? "+" : "−"}
+                {brl(Math.abs(parsed - suggestedAmount))}) — confira se houve retirada.
               </span>
             )}
           </p>

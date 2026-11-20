@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { PaymentPanel } from "../components/PaymentPanel";
 import { useToast } from "../components/Toast";
 import type { CustomerSummary, PaymentInput, Product, SaleItemDetail, SaleSummary } from "../types";
+import { brl } from "../format";
 
 interface OpenSale {
   id: string;
@@ -105,7 +106,7 @@ export function OpenTabsScreen() {
         payments,
         customerId: fiadoCustomer?.id ?? null,
       });
-      toast(`${selected.tabLabel ?? "Comanda"} fechada — total R$ ${summary.total.toFixed(2)}`, "success");
+      toast(`${selected.tabLabel ?? "Comanda"} fechada — total ${brl(summary.total)}`, "success");
       setSelectedId(null);
       setItems([]);
       setPayments([]);
@@ -136,7 +137,7 @@ export function OpenTabsScreen() {
                 desde {new Date(s.openedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
               </small>
             </span>
-            <span style={{ fontWeight: 700 }}>R$ {s.runningTotal.toFixed(2)}</span>
+            <span style={{ fontWeight: 700 }}>{brl(s.runningTotal)}</span>
           </button>
         ))}
       </div>
@@ -147,7 +148,7 @@ export function OpenTabsScreen() {
             <div className="card row" style={{ justifyContent: "space-between" }}>
               <h2 style={{ margin: 0 }}>{selected.tabLabel ?? "Comanda"}</h2>
               <span style={{ fontSize: "1.4rem", fontWeight: 700, color: "var(--brand-primary)" }}>
-                R$ {total.toFixed(2)}
+                {brl(total)}
               </span>
             </div>
 
@@ -180,7 +181,7 @@ export function OpenTabsScreen() {
                       }}
                     >
                       <span>{p.name}</span>
-                      <span style={{ color: "var(--text-muted)" }}>R$ {p.priceSale.toFixed(2)}</span>
+                      <span style={{ color: "var(--text-muted)" }}>{brl(p.priceSale)}</span>
                     </button>
                   ))}
                 </div>
@@ -209,8 +210,8 @@ export function OpenTabsScreen() {
                     <tr key={i}>
                       <td>{it.productName}</td>
                       <td>{it.quantity}</td>
-                      <td>R$ {it.unitPrice.toFixed(2)}</td>
-                      <td style={{ fontWeight: 600 }}>R$ {it.total.toFixed(2)}</td>
+                      <td>{brl(it.unitPrice)}</td>
+                      <td style={{ fontWeight: 600 }}>{brl(it.total)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -233,7 +234,7 @@ export function OpenTabsScreen() {
               disabled={closing || total <= 0 || remaining > 0}
               style={{ marginTop: "auto" }}
             >
-              {closing ? "Fechando..." : remaining > 0 ? `Falta lançar R$ ${remaining.toFixed(2)}` : "Fechar comanda"}
+              {closing ? "Fechando..." : remaining > 0 ? `Falta lançar ${brl(remaining)}` : "Fechar comanda"}
             </button>
           </div>
         </>

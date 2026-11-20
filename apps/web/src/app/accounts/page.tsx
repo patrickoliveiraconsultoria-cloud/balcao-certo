@@ -1,4 +1,5 @@
-﻿"use client";
+"use client";
+import { brl } from "@/lib/format";
 
 import type { AccountPayableReceivable, AccountTransaction, ChartOfAccount, Customer, MoneyAccount, RecurringExpense, Supplier } from "@pata-beer/shared-types";
 import { motion } from "framer-motion";
@@ -553,7 +554,7 @@ export default function AccountsPage() {
             {recurringExpenses.map((r) => (
               <li key={r.id} className="flex items-center justify-between py-2">
                 <span className={r.active ? "" : "text-zinc-400 line-through"}>
-                  {r.description} — R$ {r.amount.toFixed(2)} todo dia {r.dueDay}
+                  {r.description} — {brl(r.amount)} todo dia {r.dueDay}
                 </span>
                 {r.active && (
                   <button onClick={() => handleDeactivateRecurring(r.id)} className="text-zinc-400 hover:text-red-600">
@@ -643,8 +644,8 @@ export default function AccountsPage() {
                     </td>
                     <td className="px-3 py-2">{a.counterpartyName ?? "—"}</td>
                     <td className="px-3 py-2 text-zinc-500">{a.chartOfAccountName ?? a.dreCategory}</td>
-                    <td className="px-3 py-2 font-medium">R$ {a.amount.toFixed(2)}</td>
-                    <td className="px-3 py-2 text-zinc-500">R$ {a.paidAmount.toFixed(2)}</td>
+                    <td className="px-3 py-2 font-medium">{brl(a.amount)}</td>
+                    <td className="px-3 py-2 text-zinc-500">{brl(a.paidAmount)}</td>
                     <td className="px-3 py-2">
                       <span className="inline-flex items-center gap-1 text-xs">
                         {a.status === "paid" ? (
@@ -692,7 +693,7 @@ export default function AccountsPage() {
                               {transactionsByAccount[a.id].map((tx) => (
                                 <tr key={tx.id} className={tx.reversedAt ? "text-zinc-400 line-through" : ""}>
                                   <td className="py-1">{new Date(tx.paidAt).toLocaleString("pt-BR")}</td>
-                                  <td className="py-1 font-medium">R$ {tx.amount.toFixed(2)}</td>
+                                  <td className="py-1 font-medium">{brl(tx.amount)}</td>
                                   <td className="py-1">{PAYMENT_METHOD_OPTIONS.find((m) => m.value === tx.method)?.label ?? tx.method ?? "—"}</td>
                                   <td className="py-1">
                                     {tx.moneyAccountName ?? "—"}
@@ -742,7 +743,7 @@ export default function AccountsPage() {
             <dl className="space-y-1 text-sm">
               <div className="flex justify-between">
                 <dt className="text-zinc-500">Valor</dt>
-                <dd className="font-medium">R$ {reversing.tx.amount.toFixed(2)}</dd>
+                <dd className="font-medium">{brl(reversing.tx.amount)}</dd>
               </div>
               <div className="flex justify-between">
                 <dt className="text-zinc-500">Data</dt>
@@ -811,7 +812,7 @@ export default function AccountsPage() {
                 <option value="">Escolha a conta...</option>
                 {moneyAccounts.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.name} (saldo R$ {m.balance.toFixed(2)})
+                    {m.name} (saldo {brl(m.balance)})
                   </option>
                 ))}
               </select>
@@ -851,7 +852,7 @@ function SummaryCard({ label, value, tone }: { label: string; value: number; ton
     <div className="card p-4">
       <p className="text-xs text-zinc-500">{label}</p>
       <p className="text-lg font-semibold" style={{ color: value > 0 ? color : undefined }}>
-        R$ {value.toFixed(2)}
+        {brl(value)}
       </p>
     </div>
   );

@@ -25,19 +25,19 @@ export class DashboardService {
 
   /**
    * KPIs do topo do dashboard — hoje/semana/mês, cada um comparado com o
-   * período anterior equivalente (dia anterior, semana anterior, mês
-   * anterior), pra dar o "subiu/caiu X%" que o lojista pede pra enxergar
-   * tendência de cara, sem abrir relatório nenhum.
+   * período anterior ATÉ O MESMO PONTO (ontem até esta hora, semana passada
+   * até este dia/hora, mês passado até este dia/hora). Comparar o dia em
+   * andamento com o dia inteiro de ontem dava "-100%" toda manhã.
    */
   async summary(storeId: string) {
     const { rows } = await this.pool.query<Record<string, string>>(
       `SELECT
          COALESCE(SUM(si.total) FILTER (WHERE s.closed_at >= date_trunc('day', now())), 0) AS today,
-         COALESCE(SUM(si.total) FILTER (WHERE s.closed_at >= date_trunc('day', now() - interval '1 day') AND s.closed_at < date_trunc('day', now())), 0) AS yesterday,
+         COALESCE(SUM(si.total) FILTER (WHERE s.closed_at >= date_trunc('day', now() - interval '1 day') AND s.closed_at < now() - interval '1 day'), 0) AS yesterday,
          COALESCE(SUM(si.total) FILTER (WHERE s.closed_at >= date_trunc('week', now())), 0) AS this_week,
-         COALESCE(SUM(si.total) FILTER (WHERE s.closed_at >= date_trunc('week', now() - interval '7 days') AND s.closed_at < date_trunc('week', now())), 0) AS last_week,
+         COALESCE(SUM(si.total) FILTER (WHERE s.closed_at >= date_trunc('week', now() - interval '7 days') AND s.closed_at < now() - interval '7 days'), 0) AS last_week,
          COALESCE(SUM(si.total) FILTER (WHERE s.closed_at >= date_trunc('month', now())), 0) AS this_month,
-         COALESCE(SUM(si.total) FILTER (WHERE s.closed_at >= date_trunc('month', now() - interval '1 month') AND s.closed_at < date_trunc('month', now())), 0) AS last_month
+         COALESCE(SUM(si.total) FILTER (WHERE s.closed_at >= date_trunc('month', now() - interval '1 month') AND s.closed_at < now() - interval '1 month'), 0) AS last_month
        FROM sale s JOIN sale_item si ON si.sale_id = s.id
        WHERE s.store_id = $1 AND s.status = 'closed'`,
       [storeId],
@@ -61,12 +61,16 @@ export class DashboardService {
   /** Série diária pro gráfico de vendas ao longo do tempo. */
   async salesByDay(storeId: string, days: number) {
     const { rows } = await this.pool.query<{ day: string; total: string }>(
-      `SELECT date_trunc('day', s.closed_at)::date AS day, SUM(si.total) AS total
-       FROM sale s JOIN sale_item si ON si.sale_id = s.id
-       WHERE s.store_id = $1 AND s.status = 'closed' AND s.closed_at >= now() - ($2 || ' days')::interval
-       GROUP BY day
-       ORDER BY day`,
-      [storeId, days],
+      // Todos os dias do período, inclusive os sem venda (zero) — senão o
+      // gráfico pulava dias e ligava pontos distantes como se houvesse venda.
+      `SELECT d.day::date::text AS day, COALESCE(SUM(si.total), 0) AS total
+       FROM generate_series(date_trunc('day', now()) - (($2::int - 1) || ' days')::interval, date_trunc('day', now()), interval '1 day') AS d(day)
+       LEFT JOIN sale s ON s.store_id = $1 AND s.status = 'closed'
+         AND s.closed_at >= d.day AND s.closed_at < d.day + interval '1 day'
+       LEFT JOIN sale_item si ON si.sale_id = s.id
+       GROUP BY d.day
+       ORDER BY d.day`,
+      [storeId, Math.min(Math.max(Math.trunc(days), 1), 366)],
     );
     return rows.map((r) => ({ day: r.day, total: Number(r.total) }));
   }
@@ -106,7 +110,7 @@ export class DashboardService {
     const { rows } = await this.pool.query<{ name: string; stock: string; stock_min: string }>(
       `SELECT name, stock_qty_cached AS stock, stock_min
        FROM product
-       WHERE store_id = $1 AND active = true AND deleted_at IS NULL AND stock_qty_cached <= stock_min
+       WHERE store_id = $1 AND active = true AND deleted_at IS NULL AND stock_min > 0 AND stock_qty_cached <= stock_min
        ORDER BY (stock_qty_cached - stock_min) ASC
        LIMIT $2`,
       [storeId, limit],

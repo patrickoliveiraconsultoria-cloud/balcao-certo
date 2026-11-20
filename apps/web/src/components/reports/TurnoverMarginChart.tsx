@@ -1,5 +1,6 @@
 "use client";
 
+import { pct } from "@/lib/format";
 import { motion } from "framer-motion";
 import { CartesianGrid, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from "recharts";
 import type { TurnoverMarginRow } from "@/lib/reports";
@@ -28,7 +29,7 @@ function CustomTooltip({ active, payload }: { active?: boolean; payload?: { payl
     <div className="card px-3 py-2 text-sm shadow-lg">
       <p className="font-medium">{p.productName}</p>
       <p className="text-zinc-500">{p.quantity} un. vendidas</p>
-      <p className="text-zinc-500">margem {p.marginPercent.toFixed(1)}%</p>
+      <p className="text-zinc-500">margem {pct(p.marginPercent)}</p>
       <p className="mt-1 font-medium" style={{ color: QUADRANT_COLOR[p.quadrant] }}>
         {QUADRANT_LABEL[p.quadrant]}
       </p>

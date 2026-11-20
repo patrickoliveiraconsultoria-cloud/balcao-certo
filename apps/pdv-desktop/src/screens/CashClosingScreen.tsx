@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { CARD_BRANDS, METHOD_LABELS, paymentLabel } from "../components/PaymentPanel";
 import type { CardBrand, CashSummary, CloseRegisterResult, MoneyAccountOption, PaymentInput, UserSession } from "../types";
+import { brl } from "../format";
 
 interface Row {
   method: PaymentInput["method"];
@@ -13,7 +14,6 @@ interface Row {
   manual?: boolean;
 }
 
-const brl = (n: number) => `R$ ${n.toFixed(2)}`;
 const time = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 const parseAmount = (v: string) => Number(v.replace(",", "."));
 

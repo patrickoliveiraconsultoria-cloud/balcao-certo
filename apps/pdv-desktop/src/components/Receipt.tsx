@@ -1,5 +1,6 @@
 import { BRAND } from "../theme";
 import type { CardBrand, CartLine, PaymentInput } from "../types";
+import { brl } from "../format";
 
 const CARD_BRAND_LABEL: Record<CardBrand, string> = {
   visa: "Visa",
@@ -59,13 +60,13 @@ function Receipt({ sale }: { sale: ReceiptData }) {
           <span>
             {line.quantity}x {line.product.name}
           </span>
-          <span>R$ {(line.quantity * line.unitPrice - line.discount).toFixed(2)}</span>
+          <span>{brl((line.quantity * line.unitPrice - line.discount))}</span>
         </div>
       ))}
       <hr />
       <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700 }}>
         <span>TOTAL</span>
-        <span>R$ {sale.total.toFixed(2)}</span>
+        <span>{brl(sale.total)}</span>
       </div>
       <hr />
       {sale.payments.map((p, i) => (
@@ -74,7 +75,7 @@ function Receipt({ sale }: { sale: ReceiptData }) {
             {METHOD_LABEL[p.method]}
             {p.cardBrand ? ` (${CARD_BRAND_LABEL[p.cardBrand]})` : ""}
           </span>
-          <span>R$ {p.amount.toFixed(2)}</span>
+          <span>{brl(p.amount)}</span>
         </div>
       ))}
       <hr />

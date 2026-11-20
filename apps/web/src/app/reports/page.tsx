@@ -1,4 +1,5 @@
-﻿"use client";
+"use client";
+import { brl, pct } from "@/lib/format";
 
 import type { Supplier } from "@pata-beer/shared-types";
 import { motion } from "framer-motion";
@@ -204,15 +205,15 @@ export default function ReportsPage() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <StatTile
               label="Faturamento no período"
-              value={`R$ ${(summary?.total ?? 0).toFixed(2)}`}
+              value={`${brl((summary?.total ?? 0))}`}
               comparison={
                 summary?.changePercent == null
-                  ? `R$ ${(summary?.previousTotal ?? 0).toFixed(2)} no período anterior`
-                  : `${summary.changePercent > 0 ? "+" : ""}${summary.changePercent.toFixed(1)}% · R$ ${summary.previousTotal.toFixed(2)} no período anterior`
+                  ? `${brl((summary?.previousTotal ?? 0))} no período anterior`
+                  : `${summary.changePercent > 0 ? "+" : ""}${pct(summary.changePercent)} · ${brl(summary.previousTotal)} no período anterior`
               }
             />
             <StatTile label="Vendas" value={String(summary?.saleCount ?? 0)} />
-            <StatTile label="Ticket médio" value={`R$ ${(summary?.averageTicket ?? 0).toFixed(2)}`} />
+            <StatTile label="Ticket médio" value={`${brl((summary?.averageTicket ?? 0))}`} />
           </div>
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -239,7 +240,7 @@ export default function ReportsPage() {
                     {abcCurve.slice(0, 5).map((r) => (
                       <li key={r.name} className="flex justify-between gap-2">
                         <span>{r.name}</span>
-                        <span className="font-medium text-green-700">R$ {r.total.toFixed(2)}</span>
+                        <span className="font-medium text-green-700">{brl(r.total)}</span>
                       </li>
                     ))}
                   </ul>
@@ -253,7 +254,7 @@ export default function ReportsPage() {
                       .map((r) => (
                         <li key={r.name} className="flex justify-between gap-2">
                           <span>{r.name}</span>
-                          <span className="font-medium text-red-600">R$ {r.total.toFixed(2)}</span>
+                          <span className="font-medium text-red-600">{brl(r.total)}</span>
                         </li>
                       ))}
                   </ul>
@@ -283,8 +284,8 @@ export default function ReportsPage() {
                       <tr key={row.name} className="border-b last:border-0">
                         <td className="px-3 py-2">{row.name}</td>
                         <td className="px-3 py-2">{row.quantity}</td>
-                        <td className="px-3 py-2 font-medium">R$ {row.total.toFixed(2)}</td>
-                        <td className="px-3 py-2 text-zinc-500">{row.cumulativePercent.toFixed(1)}%</td>
+                        <td className="px-3 py-2 font-medium">{brl(row.total)}</td>
+                        <td className="px-3 py-2 text-zinc-500">{pct(row.cumulativePercent)}</td>
                         <td className="px-3 py-2">
                           <span
                             className="inline-flex h-5 w-5 items-center justify-center rounded-full text-xs font-semibold text-white"
@@ -326,9 +327,9 @@ export default function ReportsPage() {
                 {acquirerFees.map((a, i) => (
                   <tr key={i} className="border-b last:border-0">
                     <td className="px-3 py-2">{a.acquirerName ?? "—"}</td>
-                    <td className="px-3 py-2">R$ {a.gross.toFixed(2)}</td>
-                    <td className="px-3 py-2">R$ {a.net.toFixed(2)}</td>
-                    <td className="px-3 py-2 font-medium text-red-700">R$ {a.fee.toFixed(2)}</td>
+                    <td className="px-3 py-2">{brl(a.gross)}</td>
+                    <td className="px-3 py-2">{brl(a.net)}</td>
+                    <td className="px-3 py-2 font-medium text-red-700">{brl(a.fee)}</td>
                     <td className="px-3 py-2 text-zinc-500">{a.feePercent.toFixed(2)}%</td>
                     <td className="px-3 py-2 text-zinc-500">{a.transactionCount}</td>
                   </tr>
@@ -369,7 +370,7 @@ export default function ReportsPage() {
                   <tr key={i} className="border-b last:border-0">
                     <td className="px-3 py-2">{new Date(p.paidAt).toLocaleString("pt-BR")}</td>
                     <td className="px-3 py-2">{p.supplierName ?? "—"}</td>
-                    <td className="px-3 py-2 font-medium">R$ {p.amount.toFixed(2)}</td>
+                    <td className="px-3 py-2 font-medium">{brl(p.amount)}</td>
                     <td className="px-3 py-2 text-zinc-500">{p.method ?? "—"}</td>
                   </tr>
                 ))}
@@ -398,7 +399,7 @@ export default function ReportsPage() {
                   <tr key={i} className="border-b last:border-0">
                     <td className="px-3 py-2">{r.name}</td>
                     <td className="px-3 py-2 text-zinc-500">{DRE_GROUP_LABEL[r.dreGroup] ?? r.dreGroup}</td>
-                    <td className="px-3 py-2 font-medium">R$ {r.total.toFixed(2)}</td>
+                    <td className="px-3 py-2 font-medium">{brl(r.total)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -425,7 +426,7 @@ export default function ReportsPage() {
                 {purchasesBySupplier.map((r, i) => (
                   <tr key={i} className="border-b last:border-0">
                     <td className="px-3 py-2">{r.supplierName ?? "—"}</td>
-                    <td className="px-3 py-2 font-medium">R$ {r.total.toFixed(2)}</td>
+                    <td className="px-3 py-2 font-medium">{brl(r.total)}</td>
                     <td className="px-3 py-2 text-zinc-500">{r.purchaseCount}</td>
                   </tr>
                 ))}
@@ -466,7 +467,7 @@ export default function ReportsPage() {
                         <td className="px-3 py-2">
                           {c.openingAmount != null ? (
                             <>
-                              R$ {c.openingAmount.toFixed(2)}
+                              {brl(c.openingAmount)}
                               <span className="block text-xs text-zinc-500">
                                 {[
                                   c.openedByName,
@@ -483,7 +484,7 @@ export default function ReportsPage() {
                         </td>
                         <td className="px-3 py-2">{c.employeeName ?? "—"}</td>
                         <td className={`px-3 py-2 font-medium ${totalDifference === 0 ? "text-zinc-500" : totalDifference > 0 ? "text-green-700" : "text-red-600"}`}>
-                          {totalDifference > 0 ? "+" : ""}R$ {totalDifference.toFixed(2)}
+                          {totalDifference > 0 ? "+" : ""}{brl(totalDifference)}
                         </td>
                         <td className="px-3 py-2 text-zinc-400">
                           {expandedClosing === c.id ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
@@ -512,10 +513,10 @@ export default function ReportsPage() {
                                   <tr key={i}>
                                     <td className="px-2 py-1">{PAYMENT_METHOD_LABEL[l.method] ?? l.method}</td>
                                     <td className="px-2 py-1">{l.cardBrand ?? "—"}</td>
-                                    <td className="px-2 py-1">R$ {l.expectedAmount.toFixed(2)}</td>
-                                    <td className="px-2 py-1">R$ {l.countedAmount.toFixed(2)}</td>
+                                    <td className="px-2 py-1">{brl(l.expectedAmount)}</td>
+                                    <td className="px-2 py-1">{brl(l.countedAmount)}</td>
                                     <td className={`px-2 py-1 font-medium ${l.difference === 0 ? "" : l.difference > 0 ? "text-green-700" : "text-red-600"}`}>
-                                      {l.difference > 0 ? "+" : ""}R$ {l.difference.toFixed(2)}
+                                      {l.difference > 0 ? "+" : ""}{brl(l.difference)}
                                     </td>
                                   </tr>
                                 ))}
