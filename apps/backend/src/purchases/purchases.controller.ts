@@ -12,7 +12,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { CreatePurchaseSchema } from '@pata-beer/shared-types';
+import { CreatePurchaseSchema, purchasePaymentError } from '@pata-beer/shared-types';
 import type { AuthenticatedUser } from '../auth/auth.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
@@ -54,6 +54,8 @@ export class PurchasesController {
   create(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
     const parsed = CreatePurchaseSchema.safeParse(body);
     if (!parsed.success) throw new UnprocessableEntityException(parsed.error.flatten());
+    const paymentError = purchasePaymentError(parsed.data);
+    if (paymentError) throw new UnprocessableEntityException(paymentError);
     return this.purchases.confirm(user.storeId, user.sub, parsed.data);
   }
 }

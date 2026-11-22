@@ -319,6 +319,46 @@ importers:
         specifier: ^8.0.16
         version: 8.3.6(@types/node@24.19.2)(jiti@2.7.0)
 
+  apps/site:
+    dependencies:
+      lucide-react:
+        specifier: ^1.70.0
+        version: 1.70.0(@types/react@19.3.0)(react@19.3.0)
+      next:
+        specifier: 16.4.5
+        version: 16.4.5(@babel/core@7.29.13(supports-color@7.2.0))(@types/node@20.19.43)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      nodemailer:
+        specifier: 6.9.16
+        version: 6.9.16
+      react:
+        specifier: 19.3.0
+        version: 19.3.0
+      react-dom:
+        specifier: 19.3.0
+        version: 19.3.0(react@19.3.0)
+    devDependencies:
+      '@tailwindcss/turbopack':
+        specifier: ^4
+        version: 4.3.4
+      '@types/node':
+        specifier: ^20
+        version: 20.19.43
+      '@types/nodemailer':
+        specifier: 6.4.17
+        version: 6.4.17
+      '@types/react':
+        specifier: ^19
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: ^19
+        version: 19.3.0(@types/react@19.3.0)
+      tailwindcss:
+        specifier: ^4
+        version: 4.3.4
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+
   apps/web:
     dependencies:
       '@pata-beer/shared-types':

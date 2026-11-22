@@ -18,6 +18,12 @@
       "runtimeExecutable": "C:\\Users\\patab\\AppData\\Roaming\\npm\\pnpm.cmd",
       "runtimeArgs": ["--dir", "apps/pdv-desktop", "exec", "vite"],
       "port": 1420
+    },
+    {
+      "name": "site",
+      "runtimeExecutable": "C:\\Users\\patab\\AppData\\Roaming\\npm\\pnpm.cmd",
+      "runtimeArgs": ["--dir", "apps/site", "dev"],
+      "port": 3002
     }
   ]
 }

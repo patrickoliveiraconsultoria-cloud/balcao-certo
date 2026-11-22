@@ -146,52 +146,57 @@ export class ImportService {
     const client = new Anthropic({ apiKey });
     const model = this.config.get<string>('ANTHROPIC_MODEL') ?? 'claude-sonnet-5-5';
 
-    const response = await client.messages.create({
+    // Saída estruturada em vez de tool_choice forçado (recusado com 400 pelos
+    // modelos atuais). O SDK instalado ainda não tipa output_config — cast.
+    const nullable = (type: 'string' | 'number') => ({ anyOf: [{ type }, { type: 'null' }] });
+    const schema = {
+      type: 'object',
+      properties: {
+        products: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              sku: nullable('string'),
+              barcode: nullable('string'),
+              costLast: nullable('number'),
+              priceSale: nullable('number'),
+              unit: nullable('string'),
+            },
+            required: ['name', 'sku', 'barcode', 'costLast', 'priceSale', 'unit'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['products'],
+      additionalProperties: false,
+    };
+    const request = {
       model,
-      max_tokens: 4096,
+      max_tokens: 16000,
+      output_config: { format: { type: 'json_schema', schema } },
       messages: [
         {
           role: 'user',
           content: `Texto extraído de uma lista de preços / catálogo de produtos em PDF. Extraia cada produto listado.\n\n${text.slice(0, 15000)}`,
         },
       ],
-      tools: [
-        {
-          name: 'extract_products',
-          description: 'Registra a lista de produtos extraídos do texto.',
-          input_schema: {
-            type: 'object',
-            properties: {
-              products: {
-                type: 'array',
-                items: {
-                  type: 'object',
-                  properties: {
-                    name: { type: 'string' },
-                    sku: { type: ['string', 'null'] },
-                    barcode: { type: ['string', 'null'] },
-                    costLast: { type: ['number', 'null'] },
-                    priceSale: { type: ['number', 'null'] },
-                    unit: { type: ['string', 'null'] },
-                  },
-                  required: ['name'],
-                },
-              },
-            },
-            required: ['products'],
-          },
-        },
-      ],
-      tool_choice: { type: 'tool', name: 'extract_products' },
-    });
+    };
+    const response = (await client.messages.create(
+      request as unknown as Parameters<typeof client.messages.create>[0],
+    )) as unknown as { stop_reason: string; content: Array<{ type: string; text?: string }> };
 
-    const toolUse = response.content.find((block) => block.type === 'tool_use');
-    if (!toolUse || toolUse.type !== 'tool_use') {
+    if (response.stop_reason === 'refusal') {
+      throw new BadRequestException('A IA recusou ler esse PDF.');
+    }
+    let input: { products: ImportedProductRow[] };
+    try {
+      input = JSON.parse(response.content.find((b) => b.type === 'text')?.text ?? '');
+    } catch {
       throw new BadRequestException('A IA não retornou produtos reconhecíveis desse PDF.');
     }
-
-    const input = toolUse.input as { products: ImportedProductRow[] };
-    return input.products.filter((p) => p.name?.trim());
+    return (input.products ?? []).filter((p) => p.name?.trim());
   }
 
   /**

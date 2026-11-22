@@ -2,11 +2,11 @@
 import { ErrorState } from "@/components/ui/States";
 import { brl, pct } from "@/lib/format";
 
-import type { Product, PurchaseImportPreview, Supplier } from "@pata-beer/shared-types";
-import { motion } from "framer-motion";
+import type { MoneyAccount, Product, PurchaseImportPreview, Supplier } from "@pata-beer/shared-types";
 import { FileSpreadsheet, Plus, Trash2, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { createPurchase, formatDateOnly, importPurchaseFile, listProducts, listPurchases, listSuppliers, type Purchase } from "@/lib/api";
+import { InvoiceReview } from "@/components/purchases/InvoiceReview";
+import { createPurchase, formatDateOnly, importPurchaseFile, listMoneyAccounts, listProducts, listPurchases, listSuppliers, type Purchase } from "@/lib/api";
 import { exportRowsToExcel } from "@/lib/exportExcel";
 
 interface DraftItem {
@@ -29,6 +29,8 @@ export default function PurchasesPage() {
   const [dueDate, setDueDate] = useState("");
   const [payNow, setPayNow] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState("dinheiro");
+  const [moneyAccountId, setMoneyAccountId] = useState("");
+  const [moneyAccounts, setMoneyAccounts] = useState<MoneyAccount[]>([]);
   const [items, setItems] = useState<DraftItem[]>([{ productId: "", quantity: "1", unitCost: "" }]);
   const [saving, setSaving] = useState(false);
 
@@ -48,6 +50,7 @@ export default function PurchasesPage() {
     refresh();
     listSuppliers().then(setSuppliers).catch(() => {});
     listProducts().then(setProducts).catch(() => {});
+    listMoneyAccounts().then(setMoneyAccounts).catch(() => {});
   }, []);
 
   function updateItem(index: number, patch: Partial<DraftItem>) {
@@ -94,6 +97,7 @@ export default function PurchasesPage() {
         dueDate: payNow ? null : dueDate || null,
         payNow,
         paymentMethod: payNow ? paymentMethod : null,
+        moneyAccountId: payNow ? moneyAccountId || null : null,
         source: fromImport ? "ocr_photo" : "manual",
         items: validItems.map((it) => ({
           productId: it.productId,
@@ -116,6 +120,7 @@ export default function PurchasesPage() {
       setDueDate("");
       setPayNow(false);
       setPaymentMethod("dinheiro");
+      setMoneyAccountId("");
       setItems([{ productId: "", quantity: "1", unitCost: "" }]);
       await refresh();
     } catch (err) {
@@ -140,20 +145,6 @@ export default function PurchasesPage() {
     }
   }
 
-  function useImportPreview() {
-    if (!importPreview) return;
-    setSupplierId(importPreview.matchedSupplierId ?? "");
-    setInvoiceNumber(importPreview.invoiceNumber ?? "");
-    setItems(
-      importPreview.rows.map((row) => ({
-        productId: row.matchedProductId ?? "",
-        quantity: String(row.quantity),
-        unitCost: String(row.unitCost),
-        rawDescription: row.rawDescription,
-      })),
-    );
-    setImportPreview(null);
-  }
 
   return (
     <div className="page">
@@ -169,50 +160,34 @@ export default function PurchasesPage() {
       </div>
 
       {importPreview && (
-        <motion.div className="card space-y-3 p-5" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
-          <h2 className="font-medium">Prévia da nota</h2>
-          <p className="text-sm text-zinc-600">
-            Fornecedor identificado: <strong>{importPreview.supplierNameGuess ?? "não identificado"}</strong>
-            {importPreview.matchedSupplierId ? " (casado com cadastro existente)" : " (cadastre o fornecedor antes de confirmar)"}
-          </p>
-          {importPreview.warning && <p className="text-sm text-amber-600">{importPreview.warning}</p>}
-          <div className="overflow-hidden rounded-lg border">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b bg-zinc-50 text-left">
-                  <th className="px-3 py-2">Descrição na nota</th>
-                  <th className="px-3 py-2">Qtd</th>
-                  <th className="px-3 py-2">Custo unit.</th>
-                  <th className="px-3 py-2">Produto no sistema</th>
-                </tr>
-              </thead>
-              <tbody>
-                {importPreview.rows.map((row, i) => (
-                  <tr key={i} className="border-b last:border-0">
-                    <td className="px-3 py-2">{row.rawDescription}</td>
-                    <td className="px-3 py-2">{row.quantity}</td>
-                    <td className="px-3 py-2">{brl(row.unitCost)}</td>
-                    <td className="px-3 py-2">
-                      {row.matchedProductName ?? <span className="text-amber-600">não encontrado — ajuste abaixo</span>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="flex gap-2">
-            <button type="button" onClick={useImportPreview} className="btn-brand">
-              Usar esses dados no formulário
-            </button>
-            <button type="button" onClick={() => setImportPreview(null)} className="rounded border px-3 py-1.5">
-              Descartar
-            </button>
-          </div>
-        </motion.div>
+        <InvoiceReview
+          preview={importPreview}
+          products={products}
+          suppliers={suppliers}
+          moneyAccounts={moneyAccounts}
+          onSupplierCreated={(sup) => setSuppliers((prev) => [...prev, sup].sort((a, b) => a.name.localeCompare(b.name)))}
+          onCancel={() => setImportPreview(null)}
+          onDone={async (result) => {
+            setImportPreview(null);
+            let message = `Nota registrada: ${brl(result.totalValue)} deram entrada no estoque e no financeiro.`;
+            if (result.costAlerts.length > 0) {
+              message += ` Atenção: ${result.costAlerts.map((a) => `${a.productName} subiu ${pct(a.increasePercent)}`).join(", ")}.`;
+            }
+            setSuccess(message);
+            await refresh();
+            listMoneyAccounts().then(setMoneyAccounts).catch(() => {});
+          }}
+        />
+      )}
+      {success && !importPreview && (
+        <p className="card px-4 py-3 text-sm" style={{ color: "var(--success)" }} role="status">
+          {success}
+        </p>
       )}
 
       <form onSubmit={handleSubmit} className="card space-y-4 p-5">
         <h2 className="font-medium">Lançamento manual</h2>
+        <p className="text-sm text-muted">Para notas sem foto. Com foto ou PDF, use a leitura acima, que confere tudo antes de lançar.</p>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <select value={supplierId} onChange={(e) => setSupplierId(e.target.value)} className="col-span-2 rounded border px-3 py-2" required>
             <option value="">Selecione o fornecedor...</option>
@@ -232,6 +207,21 @@ export default function PurchasesPage() {
             Data da compra
             <input type="date" value={purchaseDate} onChange={(e) => setPurchaseDate(e.target.value)} className="rounded border px-3 py-2 text-sm" required />
           </label>
+          {payNow && (
+            <label className="flex flex-col gap-1 text-xs text-zinc-500">
+              Saiu de
+              <select value={moneyAccountId} onChange={(e) => setMoneyAccountId(e.target.value)} className="rounded border px-3 py-2 text-sm" required>
+                <option value="">Escolha a conta...</option>
+                {moneyAccounts
+                  .filter((a) => a.active)
+                  .map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
           {payNow ? (
             <label className="flex flex-col gap-1 text-xs text-zinc-500">
               Forma de pagamento
@@ -295,6 +285,7 @@ export default function PurchasesPage() {
                 type="button"
                 onClick={() => removeItem(i)}
                 className="col-span-1 flex items-center justify-center rounded border text-zinc-500 hover:text-red-600"
+                aria-label="Remover item"
               >
                 <Trash2 size={15} />
               </button>
@@ -313,7 +304,6 @@ export default function PurchasesPage() {
         </div>
 
         {error && <ErrorState message={error} compact />}
-        {success && <p className="text-sm text-green-700">{success}</p>}
       </form>
 
       <div className="flex justify-end">

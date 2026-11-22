@@ -12,6 +12,101 @@ const IMAGE_MEDIA_TYPES: Record<string, string> = {
   webp: 'image/webp',
 };
 
+interface ExtractedRow {
+  rawDescription: string;
+  quantity: number;
+  unitCost: number;
+  unit?: string | null;
+  barcode?: string | null;
+  unitsPerPack?: number | null;
+}
+
+interface ExtractedPurchase {
+  supplierName: string | null;
+  supplierDocument: string | null;
+  supplierPhone: string | null;
+  purchaseDate: string | null;
+  paymentMethod: string | null;
+  invoiceNumber: string | null;
+  totalValue: number | null;
+  items: ExtractedRow[];
+}
+
+const nullable = (type: 'string' | 'number') => ({ anyOf: [{ type }, { type: 'null' }] });
+
+/** Schema da saída estruturada — a API garante JSON nesse formato. */
+const PURCHASE_SCHEMA = {
+  type: 'object',
+  properties: {
+    supplierName: nullable('string'),
+    supplierDocument: nullable('string'),
+    supplierPhone: nullable('string'),
+    purchaseDate: nullable('string'),
+    paymentMethod: nullable('string'),
+    invoiceNumber: nullable('string'),
+    totalValue: nullable('number'),
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          rawDescription: { type: 'string' },
+          quantity: { type: 'number' },
+          unitCost: { type: 'number' },
+          unit: nullable('string'),
+          barcode: nullable('string'),
+          unitsPerPack: nullable('number'),
+        },
+        required: ['rawDescription', 'quantity', 'unitCost', 'unit', 'barcode', 'unitsPerPack'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['supplierName', 'supplierDocument', 'supplierPhone', 'purchaseDate', 'paymentMethod', 'invoiceNumber', 'totalValue', 'items'],
+  additionalProperties: false,
+} as const;
+
+const EXTRACTION_PROMPT = `Esta é uma nota ou recibo de compra de mercadoria de uma adega/mercearia (cupom, DANFE, pedido ou comprovante impresso de fornecedor; geralmente sem XML, muitas vezes foto torta ou com dedos na frente).
+
+Extraia:
+- supplierName: o FORNECEDOR que vendeu (quem emitiu a nota). Não confunda com o cliente/comprador (a loja que recebeu a mercadoria). Se não der para saber, null.
+- supplierDocument: CNPJ ou CPF do FORNECEDOR (só dígitos), se aparecer. Nunca o do cliente/comprador. Senão null.
+- supplierPhone: telefone do fornecedor, se aparecer. Senão null.
+- purchaseDate: data da nota no formato AAAA-MM-DD, se legível. Senão null.
+- paymentMethod: forma de pagamento escrita na nota (ex.: "dinheiro", "pix", "cartão", "a prazo", "boleto"), ou null.
+- invoiceNumber: número da nota, pedido, orçamento ou documento.
+- totalValue: valor total da nota.
+- items: cada linha de produto comprado, na ordem da nota:
+  - rawDescription: descrição exatamente como está escrita (sem o código interno do fornecedor que vem antes do hífen, ex. "243-CHARUTO X" vira "CHARUTO X").
+  - quantity: quantidade como está na nota (pode ser fracionada, ex. 0,50).
+  - unitCost: valor unitário da nota (na mesma unidade da quantidade).
+  - unit: unidade como está na nota (UN, CX, CAIX, PCTE, DISP, CART...) ou null.
+  - barcode: código de barras (EAN, 8 a 14 dígitos) se a linha trouxer, senão null.
+  - unitsPerPack: quantas unidades de VENDA NO BALCÃO vêm em 1 unidade da nota, lendo a descrição. A loja vende a menor embalagem fechada (maço, unidade, lata, garrafa, livreto, cartela...). Ex.: "C/10MCS" = 10; "C/10CIG C/10MCS" = caixa com 10 maços = 10 (não 100 cigarros); "C/ 05UNID" = 5; "C/12UNID" = 12; "C/ 24LIVR" = 24; "FARDO C/6" = 6. Se a nota já está por unidade (UN, sem "C/..."), 1. Se não der para saber, null.
+Ignore linhas de forma de pagamento, troco, descontos e totais. Não invente itens que não consegue ler.`;
+
+/**
+ * Tira da descrição da nota o texto de embalagem ("C/10MCS", "05UNID",
+ * "C/ 24LIVR") antes de comparar com o cadastro — ele não existe no nome do
+ * produto e só derrubava a semelhança.
+ */
+export function cleanNoteDescription(d: string): string {
+  return d
+    .toUpperCase()
+    .replace(/\bC\/\s*\d+\s*[A-Z]*\b/g, ' ')
+    .replace(/\b\d+(UNID|UN|MCS|BOX|LIVR|CIG|PCT|CX)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Abaixo disso o produto não é pré-selecionado; entre isso e CONFIDENT a tela pede "confira". */
+const MIN_SIMILARITY = 0.45;
+
+const normalizeBarcode = (v: string | null | undefined) => {
+  const digits = (v ?? '').replace(/\D/g, '');
+  return /^\d{8,14}$/.test(digits) ? digits : null;
+};
+
 /**
  * Extracts a purchase invoice (cupom fiscal / nota em sulfite — the common
  * case here has no XML, just a photo or a scanned PDF) via Claude vision.
@@ -28,9 +123,13 @@ export class PurchaseImportService {
 
   async extract(fileName: string, buffer: Buffer): Promise<{
     supplierNameGuess: string | null;
+    supplierDocumentGuess: string | null;
+    supplierPhoneGuess: string | null;
+    purchaseDateGuess: string | null;
+    paymentHint: string | null;
     invoiceNumber: string | null;
     totalValue: number | null;
-    rows: Array<{ rawDescription: string; quantity: number; unitCost: number }>;
+    rows: ExtractedRow[];
   }> {
     const apiKey = this.config.get<string>('ANTHROPIC_API_KEY');
     if (!apiKey) {
@@ -58,74 +157,64 @@ export class PurchaseImportService {
             },
           };
 
-    const response = await client.beta.messages.create({
+    // Saída estruturada (output_config.format): os modelos atuais (Sonnet 5.5,
+    // Opus 5.5...) recusam tool_choice forçado com 400 — era isso que fazia a
+    // leitura de nota falhar sempre. O SDK instalado (0.32) ainda não tipa
+    // output_config, por isso o cast; a API valida o JSON contra o schema.
+    const request = {
       model,
-      max_tokens: 4096,
+      max_tokens: 16000,
       betas: extension === 'pdf' ? ['pdfs-2024-09-25'] : undefined,
+      output_config: { format: { type: 'json_schema', schema: PURCHASE_SCHEMA } },
       messages: [
         {
           role: 'user',
-          content: [
-            documentBlock,
-            {
-              type: 'text',
-              text:
-                'Esta é uma nota de compra de mercadoria (cupom fiscal ou nota impressa de fornecedor, geralmente sem XML). Extraia o fornecedor, número da nota, cada item comprado (descrição exatamente como está escrita, quantidade, custo unitário) e o valor total da nota.',
-            },
-          ],
+          content: [documentBlock, { type: 'text', text: EXTRACTION_PROMPT }],
         },
       ],
-      tools: [
-        {
-          name: 'extract_purchase',
-          description: 'Registra os dados extraídos da nota de compra.',
-          input_schema: {
-            type: 'object',
-            properties: {
-              supplierName: { type: ['string', 'null'] },
-              invoiceNumber: { type: ['string', 'null'] },
-              totalValue: { type: ['number', 'null'] },
-              items: {
-                type: 'array',
-                items: {
-                  type: 'object',
-                  properties: {
-                    rawDescription: { type: 'string' },
-                    quantity: { type: 'number' },
-                    unitCost: { type: 'number' },
-                  },
-                  required: ['rawDescription', 'quantity', 'unitCost'],
-                },
-              },
-            },
-            required: ['items'],
-          },
-        },
-      ],
-      tool_choice: { type: 'tool', name: 'extract_purchase' },
-    });
+    };
+    const response = await client.beta.messages.create(request as unknown as Parameters<typeof client.beta.messages.create>[0]);
+    const message = response as unknown as { stop_reason: string; content: Array<{ type: string; text?: string }> };
 
-    const toolUse = response.content.find((block) => block.type === 'tool_use');
-    if (!toolUse || toolUse.type !== 'tool_use') {
+    if (message.stop_reason === 'refusal') {
+      throw new BadRequestException('A IA recusou ler essa imagem. Tente outra foto da nota.');
+    }
+    if (message.stop_reason === 'max_tokens') {
+      throw new BadRequestException('A nota tem itens demais para ler de uma vez. Envie em partes (uma foto por página).');
+    }
+    const text = message.content.find((b) => b.type === 'text')?.text;
+    let input: ExtractedPurchase;
+    try {
+      input = JSON.parse(text ?? '');
+    } catch {
       throw new BadRequestException('A IA não conseguiu reconhecer itens nessa nota.');
     }
 
-    const input = toolUse.input as {
-      supplierName: string | null;
-      invoiceNumber: string | null;
-      totalValue: number | null;
-      items: Array<{ rawDescription: string; quantity: number; unitCost: number }>;
-    };
-
+    const doc = (input.supplierDocument ?? '').replace(/\D/g, '');
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(input.purchaseDate ?? '') ? input.purchaseDate : null;
     return {
       supplierNameGuess: input.supplierName ?? null,
+      supplierDocumentGuess: doc.length === 11 || doc.length === 14 ? doc : null,
+      supplierPhoneGuess: input.supplierPhone ?? null,
+      purchaseDateGuess: date,
+      paymentHint: input.paymentMethod ?? null,
       invoiceNumber: input.invoiceNumber ?? null,
       totalValue: input.totalValue ?? null,
-      rows: input.items.filter((i) => i.rawDescription?.trim()),
+      rows: (input.items ?? [])
+        .filter((i) => i.rawDescription?.trim() && i.quantity > 0)
+        .map((i) => ({ ...i, barcode: normalizeBarcode(i.barcode) })),
     };
   }
 
-  async matchSupplier(storeId: string, nameGuess: string | null): Promise<string | null> {
+  async matchSupplier(storeId: string, nameGuess: string | null, documentGuess?: string | null): Promise<string | null> {
+    // CNPJ/CPF identifica o fornecedor com certeza; o nome é só aproximação.
+    if (documentGuess) {
+      const { rows } = await this.pool.query<{ id: string }>(
+        `SELECT id FROM supplier WHERE store_id = $1 AND regexp_replace(coalesce(document, ''), '\\D', '', 'g') = $2 LIMIT 1`,
+        [storeId, documentGuess],
+      );
+      if (rows[0]) return rows[0].id;
+    }
     if (!nameGuess) return null;
     const { rows } = await this.pool.query<{ id: string }>(
       `SELECT id FROM supplier WHERE store_id = $1 AND similarity(name, $2) > 0.5 ORDER BY similarity(name, $2) DESC LIMIT 1`,
@@ -143,14 +232,24 @@ export class PurchaseImportService {
   async matchItems(
     storeId: string,
     supplierId: string | null,
-    rows: Array<{ rawDescription: string; quantity: number; unitCost: number }>,
+    rows: ExtractedRow[],
   ): Promise<ImportedPurchaseRow[]> {
     const result: ImportedPurchaseRow[] = [];
 
     for (const row of rows) {
       let match: { id: string; name: string; confidence: number } | undefined;
 
-      if (supplierId) {
+      // Código de barras na nota é a identificação mais segura (zeros à esquerda são só preenchimento).
+      if (row.barcode) {
+        const { rows: byBarcode } = await this.pool.query<{ id: string; name: string }>(
+          `SELECT p.id, p.name FROM product p JOIN product_barcode b ON b.product_id = p.id
+           WHERE p.store_id = $1 AND p.deleted_at IS NULL AND ltrim(b.barcode, '0') = ltrim($2, '0') LIMIT 1`,
+          [storeId, row.barcode],
+        );
+        if (byBarcode[0]) match = { ...byBarcode[0], confidence: 1 };
+      }
+
+      if (!match && supplierId) {
         const { rows: aliasRows } = await this.pool.query<{ id: string; name: string }>(
           `SELECT p.id, p.name FROM supplier_product_alias a
            JOIN product p ON p.id = a.product_id
@@ -163,17 +262,31 @@ export class PurchaseImportService {
       if (!match) {
         const { rows: fuzzyRows } = await this.pool.query<{ id: string; name: string; similarity: number }>(
           `SELECT id, name, similarity(name, $2) AS similarity FROM product
-           WHERE store_id = $1 AND similarity(name, $2) > 0.4
+           WHERE store_id = $1 AND deleted_at IS NULL AND active AND similarity(name, $2) > $3
            ORDER BY similarity DESC LIMIT 1`,
-          [storeId, row.rawDescription],
+          [storeId, cleanNoteDescription(row.rawDescription), MIN_SIMILARITY],
         );
-        if (fuzzyRows[0]) match = { id: fuzzyRows[0].id, name: fuzzyRows[0].name, confidence: fuzzyRows[0].similarity };
+        if (fuzzyRows[0]) match = { id: fuzzyRows[0].id, name: fuzzyRows[0].name, confidence: Number(fuzzyRows[0].similarity) };
       }
+
+      // Custo atual do produto no cadastro: a tela compara com o custo da nota
+      // já convertido por embalagem e avisa quando destoa (produto ou embalagem errados).
+      let catalogUnitCost: number | null = null;
+      if (match) {
+        const { rows: costRows } = await this.pool.query<{ cost_last: string }>(`SELECT cost_last FROM product WHERE id = $1`, [match.id]);
+        const c = Number(costRows[0]?.cost_last);
+        catalogUnitCost = c > 0 ? c : null;
+      }
+      const unitsPerPack = row.unitsPerPack && row.unitsPerPack > 0 ? row.unitsPerPack : null;
 
       result.push({
         rawDescription: row.rawDescription,
         quantity: row.quantity,
         unitCost: row.unitCost,
+        unit: row.unit ?? null,
+        barcode: row.barcode ?? null,
+        unitsPerPack,
+        catalogUnitCost,
         matchedProductId: match?.id ?? null,
         matchedProductName: match?.name ?? null,
         matchConfidence: match?.confidence ?? null,
@@ -185,7 +298,7 @@ export class PurchaseImportService {
 
   async preview(fileName: string, buffer: Buffer, storeId: string): Promise<PurchaseImportPreview> {
     const extracted = await this.extract(fileName, buffer);
-    const matchedSupplierId = await this.matchSupplier(storeId, extracted.supplierNameGuess);
+    const matchedSupplierId = await this.matchSupplier(storeId, extracted.supplierNameGuess, extracted.supplierDocumentGuess);
     const rows = await this.matchItems(storeId, matchedSupplierId, extracted.rows);
 
     const sumRows = rows.reduce((sum, r) => sum + r.quantity * r.unitCost, 0);
@@ -196,6 +309,10 @@ export class PurchaseImportService {
 
     return {
       supplierNameGuess: extracted.supplierNameGuess,
+      supplierDocumentGuess: extracted.supplierDocumentGuess,
+      supplierPhoneGuess: extracted.supplierPhoneGuess,
+      purchaseDateGuess: extracted.purchaseDateGuess,
+      paymentHint: extracted.paymentHint,
       matchedSupplierId,
       invoiceNumber: extracted.invoiceNumber,
       totalValue: extracted.totalValue,

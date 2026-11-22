@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { recalculateCostAvg, detectCostIncrease } from '@pata-beer/domain-logic';
 import type { ConfirmPurchaseResult, CreatePurchaseInput, CostAlert } from '@pata-beer/shared-types';
 import type { Pool, PoolClient } from 'pg';
 import { AuditService } from '../audit/audit.service.js';
 import { PG_POOL } from '../database/database.module.js';
+import { MoneyAccountsService } from '../money-accounts/money-accounts.service.js';
 
 const COST_INCREASE_THRESHOLD_PERCENT = 10;
 
@@ -41,6 +42,7 @@ export class PurchasesService {
   constructor(
     @Inject(PG_POOL) private readonly pool: Pool,
     private readonly audit: AuditService,
+    private readonly money: MoneyAccountsService,
   ) {}
 
   async findAll(
@@ -93,6 +95,11 @@ export class PurchasesService {
     try {
       await client.query('BEGIN');
 
+      if (dto.payNow) {
+        if (!dto.moneyAccountId) throw new BadRequestException('Informe de onde saiu o dinheiro (gaveta, cofre, banco ou dono).');
+        await this.money.assertUsable(client, storeId, dto.moneyAccountId);
+      }
+
       const purchaseId = randomUUID();
       const totalValue = dto.items.reduce((sum, item) => sum + item.quantity * item.unitCost, 0);
       const purchaseDate = dto.purchaseDate ?? new Date().toISOString().slice(0, 10);
@@ -144,10 +151,24 @@ export class PurchasesService {
            RETURNING id`,
           [storeId, dto.supplierId, purchaseDate, totalValue, `purchase:${purchaseId}`],
         );
-        await client.query(
-          `INSERT INTO financial_transaction (account_id, amount, method) VALUES ($1, $2, $3)`,
-          [accountRows[0].id, totalValue, dto.paymentMethod ?? 'dinheiro'],
+        const { rows: ftRows } = await client.query<{ id: string; paid_at: Date }>(
+          `INSERT INTO financial_transaction (account_id, amount, method, money_account_id) VALUES ($1, $2, $3, $4) RETURNING id, paid_at`,
+          [accountRows[0].id, totalValue, dto.paymentMethod ?? 'dinheiro', dto.moneyAccountId],
         );
+        // Controle de espécie: a compra paga no ato sai da conta escolhida
+        // (gaveta, cofre, banco ou dinheiro com o dono), igual pagar uma conta.
+        const { rows: supRows } = await client.query<{ name: string }>(`SELECT name FROM supplier WHERE id = $1`, [dto.supplierId]);
+        await this.money.record(client, {
+          storeId,
+          accountId: dto.moneyAccountId!,
+          amount: -totalValue,
+          kind: 'payment',
+          occurredAt: ftRows[0].paid_at,
+          referenceType: 'financial_transaction',
+          referenceId: ftRows[0].id,
+          description: `Compra ${supRows[0]?.name ?? ''}${dto.invoiceNumber ? ` · nota ${dto.invoiceNumber}` : ''}`.trim(),
+          createdBy: userId,
+        });
       } else {
         await client.query(
           `INSERT INTO account_payable_receivable (store_id, type, counterparty_type, counterparty_id, due_date, amount, status, origin_reference, dre_category)

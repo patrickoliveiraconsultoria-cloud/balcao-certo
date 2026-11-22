@@ -57,9 +57,16 @@ export const CreatePurchaseSchema = z.object({
   paymentMethod: z.string().nullable().optional(),
   imageUrl: z.string().nullable().optional(),
   source: z.enum(["manual", "ocr_photo"]).default("manual"),
+  /** De onde saiu o dinheiro (gaveta, cofre, banco, com o dono) — obrigatório quando paga no ato. */
+  moneyAccountId: z.string().uuid().nullable().optional(),
 });
 
 export type CreatePurchaseInput = z.infer<typeof CreatePurchaseSchema>;
+
+/** Paga no ato precisa dizer de qual conta saiu (controle de espécie). */
+export function purchasePaymentError(input: Pick<CreatePurchaseInput, "payNow" | "moneyAccountId">): string | null {
+  return input.payNow && !input.moneyAccountId ? "Informe de onde saiu o dinheiro (gaveta, cofre, banco ou dono)." : null;
+}
 
 export const CostAlertSchema = z.object({
   productId: z.string().uuid(),
@@ -88,6 +95,14 @@ export const ImportedPurchaseRowSchema = z.object({
   rawDescription: z.string().min(1),
   quantity: z.number().positive(),
   unitCost: z.number().nonnegative(),
+  /** Unidade como está na nota (UN, CX, CAIX, PCTE, DISP...). */
+  unit: z.string().nullable().optional(),
+  /** Código de barras do item, quando a nota traz. */
+  barcode: z.string().nullable().optional(),
+  /** Unidades de venda em 1 unidade da nota (caixa com 10 maços = 10). */
+  unitsPerPack: z.number().positive().nullable().optional(),
+  /** Custo atual do produto casado, para conferir com o custo da nota convertido. */
+  catalogUnitCost: z.number().nullable().optional(),
   matchedProductId: z.string().uuid().nullable().optional(),
   matchedProductName: z.string().nullable().optional(),
   matchConfidence: z.number().min(0).max(1).nullable().optional(),
@@ -97,6 +112,13 @@ export type ImportedPurchaseRow = z.infer<typeof ImportedPurchaseRowSchema>;
 
 export const PurchaseImportPreviewSchema = z.object({
   supplierNameGuess: z.string().nullable(),
+  /** CNPJ/CPF do fornecedor lido na nota (pra cadastrar ou casar). */
+  supplierDocumentGuess: z.string().nullable().optional(),
+  supplierPhoneGuess: z.string().nullable().optional(),
+  /** Data da nota (AAAA-MM-DD), quando legível. */
+  purchaseDateGuess: z.string().nullable().optional(),
+  /** Forma de pagamento escrita na nota (dinheiro, pix, a prazo...). */
+  paymentHint: z.string().nullable().optional(),
   matchedSupplierId: z.string().uuid().nullable(),
   invoiceNumber: z.string().nullable(),
   totalValue: z.number().nullable(),

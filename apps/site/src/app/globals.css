@@ -1,0 +1,199 @@
+@import "tailwindcss";
+
+/* Tokens — ver DESIGN.md. Páginas usam estes nomes, nunca valores soltos. */
+:root {
+  color-scheme: light;
+  --paper: #faf8f4;
+  --paper-2: #f2eee6;
+  --card: #ffffff;
+  --ink: #15130f;
+  --ink-2: #4a463f;
+  --muted: #6f6a62;
+  --line: #e6e2da;
+  --line-strong: #d4cfc5;
+  --amber: #f3b500;
+  --amber-ink: #8a5a00;
+  --bottle: #1d5c43;
+  --danger: #c2322f;
+  --shadow: 0 1px 2px rgba(21, 19, 15, 0.04), 0 12px 32px rgba(21, 19, 15, 0.08);
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-paper-2: var(--paper-2);
+  --color-card: var(--card);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-amber: var(--amber);
+  --color-amber-ink: var(--amber-ink);
+  --color-bottle: var(--bottle);
+  --color-danger: var(--danger);
+  --font-sans: var(--font-geist);
+  --font-display: var(--font-fraunces);
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-geist), system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--line);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--amber);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+}
+
+@layer components {
+  .wrap {
+    margin-inline: auto;
+    width: 100%;
+    max-width: 70rem;
+    padding-inline: 1.25rem;
+  }
+
+  .section {
+    padding-block: 5rem;
+  }
+
+  @media (min-width: 1024px) {
+    .section {
+      padding-block: 7rem;
+    }
+  }
+
+  .eyebrow {
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--amber-ink);
+  }
+
+  .h2 {
+    font-family: var(--font-fraunces);
+    font-weight: 600;
+    font-size: clamp(1.875rem, 3.4vw, 2.625rem);
+    line-height: 1.1;
+    letter-spacing: -0.01em;
+  }
+
+  .lead {
+    font-size: 1.125rem;
+    line-height: 1.6;
+    color: var(--ink-2);
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 3rem;
+    padding: 0.75rem 1.375rem;
+    border-radius: 8px;
+    font-weight: 600;
+    font-size: 1rem;
+    line-height: 1.25;
+    transition: background-color 0.15s ease, box-shadow 0.15s ease, transform 0.08s ease;
+  }
+
+  .btn:active {
+    transform: translateY(1px);
+  }
+
+  .btn-primary {
+    background: var(--amber);
+    color: var(--ink);
+  }
+
+  .btn-primary:hover {
+    background: #e6aa00;
+    box-shadow: 0 4px 14px color-mix(in srgb, var(--amber) 40%, transparent);
+  }
+
+  .btn-secondary {
+    border: 1px solid var(--line-strong);
+    color: var(--ink);
+  }
+
+  .btn-secondary:hover {
+    background: var(--paper-2);
+  }
+
+  .btn-on-dark {
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    color: #fff;
+  }
+
+  .btn-on-dark:hover {
+    background: rgba(255, 255, 255, 0.08);
+  }
+
+  .field {
+    display: block;
+    width: 100%;
+    min-height: 3rem;
+    padding: 0.625rem 0.875rem;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    background: var(--card);
+    font-size: 1rem;
+    color: var(--ink);
+  }
+
+  .field:focus {
+    outline: none;
+    border-color: var(--amber);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--amber) 30%, transparent);
+  }
+
+  /* Quadro de tela do sistema (mockup em HTML com dados de demonstração). */
+  .screen {
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    background: var(--card);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+
+  .screen-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+    background: var(--paper-2);
+  }
+
+  .screen-bar span {
+    width: 9px;
+    height: 9px;
+    border-radius: 999px;
+    background: var(--line-strong);
+  }
+}
