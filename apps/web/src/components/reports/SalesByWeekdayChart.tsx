@@ -23,7 +23,7 @@ export function SalesByWeekdayChart({ data }: { data: SalesByWeekday[] }) {
   const worst = data.filter((d) => d.total > 0).reduce((w, d) => (d.total < (w?.total ?? Infinity) ? d : w), data.find((d) => d.total > 0));
 
   return (
-    <motion.div className="card p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, delay: 0.1 }}>
+    <motion.div className="card p-5">
       <h3 className="mb-1 text-sm font-semibold text-zinc-600">Vendas por dia da semana</h3>
       {best && best.total > 0 && (
         <p className="mb-3 text-xs text-zinc-500">

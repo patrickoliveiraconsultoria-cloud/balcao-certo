@@ -5,6 +5,7 @@ import { ReceiptModal, type ReceiptData } from "../components/Receipt";
 import { useToast } from "../components/Toast";
 import type { CartLine, CustomerSummary, PaymentInput, Product, SaleSummary, UserSession } from "../types";
 import { brl } from "../format";
+import { IconCheck, IconClose } from "../components/Icons";
 
 export function SaleScreen({ session }: { session: UserSession }) {
   const [query, setQuery] = useState("");
@@ -21,6 +22,18 @@ export function SaleScreen({ session }: { session: UserSession }) {
   const [message, setMessage] = useState<string | null>(null);
   const [lastSale, setLastSale] = useState<ReceiptData | null>(null);
   const [showReceipt, setShowReceipt] = useState(false);
+  // Troco da venda em andamento (vem do painel de pagamento) e o resultado da
+  // última venda: o troco fica em destaque até o próximo item ser passado —
+  // antes ele sumia no exato momento em que o operador ia contar o dinheiro.
+  const [changeDue, setChangeDue] = useState<number | null>(null);
+  const [finished, setFinished] = useState<{ total: number; change: number | null } | null>(null);
+  // Ref além do state: o atalho F10 roda um handler registrado antes do troco
+  // ser calculado; lendo da ref ele sempre vê o valor atual.
+  const changeDueRef = useRef<number | null>(null);
+  function handleChangeDue(change: number | null) {
+    changeDueRef.current = change;
+    setChangeDue(change);
+  }
   const inputRef = useRef<HTMLInputElement>(null);
   const toast = useToast();
 
@@ -32,6 +45,21 @@ export function SaleScreen({ session }: { session: UserSession }) {
   const total = cart.reduce((sum, line) => sum + line.quantity * line.unitPrice - line.discount, 0);
   const paid = payments.reduce((sum, p) => sum + p.amount, 0);
   const remaining = Math.max(0, total - paid);
+  const canFinalize = cart.length > 0 && (saleType === "comanda" || remaining <= 0.005) && cart.every((l) => l.quantity > 0);
+
+  // F10 finaliza de qualquer lugar da tela; Enter com a busca vazia também
+  // (o leitor de código manda Enter com texto, então não confunde).
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "F10") {
+        e.preventDefault();
+        if (canFinalize) finalizeSale();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canFinalize, cart, payments, saleType, tabLabel, fiadoCustomer, changeDue]);
 
   async function handleSearchChange(value: string) {
     setQuery(value);
@@ -57,7 +85,17 @@ export function SaleScreen({ session }: { session: UserSession }) {
       return;
     }
 
-    if (e.key !== "Enter" || query.trim().length === 0) return;
+    if (e.key === "Escape") {
+      setQuery("");
+      setResults([]);
+      return;
+    }
+    if (e.key === "Enter" && query.trim().length === 0) {
+      e.preventDefault();
+      if (canFinalize) finalizeSale();
+      return;
+    }
+    if (e.key !== "Enter") return;
 
     if (results.length > 0) {
       addToCart(results[highlightedIndex] ?? results[0]);
@@ -68,7 +106,7 @@ export function SaleScreen({ session }: { session: UserSession }) {
     if (found.length > 0) {
       addToCart(found[0]);
     } else {
-      setMessage(`Nenhum produto encontrado para "${query}"`);
+      setMessage(`Nenhum produto com o código ou nome "${query}". Confira o código ou busque pelo nome.`);
     }
     setQuery("");
     setResults([]);
@@ -79,6 +117,8 @@ export function SaleScreen({ session }: { session: UserSession }) {
   // pra não grudar sem querer no próximo item.
   function addToCart(product: Product) {
     const qty = Number(quantityInput.replace(",", ".")) || 1;
+    setFinished(null);
+    setMessage(null);
     setCart((prev) => {
       const existing = prev.find((l) => l.product.id === product.id);
       if (existing) {
@@ -94,6 +134,7 @@ export function SaleScreen({ session }: { session: UserSession }) {
   }
 
   function updateQuantity(productId: string, quantity: number) {
+    if (!Number.isFinite(quantity) || quantity < 0) return;
     setCart((prev) => prev.map((l) => (l.product.id === productId ? { ...l, quantity } : l)));
   }
 
@@ -116,7 +157,7 @@ export function SaleScreen({ session }: { session: UserSession }) {
             closeNow: false,
           },
         });
-        toast(`Comanda aberta (#${summary.saleId.slice(0, 8)}) — total parcial ${brl(summary.total)}`, "success");
+        toast(`Comanda "${tabLabel || "Comanda"}" aberta: total parcial ${brl(summary.total)}`, "success");
       } else {
         if (paid < total) {
           setMessage("O total pago é menor que o valor da venda.");
@@ -133,7 +174,9 @@ export function SaleScreen({ session }: { session: UserSession }) {
             closeNow: true,
           },
         });
-        toast(`Venda finalizada — total ${brl(summary.total)}`, "success");
+        const change = changeDueRef.current;
+        toast(change ? `Venda finalizada: troco de ${brl(change)}` : `Venda finalizada: ${brl(summary.total)}`, "success");
+        setFinished({ total: summary.total, change });
         setLastSale({
           saleId: summary.saleId,
           closedAt: new Date().toISOString(),
@@ -264,8 +307,8 @@ export function SaleScreen({ session }: { session: UserSession }) {
                   <td>{brl(line.unitPrice)}</td>
                   <td style={{ fontWeight: 600 }}>{brl((line.quantity * line.unitPrice - line.discount))}</td>
                   <td>
-                    <button className="btn-ghost" onClick={() => removeLine(line.product.id)}>
-                      ✕
+                    <button className="btn-ghost" onClick={() => removeLine(line.product.id)} aria-label={`Tirar ${line.product.name} da venda`} title="Tirar da venda">
+                      <IconClose />
                     </button>
                   </td>
                 </tr>
@@ -274,15 +317,24 @@ export function SaleScreen({ session }: { session: UserSession }) {
           </table>
         </div>
 
-        <div className="card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <span style={{ color: "var(--text-muted)", fontWeight: 600 }}>Total</span>
-          <span style={{ fontSize: "1.8rem", fontWeight: 700, color: "var(--brand-primary)" }}>
-            {brl(total)}
-          </span>
-        </div>
       </div>
 
       <div style={{ flex: 1, minWidth: 340 }} className="card stack">
+        {finished && cart.length === 0 ? (
+          <div className="sale-display sale-display--done" role="status" aria-live="polite">
+            <span className="sale-display__label">
+              <IconCheck /> {finished.change ? "Troco" : "Venda concluída"}
+            </span>
+            <strong className="sale-display__value">{brl(finished.change ?? finished.total)}</strong>
+            <span className="sale-display__hint">{finished.change ? `Venda de ${brl(finished.total)}` : "Sem troco"}. Passe o próximo item para começar outra venda.</span>
+          </div>
+        ) : (
+          <div className="sale-display" aria-live="polite">
+            <span className="sale-display__label">{saleType === "avulsa" && paid > 0 && remaining > 0.005 ? "Falta pagar" : "Total"}</span>
+            <strong className="sale-display__value">{brl(saleType === "avulsa" && paid > 0 && remaining > 0.005 ? remaining : total)}</strong>
+            {saleType === "avulsa" && paid > 0 && remaining > 0.005 && <span className="sale-display__hint">de {brl(total)}</span>}
+          </div>
+        )}
         <div className="row" style={{ gap: 16 }}>
           <label style={{ margin: 0, display: "flex", alignItems: "center", gap: 6, fontWeight: 500, color: "var(--text)" }}>
             <input type="radio" checked={saleType === "avulsa"} onChange={() => setSaleType("avulsa")} /> Venda avulsa
@@ -315,19 +367,25 @@ export function SaleScreen({ session }: { session: UserSession }) {
             onPaymentsChange={setPayments}
             fiadoCustomer={fiadoCustomer}
             onFiadoCustomerChange={setFiadoCustomer}
+            onChangeDue={handleChangeDue}
           />
         )}
 
         <button
           className="btn-primary"
           onClick={finalizeSale}
-          disabled={cart.length === 0 || (saleType === "avulsa" && remaining > 0)}
+          disabled={!canFinalize}
           style={{ marginTop: "auto" }}
         >
           {saleType === "comanda" ? "Abrir / lançar na comanda" : "Finalizar venda"}
+          <span className="shortcut">F10</span>
         </button>
 
-        {message && <p style={{ color: "var(--brand-primary)", fontWeight: 500 }}>{message}</p>}
+        {message && (
+          <p role="alert" style={{ color: "var(--danger)", fontWeight: 600, margin: 0 }}>
+            {message}
+          </p>
+        )}
       </div>
       </div>
     </>

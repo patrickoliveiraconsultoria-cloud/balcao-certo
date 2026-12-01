@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import type { AcquirerFeeInfo, CardBrand, CustomerSummary, PaymentInput } from "../types";
-import { IconCard, IconCash, IconPix, IconUser } from "./Icons";
+import { IconCard, IconCash, IconClose, IconPix, IconUser } from "./Icons";
 import { brl } from "../format";
 
 export const PAYMENT_METHODS: {
@@ -59,6 +59,7 @@ export function PaymentPanel({
   fiadoCustomer,
   onFiadoCustomerChange,
   shortcutsEnabled = true,
+  onChangeDue,
 }: {
   total: number;
   payments: PaymentInput[];
@@ -66,6 +67,8 @@ export function PaymentPanel({
   fiadoCustomer: CustomerSummary | null;
   onFiadoCustomerChange: (customer: CustomerSummary | null) => void;
   shortcutsEnabled?: boolean;
+  /** Troco atual (dinheiro entregue acima do restante) — a tela de venda mostra em destaque depois de finalizar. */
+  onChangeDue?: (change: number | null) => void;
 }) {
   const [pendingMethod, setPendingMethod] = useState<PaymentInput["method"] | null>(null);
   const [pendingStep, setPendingStep] = useState<PendingStep>(null);
@@ -78,6 +81,11 @@ export function PaymentPanel({
 
   const paid = payments.reduce((sum, p) => sum + p.amount, 0);
   const remaining = Math.max(0, total - paid);
+
+  useEffect(() => {
+    onChangeDue?.(lastChange);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastChange]);
 
   // Venda finalizada (quem usa o painel zerou os pagamentos) -> limpa o
   // passo-a-passo, o troco e o divisor junto.
@@ -248,7 +256,7 @@ export function PaymentPanel({
               Confirmar
             </button>
             <button className="btn-ghost" onClick={resetPending}>
-              ← Cancelar
+              Cancelar
             </button>
           </div>
           {pendingAmountError && <p style={{ color: "var(--danger)", margin: 0 }}>{pendingAmountError}</p>}
@@ -266,7 +274,7 @@ export function PaymentPanel({
             ))}
           </div>
           <button className="btn-ghost" onClick={resetPending}>
-            ← Cancelar
+            Cancelar
           </button>
         </div>
       ) : pendingStep === "fiado" ? (
@@ -300,7 +308,7 @@ export function PaymentPanel({
             </div>
           )}
           <button className="btn-ghost" onClick={resetPending}>
-            ← Cancelar
+            Cancelar
           </button>
         </div>
       ) : (
@@ -337,8 +345,8 @@ export function PaymentPanel({
               </span>
               <span className="row" style={{ gap: 8 }}>
                 <span style={{ fontWeight: 600 }}>{brl(p.amount)}</span>
-                <button className="btn-ghost" onClick={() => removePayment(i)}>
-                  ✕
+                <button className="btn-ghost" onClick={() => removePayment(i)} aria-label={`Remover pagamento ${paymentLabel(p)}`} title="Remover pagamento">
+                  <IconClose />
                 </button>
               </span>
             </div>

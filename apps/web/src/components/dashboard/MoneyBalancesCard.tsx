@@ -18,7 +18,7 @@ export function MoneyBalancesCard({ accounts, owner }: { accounts: MoneyAccount[
   const late = owner != null && owner.outstanding > 0 && owner.oldestDays != null && owner.oldestDays >= 7;
 
   return (
-    <motion.div className="card space-y-3 p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }}>
+    <motion.div className="card space-y-3 p-5">
       <div className="flex items-center justify-between">
         <h3 className="section-title">Saldos</h3>
         <Link href="/money-accounts" className="link-subtle">

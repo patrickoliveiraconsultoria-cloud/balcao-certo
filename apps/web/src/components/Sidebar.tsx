@@ -113,7 +113,7 @@ export function Sidebar({
         {SECTIONS.map((section, i) => (
           <div key={i} className="flex flex-col gap-0.5">
             {section.label && !collapsed && (
-              <p className="px-3 pb-1 text-[11px] font-medium uppercase text-white/45" style={{ letterSpacing: "0.03em" }}>
+              <p className="px-3 pb-1 text-xs font-semibold text-white/55">
                 {section.label}
               </p>
             )}

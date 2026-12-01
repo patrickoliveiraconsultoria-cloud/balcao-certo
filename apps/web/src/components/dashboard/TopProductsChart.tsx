@@ -13,7 +13,7 @@ import { brl } from "@/lib/format";
 export function TopProductsChart({ data }: { data: TopProduct[] }) {
   const max = Math.max(...data.map((d) => d.total), 0);
   return (
-    <motion.div className="card p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, delay: 0.25 }}>
+    <motion.div className="card p-5">
       <div className="mb-4 flex items-baseline justify-between gap-3">
         <h3 className="section-title">Produtos mais vendidos</h3>
         <span className="text-xs text-muted">últimos 30 dias</span>

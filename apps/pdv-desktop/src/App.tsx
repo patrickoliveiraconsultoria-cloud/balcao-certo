@@ -59,7 +59,7 @@ function App() {
       return (
         <div>
           <button className="btn-ghost" onClick={() => setShowSettingsBeforeLogin(false)} style={{ margin: 16 }}>
-            ← Voltar para o login
+            Voltar para o login
           </button>
           <SettingsScreen />
         </div>

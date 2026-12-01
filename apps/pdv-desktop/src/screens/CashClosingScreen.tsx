@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { CARD_BRANDS, METHOD_LABELS, paymentLabel } from "../components/PaymentPanel";
 import type { CardBrand, CashSummary, CloseRegisterResult, MoneyAccountOption, PaymentInput, UserSession } from "../types";
 import { brl } from "../format";
+import { IconCheck, IconClose, IconLock } from "../components/Icons";
 
 interface Row {
   method: PaymentInput["method"];
@@ -35,6 +36,10 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
   const [note, setNote] = useState("");
   const [result, setResult] = useState<CloseRegisterResult | null>(null);
   const [closing, setClosing] = useState(false);
+  // Contagem cega em duas etapas: "count" = o operador só digita o que contou,
+  // sem ver esperado nem diferença; "review" = contagem travada, aí sim
+  // aparecem o esperado, as diferenças e a justificativa.
+  const [stage, setStage] = useState<"count" | "review">("count");
   const [error, setError] = useState<string | null>(null);
 
   const [movementType, setMovementType] = useState<"deposit" | "withdrawal">("deposit");
@@ -134,6 +139,7 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
       );
       setMovementAmount("");
       setMovementDescription("");
+      setStage("count");
       await refresh(true);
     } catch (err) {
       setMovementError(typeof err === "string" ? err : "Erro ao registrar movimento de caixa");
@@ -159,6 +165,7 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
       });
       await refresh();
       setNote("");
+      setStage("count");
       setResult(closeResult);
       onClosed?.();
     } catch (err) {
@@ -181,7 +188,9 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
 
       {result && (
         <div className="card" style={{ borderColor: "var(--brand-accent)" }}>
-          <p style={{ fontWeight: 700, margin: 0 }}>Caixa fechado ✓</p>
+          <p className="row" style={{ fontWeight: 700, margin: 0, gap: 6 }}>
+            <IconCheck /> Caixa fechado
+          </p>
           <div className="stack" style={{ gap: 4, marginTop: 8 }}>
             {result.lines.map((l, i) => (
               <div key={i} className="row" style={{ justifyContent: "space-between" }}>
@@ -195,8 +204,8 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
 
       {error && <p style={{ color: "var(--danger)" }}>{error}</p>}
 
-      {/* 1. Como o dinheiro esperado na gaveta foi composto */}
-      {b && (
+      {/* Como o dinheiro esperado na gaveta foi composto — só depois da contagem travada */}
+      {b && stage === "review" && (
         <div className="card stack" style={{ gap: 6 }}>
           <h3 style={{ margin: 0 }}>Dinheiro esperado na gaveta</h3>
           <BreakdownLine label="Troco inicial (abertura)" value={b.opening} />
@@ -210,7 +219,8 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
         </div>
       )}
 
-      {/* 2. Aportes e retiradas do turno, um por um, + lançar novo */}
+      {/* Aportes e retiradas do turno, um por um, + lançar novo (só enquanto conta) */}
+      {stage === "count" && (
       <div className="card stack" style={{ gap: 10 }}>
         <h3 style={{ margin: 0 }}>Aportes e retiradas do turno</h3>
         {summary && summary.movements.length === 0 && (
@@ -325,22 +335,24 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
         {movementError && <p style={{ color: "var(--danger)", margin: 0 }}>{movementError}</p>}
         {movementDone && <p style={{ color: "var(--success)", margin: 0 }}>{movementDone}</p>}
       </div>
+      )}
 
-      {/* 3. Conferência — contagem cega */}
+      {/* Conferência — contagem cega */}
       <div className="card stack" style={{ gap: 10 }}>
-        <h3 style={{ margin: 0 }}>Conferência</h3>
+        <h3 style={{ margin: 0 }}>{stage === "count" ? "1. Conte a gaveta" : "2. Conferência"}</h3>
         <p style={{ margin: 0, color: "var(--text-muted)", fontSize: "0.85rem" }}>
-          Conte a gaveta e some os comprovantes da maquininha por forma e bandeira, e digite o que contou. A diferença
-          aparece depois que você digita.
+          {stage === "count"
+            ? "Conte o dinheiro da gaveta e some os comprovantes da maquininha por forma e bandeira. Digite o que contou: o sistema só mostra quanto deveria ter depois que você confirmar a contagem."
+            : "Contagem confirmada e travada. Agora aparecem o que o sistema esperava e as diferenças."}
         </p>
         <div style={{ overflow: "hidden", border: "1px solid var(--border)", borderRadius: "var(--radius)" }}>
           <table>
             <thead>
               <tr>
                 <th>Forma</th>
-                <th className="num">Esperado</th>
-                <th>Contado</th>
-                <th>Diferença</th>
+                {stage === "review" && <th className="num">Esperado</th>}
+                <th className={stage === "review" ? "num" : undefined}>Contado</th>
+                {stage === "review" && <th>Diferença</th>}
                 <th></th>
               </tr>
             </thead>
@@ -361,24 +373,32 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
                       {paymentLabel(r)}
                       {r.manual && <small style={{ display: "block", color: "var(--text-muted)" }}>adicionada à mão</small>}
                     </td>
-                    <td className="num">{brl(r.expectedAmount)}</td>
-                    <td>
-                      <input
-                        type="number"
-                        step="0.01"
-                        placeholder="contado"
-                        value={r.countedAmount}
-                        onChange={(e) => updateCounted(i, e.target.value)}
-                        style={{ width: 110 }}
-                      />
+                    {stage === "review" && <td className="num">{brl(r.expectedAmount)}</td>}
+                    <td className={stage === "review" ? "num" : undefined}>
+                      {stage === "count" ? (
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          placeholder="0,00"
+                          aria-label={`Valor contado em ${paymentLabel(r)}`}
+                          value={r.countedAmount}
+                          onChange={(e) => updateCounted(i, e.target.value)}
+                          style={{ width: 120 }}
+                        />
+                      ) : (
+                        <strong>{brl(parseAmount(r.countedAmount) || 0)}</strong>
+                      )}
                     </td>
-                    <td style={{ fontWeight: 700, color: filled ? diffColor(diff) : "var(--text-muted)" }}>
-                      {filled ? diffText(diff) : "—"}
-                    </td>
+                    {stage === "review" && (
+                      <td style={{ fontWeight: 700, color: filled ? diffColor(diff) : "var(--text-muted)" }}>
+                        {filled ? diffText(diff) : "—"}
+                      </td>
+                    )}
                     <td>
-                      {r.manual && (
-                        <button className="btn-ghost" onClick={() => removeRow(i)} title="Remover linha adicionada">
-                          ✕
+                      {r.manual && stage === "count" && (
+                        <button className="btn-ghost" onClick={() => removeRow(i)} title="Remover linha adicionada" aria-label="Remover linha adicionada">
+                          <IconClose />
                         </button>
                       )}
                     </td>
@@ -386,12 +406,12 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
                 );
               })}
             </tbody>
-            {allCounted && (
+            {allCounted && stage === "review" && (
               <tfoot>
                 <tr style={{ fontWeight: 700 }}>
                   <td>Total</td>
                   <td className="num">{brl(totalExpected)}</td>
-                  <td>{brl(totalCounted)}</td>
+                  <td className="num">{brl(totalCounted)}</td>
                   <td style={{ color: diffColor(totalCounted - totalExpected) }}>{diffText(totalCounted - totalExpected)}</td>
                   <td></td>
                 </tr>
@@ -400,6 +420,7 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
           </table>
         </div>
 
+        {stage === "count" && (
         <details>
           <summary style={{ cursor: "pointer", color: "var(--text-muted)", fontSize: "0.85rem" }}>
             Contei uma forma que não está na lista
@@ -431,6 +452,7 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
             <button onClick={addRow}>+ Adicionar linha</button>
           </div>
         </details>
+        )}
 
         {summary && summary.onAccountTotal > 0 && (
           <p style={{ margin: 0, fontSize: "0.85rem", color: "var(--text-muted)" }}>
@@ -440,7 +462,7 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
         )}
       </div>
 
-      {hasDifference && (
+      {stage === "review" && hasDifference && (
         <div className="card stack" style={{ gap: 6, borderColor: "var(--danger)" }}>
           <label htmlFor="closing-note" style={{ fontWeight: 600 }}>
             O caixa tem diferença — explique o que aconteceu (obrigatório)
@@ -459,15 +481,21 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
         </div>
       )}
 
-      <button className="btn-primary" onClick={handleClose} disabled={!canClose}>
-        {closing
-          ? "Fechando..."
-          : !allCounted
-            ? "Preencha o contado de todas as linhas"
-            : hasDifference && !note.trim()
-              ? "Escreva a justificativa da diferença"
-              : "Fechar caixa"}
-      </button>
+      {stage === "count" ? (
+        <div className="stack" style={{ gap: 6 }}>
+          <button className="btn-primary" onClick={() => setStage("review")} disabled={!allCounted}>
+            <IconLock /> {allCounted ? "Confirmar contagem" : "Preencha o contado de todas as linhas"}
+          </button>
+          <span style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
+            Depois de confirmar, os valores contados não podem mais ser alterados. Se errar a digitação, explique na
+            justificativa.
+          </span>
+        </div>
+      ) : (
+        <button className="btn-primary" onClick={handleClose} disabled={!canClose}>
+          {closing ? "Fechando..." : hasDifference && !note.trim() ? "Escreva a justificativa da diferença" : "Fechar caixa"}
+        </button>
+      )}
     </div>
   );
 }

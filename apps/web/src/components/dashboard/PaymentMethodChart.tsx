@@ -21,7 +21,7 @@ export function PaymentMethodChart({ data }: { data: SalesByMethod[] }) {
   const total = data.reduce((sum, d) => sum + d.total, 0);
 
   return (
-    <motion.div className="card p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, delay: 0.3 }}>
+    <motion.div className="card p-5">
       <h3 className="section-title mb-4">Vendas por forma de pagamento</h3>
       {data.length === 0 ? (
         <p className="py-8 text-center text-sm text-zinc-500">Sem vendas no período.</p>

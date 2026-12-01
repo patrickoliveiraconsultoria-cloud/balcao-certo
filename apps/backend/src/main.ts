@@ -5,7 +5,11 @@ import { AppModule } from './app.module.js';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
-  app.enableCors(); // painel web e PDV rodam em origens diferentes do backend
+  // Painel web e PDV rodam em origens diferentes do backend. Na nuvem,
+  // CORS_ORIGINS lista quem pode chamar a API pelo navegador (o endereço do
+  // painel, separado por vírgula); sem ela (dev local) fica aberto.
+  const origins = process.env.CORS_ORIGINS?.split(',').map((o) => o.trim()).filter(Boolean);
+  app.enableCors(origins?.length ? { origin: origins } : undefined);
   // Planilha de produtos em lote e fotos de nota passam fácil do limite
   // padrão do body-parser (~100kb) — sem isso, upload dá "request entity too large".
   app.useBodyParser('json', { limit: '20mb' });

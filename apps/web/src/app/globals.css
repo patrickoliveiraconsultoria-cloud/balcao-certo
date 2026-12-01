@@ -6,17 +6,18 @@
      com cards e textos claros por cima. */
   color-scheme: light;
 
-  /* Fundo da área de conteúdo é um branco quente (não cinza frio, não
-     branco estéril) — contrasta com a sidebar escura sem brigar com ela. */
-  --background: #faf8f4;
-  --foreground: #1a1816;
-  --surface-page: #faf8f4;
+  /* Identidade preto e âmbar da marca (ver DESIGN.md na raiz). Fundo neutro
+     claro — não o creme "de app de IA" —, blocos chapados com linha fina. */
+  --background: #f2f2f0;
+  --foreground: #141414;
+  --surface-page: #f2f2f0;
   --surface-card: #ffffff;
-  --surface-sunken: #f4f1eb;
-  /* Texto secundário: 5,2:1 sobre o fundo (o anterior, #837e74, ficava em 3,9:1). */
-  --text-muted: #6f6a62;
-  --border: #e6e2da;
-  --border-strong: #d4cfc5;
+  --surface-sunken: #ebebe8;
+  /* Texto secundário: 6,1:1 sobre o fundo. */
+  --text-muted: #5e5e59;
+  --border: #deded9;
+  --border-strong: #c9c9c3;
+  --accent-ink: #7a5600; /* âmbar escuro para texto sobre claro (5,9:1) */
   --danger: #c2322f;
   --danger-soft: #fdf0ef;
   --warning: #9a6200;
@@ -31,8 +32,8 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-display-raw);
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
   --font-display: var(--font-display-raw);
 }
 
@@ -96,11 +97,14 @@ body {
   }
 
   th {
-    font-size: 0.72rem;
+    font-size: 0.8rem;
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
     color: var(--text-muted);
+  }
+
+  ::selection {
+    background: var(--color-brand-accent);
+    color: var(--color-brand-primary);
   }
 
   td {
@@ -133,8 +137,18 @@ body {
   .page-title {
     font-family: var(--font-display);
     font-size: 1.75rem;
-    line-height: 1.2;
+    font-weight: 800;
+    font-stretch: 112%;
+    letter-spacing: -0.015em;
+    line-height: 1.15;
     color: var(--foreground);
+  }
+
+  /* Números grandes (vendas, saldos): Archivo larga, como placa de preço. */
+  .font-display {
+    font-weight: 800;
+    font-stretch: 115%;
+    letter-spacing: -0.02em;
   }
 
   .page-subtitle {
@@ -144,9 +158,9 @@ body {
   }
 
   .section-title {
-    font-size: 0.875rem;
-    font-weight: 600;
-    color: #3f3c37;
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: #2b2b28;
   }
 
   .text-muted {
@@ -154,19 +168,20 @@ body {
   }
 
   /* ---- Cards ----------------------------------------------------------- */
+  /* Blocos chapados: linha fina, sem sombra decorativa. */
   .card {
     background: var(--surface-card);
     border: 1px solid var(--border);
-    border-radius: 14px;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 4px 14px rgba(0, 0, 0, 0.03);
+    border-radius: 10px;
   }
 
-  /* Cartão de destaque (KPI/hero) — reservado pro ponto focal da tela. */
+  /* Destaque (vendas do dia/semana/mês): etiqueta de gôndola — filete âmbar
+     embaixo, número grande na Archivo larga. É a assinatura do painel. */
   .card-hero {
     background: var(--surface-card);
     border: 1px solid var(--border);
-    border-radius: 16px;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 4px 14px rgba(0, 0, 0, 0.04);
+    border-bottom: 4px solid var(--color-brand-accent);
+    border-radius: 0; /* etiqueta de gôndola: retangular, o filete não briga com curva */
   }
 
   /* ---- Botões ---------------------------------------------------------- */

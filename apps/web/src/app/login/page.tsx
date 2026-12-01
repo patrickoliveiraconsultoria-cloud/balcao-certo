@@ -22,8 +22,11 @@ export default function LoginPage() {
       const { accessToken } = await login(loginValue, password);
       localStorage.setItem("accessToken", accessToken);
       router.push("/");
-    } catch {
-      setError("Login ou senha inválidos.");
+    } catch (err) {
+      // Servidor fora do ar não é senha errada: o ErrorState mostra "Sem
+      // conexão" quando a mensagem é de rede; o resto é credencial.
+      const msg = err instanceof Error ? err.message : "";
+      setError(/failed to fetch|networkerror|load failed/i.test(msg) ? msg : "Usuário ou senha incorretos. Confira e tente de novo.");
     } finally {
       setLoading(false);
     }
@@ -40,7 +43,8 @@ export default function LoginPage() {
             // eslint-disable-next-line @next/next/no-img-element -- external, store-configurable URL
             <img src={logoSrc} alt={branding?.name ?? "Logo"} width={140} height={100} className="rounded-lg object-contain" />
           )}
-          <h1 className="font-display text-xl">{branding?.name ?? "Painel de gestão"}</h1>
+          <h1 className="page-title text-2xl">{branding?.name ?? "Balcão Certo"}</h1>
+          <p className="text-sm text-muted">Entre para ver as vendas, o caixa e o estoque da loja.</p>
         </div>
 
         <div className="space-y-1">

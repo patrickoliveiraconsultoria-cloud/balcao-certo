@@ -165,7 +165,7 @@ export default function PurchaseSuggestionsPage() {
         <div className="card p-8 text-center text-sm text-zinc-500">Nenhum produto precisa de reposição nesse período.</div>
       ) : (
         groupedBySupplier.map(([supplierName, items]) => (
-          <motion.div key={supplierName} className="card space-y-3 p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+          <motion.div key={supplierName} className="card space-y-3 p-5">
             <div className="flex items-center justify-between">
               <h3 className="flex items-center gap-2 font-medium">
                 <Truck size={16} /> {supplierName}
@@ -210,7 +210,7 @@ export default function PurchaseSuggestionsPage() {
         ))
       )}
 
-      <motion.div className="card space-y-3 p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+      <motion.div className="card space-y-3 p-5">
         <h3 className="flex items-center gap-2 font-medium text-amber-700">
           <AlertTriangle size={16} /> Parados no período — não comprar mais
         </h3>

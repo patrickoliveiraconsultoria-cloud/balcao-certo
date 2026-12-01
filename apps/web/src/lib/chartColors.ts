@@ -9,11 +9,16 @@ export const CATEGORICAL = {
   yellow: "#eda100",
 } as const;
 
+// Série única (vendas por dia, mais vendidos, relatórios): o preto da marca,
+// com o âmbar reservado pro destaque (ex.: a barra de hoje). O nome ficou do
+// azul de antes pra não mexer em todos os gráficos que usam.
 export const SEQUENTIAL_BLUE = {
-  line: "#2a78d6",
-  fillFrom: "#9ec5f4",
-  fillTo: "#9ec5f4",
+  line: "#141414",
+  fillFrom: "#5e5e59",
+  fillTo: "#5e5e59",
 } as const;
+
+export const BRAND_ACCENT = "#f3b500";
 
 export const STATUS = {
   good: "#0ca30c",

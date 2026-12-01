@@ -25,7 +25,7 @@ export function UpcomingAccountsCard({ summary, upcoming }: { summary: AccountsS
   const totalOverdue = summary?.payable.overdue ?? 0;
 
   return (
-    <motion.div className="card p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, delay: 0.4 }}>
+    <motion.div className="card p-5">
       <div className="mb-4 flex items-center justify-between">
         <h3 className="section-title">Contas a vencer</h3>
         <Link href="/accounts" className="link-subtle">

@@ -31,9 +31,6 @@ export function KpiCard({
   return (
     <motion.div
       className="card-hero p-6"
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.35, delay }}
     >
       <p className="text-sm" style={{ color: "var(--text-muted)" }}>
         {label}

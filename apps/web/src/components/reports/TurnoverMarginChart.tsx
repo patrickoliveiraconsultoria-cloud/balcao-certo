@@ -42,7 +42,7 @@ export function TurnoverMarginChart({ data }: { data: TurnoverMarginRow[] }) {
   const medianMargin = median(data.map((d) => d.marginPercent));
 
   return (
-    <motion.div className="card p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+    <motion.div className="card p-5">
       <h3 className="mb-1 text-sm font-semibold text-zinc-600">Giro × margem — o que fazer com cada produto</h3>
       <p className="mb-4 text-xs text-zinc-500">
         Cada ponto é um produto. Horizontal: quanto vendeu. Vertical: a margem. As linhas pontilhadas marcam a média da loja —

@@ -3,7 +3,7 @@
 import { motion } from "framer-motion";
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { SalesByDayPoint } from "@/lib/dashboard";
-import { CHART_INK, SEQUENTIAL_BLUE } from "@/lib/chartColors";
+import { BRAND_ACCENT, CHART_INK, SEQUENTIAL_BLUE } from "@/lib/chartColors";
 import { brl, brlCompact, dayMonth } from "@/lib/format";
 
 const WEEKDAY = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
@@ -35,7 +35,7 @@ export function SalesLineChart({ data }: { data: SalesByDayPoint[] }) {
   const last = data.length - 1;
   const total = data.reduce((s, d) => s + d.total, 0);
   return (
-    <motion.div className="card p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, delay: 0.15 }}>
+    <motion.div className="card p-5">
       <div className="mb-4 flex items-baseline justify-between gap-3">
         <h3 className="section-title">Vendas por dia — últimos {data.length} dias</h3>
         <span className="text-xs tabular-nums" style={{ color: "var(--text-muted)" }}>
@@ -63,13 +63,13 @@ export function SalesLineChart({ data }: { data: SalesByDayPoint[] }) {
           <Tooltip content={<CustomTooltip />} cursor={{ fill: CHART_INK.grid, opacity: 0.5 }} />
           <Bar dataKey="total" radius={[4, 4, 0, 0]} maxBarSize={36}>
             {data.map((d, i) => (
-              <Cell key={d.day} fill={SEQUENTIAL_BLUE.line} fillOpacity={i === last ? 0.45 : 1} />
+              <Cell key={d.day} fill={i === last ? BRAND_ACCENT : SEQUENTIAL_BLUE.line} />
             ))}
           </Bar>
         </BarChart>
       </ResponsiveContainer>
       <p className="mt-2 text-xs" style={{ color: "var(--text-muted)" }}>
-        A última barra é hoje, ainda em andamento.
+        A barra em amarelo é hoje, ainda em andamento.
       </p>
     </motion.div>
   );

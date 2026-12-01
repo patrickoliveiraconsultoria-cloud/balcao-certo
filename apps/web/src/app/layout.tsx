@@ -1,39 +1,28 @@
 import type { Metadata } from "next";
-import { Fraunces, Geist, Geist_Mono } from "next/font/google";
+import { Archivo } from "next/font/google";
 import { AppShell } from "@/components/AppShell";
 import { BrandingProvider } from "@/components/BrandingProvider";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
-
-// Fonte de exibição (wordmark da marca e números grandes de KPI) — um
-// serifado com personalidade de rótulo/craft, contrastando com o grotesco
-// neutro (Geist) usado no resto da interface.
-const fraunces = Fraunces({
+// Uma família só, Archivo: largura normal no texto, larga e pesada nos
+// títulos e números (cara de etiqueta de engradado e placa de preço — ver
+// DESIGN.md). Substituiu Geist + Fraunces, o par padrão de app gerado.
+const archivo = Archivo({
   variable: "--font-display-raw",
   subsets: ["latin"],
-  weight: ["500", "600"],
-  style: ["normal", "italic"],
+  axes: ["wdth"],
 });
 
 export const metadata: Metadata = {
-  title: "Painel de gestão",
-  description: "ERP para adega/mercearia",
+  title: "Painel · Balcão Certo",
+  description: "Painel de gestão da loja: vendas, caixa, estoque e financeiro",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="pt-BR"
-      className={`${geistSans.variable} ${geistMono.variable} ${fraunces.variable} h-full antialiased`}
+      className={`${archivo.variable} h-full antialiased`}
     >
       {/* Deliberately not flex here: with mx-auto + max-w on each page's
           <main>, a flex row parent causes auto-margin centering to shrink

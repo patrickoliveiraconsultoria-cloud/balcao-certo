@@ -234,7 +234,7 @@ export default function ReportsPage() {
 
           <SalesByCategoryChart data={salesByCategory} />
 
-          <motion.div className="card p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+          <motion.div className="card p-5">
             <h3 className="mb-4 text-sm font-semibold text-zinc-600">Mais e menos vendidos</h3>
             {abcCurve.length === 0 ? (
               <p className="py-6 text-center text-sm text-zinc-500">Sem vendas no período.</p>
@@ -269,7 +269,7 @@ export default function ReportsPage() {
             )}
           </motion.div>
 
-          <motion.div className="card p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+          <motion.div className="card p-5">
             <h3 className="mb-4 text-sm font-semibold text-zinc-600">Curva ABC de produtos</h3>
             {abcCurve.length === 0 ? (
               <p className="py-6 text-center text-sm text-zinc-500">Sem vendas no período.</p>
@@ -312,7 +312,7 @@ export default function ReportsPage() {
 
       {tab === "financeiro" && (
         <>
-      <motion.div className="card p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+      <motion.div className="card p-5">
         <h3 className="mb-4 text-sm font-semibold text-zinc-600">Taxas de adquirente</h3>
         {acquirerFees.length === 0 ? (
           <p className="py-6 text-center text-sm text-zinc-500">Sem pagamentos com adquirente registrado no período.</p>
@@ -346,7 +346,7 @@ export default function ReportsPage() {
         )}
       </motion.div>
 
-      <motion.div className="card p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+      <motion.div className="card p-5">
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-sm font-semibold text-zinc-600">Pagamentos a fornecedores</h3>
           <select value={supplierFilter} onChange={(e) => setSupplierFilter(e.target.value)} className="rounded border px-2 py-1 text-sm">
@@ -386,7 +386,7 @@ export default function ReportsPage() {
         )}
       </motion.div>
 
-      <motion.div className="card p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+      <motion.div className="card p-5">
         <h3 className="mb-4 text-sm font-semibold text-zinc-600">Por plano de contas</h3>
         {byChartOfAccount.length === 0 ? (
           <p className="py-6 text-center text-sm text-zinc-500">Sem contas pagas/recebidas no período.</p>
@@ -414,7 +414,7 @@ export default function ReportsPage() {
         )}
       </motion.div>
 
-      <motion.div className="card p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+      <motion.div className="card p-5">
         <h3 className="mb-4 text-sm font-semibold text-zinc-600">Compras por fornecedor (ranking do período)</h3>
         {purchasesBySupplier.length === 0 ? (
           <p className="py-6 text-center text-sm text-zinc-500">Sem compras confirmadas no período.</p>
@@ -442,7 +442,7 @@ export default function ReportsPage() {
         )}
       </motion.div>
 
-      <motion.div className="card p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+      <motion.div className="card p-5">
         <h3 className="mb-4 text-sm font-semibold text-zinc-600">Histórico de fechamento de caixa</h3>
         {cashClosings.length === 0 ? (
           <p className="py-6 text-center text-sm text-zinc-500">Nenhum fechamento sincronizado no período.</p>
@@ -553,7 +553,7 @@ export default function ReportsPage() {
 
 function StatTile({ label, value, comparison, loading = false }: { label: string; value: string; comparison?: string; loading?: boolean }) {
   return (
-    <motion.div className="card-hero p-5" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} aria-busy={loading}>
+    <motion.div className="card-hero p-5" aria-busy={loading}>
       <p className="text-sm" style={{ color: "var(--text-muted)" }}>
         {label}
       </p>

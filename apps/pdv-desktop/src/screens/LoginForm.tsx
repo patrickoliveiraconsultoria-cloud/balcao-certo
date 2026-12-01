@@ -39,7 +39,10 @@ export function LoginForm({
   return (
     <div className="login-screen">
       <img src={logo} alt={BRAND.name} width={150} style={{ objectFit: "contain", borderRadius: 12 }} />
-      <h1 style={{ fontWeight: 700, letterSpacing: 0.2 }}>{BRAND.name} — PDV</h1>
+      <h1 style={{ margin: 0 }}>Caixa</h1>
+      <p style={{ margin: 0, color: "rgba(255,255,255,0.72)" }}>
+        Entre com o seu usuário para abrir o caixa da {BRAND.name}.
+      </p>
 
       <form onSubmit={handleSubmit} className="stack" style={{ width: 280 }}>
         <input
