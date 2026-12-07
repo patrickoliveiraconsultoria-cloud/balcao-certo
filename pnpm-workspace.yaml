@@ -4,3 +4,5 @@ packages:
 
 allowBuilds:
   esbuild: true
+  # core-js só mostra propaganda no postinstall; não precisa rodar.
+  core-js: false
