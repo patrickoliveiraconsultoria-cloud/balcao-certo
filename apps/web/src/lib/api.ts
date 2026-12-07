@@ -94,6 +94,10 @@ async function authedFetch(path: string, options: RequestInit = {}) {
   return res.json();
 }
 
+export function findProductByBarcode(barcode: string): Promise<Product> {
+  return authedFetch(`/products/by-barcode/${encodeURIComponent(barcode)}`);
+}
+
 export function listProducts(search?: string): Promise<Product[]> {
   const query = search ? `?search=${encodeURIComponent(search)}` : "";
   return authedFetch(`/products${query}`);

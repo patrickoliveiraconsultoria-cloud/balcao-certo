@@ -58,7 +58,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      <div className={`flex min-h-screen flex-1 flex-col transition-[padding] duration-200 ${collapsed ? "md:pl-16" : "md:pl-64"}`}>
+      <div className={`flex min-h-screen min-w-0 flex-1 flex-col transition-[padding] duration-200 ${collapsed ? "md:pl-16" : "md:pl-64"}`}>
         <div className="sticky top-0 z-20 flex items-center gap-3 border-b border-black/5 bg-[var(--surface-page)] px-4 py-3 md:hidden">
           <button
             onClick={() => setMobileOpen(true)}
@@ -70,7 +70,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <span className="font-display text-base">{branding?.name ?? "Painel"}</span>
         </div>
 
-        <main className="flex-1">{children}</main>
+        <main className="min-w-0 flex-1">{children}</main>
       </div>
     </div>
   );
