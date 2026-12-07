@@ -46,6 +46,18 @@
         ],
         "installMode": "currentUser"
       }
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEYwM0FFNjczMUFFMzRFN0MKUldSOFR1TWFjK1k2OEd4RkN5V1pua2cxamdBNHZhdU9WY3B4NXo3b3J3RHlNdjVxZ2JqUE90RUoK",
+      "endpoints": [
+        "https://balcao-certo-web-two.vercel.app/pdv/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

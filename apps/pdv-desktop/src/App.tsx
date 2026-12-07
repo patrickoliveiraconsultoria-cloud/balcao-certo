@@ -9,6 +9,7 @@ import { OpenTabsScreen } from "./screens/OpenTabsScreen";
 import { SaleScreen } from "./screens/SaleScreen";
 import { SalesHistoryScreen } from "./screens/SalesHistoryScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
+import { UpdateBanner } from "./components/UpdateBanner";
 import { StockScreen } from "./screens/StockScreen";
 import { BRAND } from "./theme";
 import type { CashSessionState, UserSession } from "./types";
@@ -65,11 +66,17 @@ function App() {
         </div>
       );
     }
-    return <LoginForm onLogin={setSession} onShowSettings={() => setShowSettingsBeforeLogin(true)} />;
+    return (
+      <>
+        <UpdateBanner />
+        <LoginForm onLogin={setSession} onShowSettings={() => setShowSettingsBeforeLogin(true)} />
+      </>
+    );
   }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
+      <UpdateBanner />
       <header className="app-header">
         <img src={logo} alt={BRAND.name} className="app-logo" />
         {TABS.map(({ key, label, icon: Icon }) => (

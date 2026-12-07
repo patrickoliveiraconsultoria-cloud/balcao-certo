@@ -1,0 +1,11 @@
+{
+  "version": "1.0.3",
+  "notes": "Quantidade depois de escolher ou bipar o produto; atualização automática",
+  "pub_date": "2026-12-07T23:31:42.898Z",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSOFR1TWFjK1k2OEtZdExoREVPYWFrWkdvdVI2VEx6OFRESHJlK1BTbTJPRnY5ckpFek5QUnNzSkZXUzlyWGxhK0RNNnRCM3hoVFJlTnBPSmRZd0pUQ2RtL3QzVmRQTHdVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2Njg2MzAxCWZpbGU6QmFsY2FvIENlcnRvIFBEVl8xLjAuM194NjQtc2V0dXAuZXhlCXZlcnNpb246MS4wLjMKV3NUWEZhUUhJSmMvVGk4aVVUUW5UNGZrS0FWenlsb2diR1Q5YVE5amhaNEFBRzYxc0t0Mkk2b05JK0xsN3Z4NElCODZOM0wyWFM2NERRRzVQYjhIQkE9PQo=",
+      "url": "https://balcao-certo-web-two.vercel.app/pdv/Balcao-Certo-PDV_1.0.3_x64-setup.exe"
+    }
+  }
+}
