@@ -26,6 +26,8 @@ fn run_migrations(conn: &Connection) -> rusqlite::Result<()> {
         "ALTER TABLE acquirer_fee_rule ADD COLUMN card_brand TEXT",
         "ALTER TABLE cash_closing ADD COLUMN opening_id TEXT REFERENCES cash_opening(id)",
         "ALTER TABLE cash_closing ADD COLUMN note TEXT",
+        // Estoque vindo da nuvem (contagens, compras, outros caixas). NULL = servidor antigo.
+        "ALTER TABLE product ADD COLUMN stock_server REAL",
     ];
     for sql in migrations {
         if let Err(err) = conn.execute(sql, []) {

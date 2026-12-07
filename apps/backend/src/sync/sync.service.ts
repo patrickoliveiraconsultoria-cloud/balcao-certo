@@ -357,6 +357,7 @@ export class SyncService {
         acquirers: [],
         acquirerFeeRules: [],
         moneyAccounts: [],
+        stock: [],
       };
     }
 
@@ -443,6 +444,13 @@ export class SyncService {
       [storeId],
     );
 
+    // Estoque de todos os produtos, sempre completo: vendas, compras e contagens
+    // mudam o estoque sem mexer no updated_at, então não dá para mandar só o que mudou.
+    const { rows: stock } = await this.pool.query<{ productId: string; stockQty: number }>(
+      `SELECT id AS "productId", stock_qty_cached::float8 AS "stockQty" FROM product WHERE store_id = $1`,
+      [storeId],
+    );
+
     return {
       serverTime: new Date().toISOString(),
       products,
@@ -454,6 +462,7 @@ export class SyncService {
       acquirers,
       acquirerFeeRules,
       moneyAccounts,
+      stock,
     };
   }
 }

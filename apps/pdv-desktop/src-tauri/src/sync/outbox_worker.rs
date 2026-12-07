@@ -323,6 +323,17 @@ async fn pull_catalog(
         .map_err(|e| e.to_string())?;
     }
 
+    // Estoque da nuvem (snapshot completo). O PDV soma por cima só as próprias
+    // movimentações ainda não enviadas — ver STOCK_QTY_SQL em commands/catalog.rs.
+    for s in body.get("stock").and_then(|v| v.as_array()).unwrap_or(&vec![]) {
+        conn.execute(
+            // só grava o que mudou: o snapshot vem inteiro a cada 10 s
+            "UPDATE product SET stock_server = ?2 WHERE id = ?1 AND stock_server IS NOT ?2",
+            params![s["productId"].as_str(), s["stockQty"].as_f64()],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+
     if let Some(server_time) = body.get("serverTime").and_then(|v| v.as_str()) {
         conn.execute(
             "INSERT INTO sync_cursor (id, last_pulled_at) VALUES (1, ?1)

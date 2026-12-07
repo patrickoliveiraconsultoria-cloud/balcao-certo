@@ -61,6 +61,9 @@ export const SyncPullResponseSchema = z.object({
   acquirerFeeRules: z.array(z.record(z.string(), z.unknown())),
   // Contas financeiras ativas (sem gavetas) — destino/origem na troca de turno, aporte e retirada.
   moneyAccounts: z.array(z.object({ id: z.string().uuid(), name: z.string(), kind: z.string() })).default([]),
+  // Estoque atual de cada produto na nuvem (snapshot completo a cada pull): o PDV soma
+  // por cima só as vendas dele que ainda não subiram.
+  stock: z.array(z.object({ productId: z.string().uuid(), stockQty: z.number() })).default([]),
 });
 
 export type SyncPullResponse = z.infer<typeof SyncPullResponseSchema>;

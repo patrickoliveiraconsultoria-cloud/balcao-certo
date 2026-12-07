@@ -24,6 +24,19 @@ const PRICE_WITH_PROMOTION_SQL: &str = "
   )
 ";
 
+/// Estoque mostrado no PDV: o que a nuvem disse no último pull (já com contagens,
+/// compras e vendas de outros caixas) mais as movimentações deste caixa que ainda
+/// não subiram. Sem número da nuvem (servidor antigo), soma o ledger local inteiro.
+const STOCK_QTY_SQL: &str = "
+  CASE WHEN p.stock_server IS NULL
+    THEN COALESCE((SELECT SUM(quantity) FROM stock_movement WHERE product_id = p.id), 0)
+    ELSE p.stock_server + COALESCE((
+      SELECT SUM(sm.quantity) FROM stock_movement sm
+      JOIN outbox_event o ON o.aggregate_type = 'stock_movement' AND o.aggregate_id = sm.id
+      WHERE sm.product_id = p.id AND o.sync_status <> 'synced'), 0)
+  END
+";
+
 fn now_param() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
 }
@@ -38,7 +51,7 @@ pub fn search_products(state: State<AppState>, query: String) -> Result<Vec<Prod
 
     let sql = format!(
         "SELECT p.id, p.sku, p.name, p.unit, p.cost_avg, {} AS price_sale, p.is_combo,
-                COALESCE((SELECT SUM(quantity) FROM stock_movement WHERE product_id = p.id), 0) AS stock_qty
+                {} AS stock_qty
          FROM product p
          WHERE p.active = 1 AND (
            p.id IN (SELECT product_id FROM product_barcode WHERE barcode = ?1)
@@ -47,7 +60,8 @@ pub fn search_products(state: State<AppState>, query: String) -> Result<Vec<Prod
          )
          ORDER BY p.name
          LIMIT 50",
-        PRICE_WITH_PROMOTION_SQL.replace("?NOW", "?2")
+        PRICE_WITH_PROMOTION_SQL.replace("?NOW", "?2"),
+        STOCK_QTY_SQL
     );
     let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
 
@@ -112,7 +126,7 @@ pub fn list_quick_products(state: State<AppState>) -> Result<Vec<Product>, Strin
 
     let sql = format!(
         "SELECT p.id, p.sku, p.name, p.unit, p.cost_avg, {} AS price_sale, p.is_combo,
-                COALESCE((SELECT SUM(quantity) FROM stock_movement WHERE product_id = p.id), 0) AS stock_qty
+                {} AS stock_qty
          FROM product p
          LEFT JOIN (
            SELECT product_id, SUM(-quantity) AS sold
@@ -122,7 +136,8 @@ pub fn list_quick_products(state: State<AppState>) -> Result<Vec<Product>, Strin
          WHERE p.active = 1
          ORDER BY COALESCE(sales.sold, 0) DESC, p.name
          LIMIT 60",
-        PRICE_WITH_PROMOTION_SQL.replace("?NOW", "?1")
+        PRICE_WITH_PROMOTION_SQL.replace("?NOW", "?1"),
+        STOCK_QTY_SQL
     );
     let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
 
