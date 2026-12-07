@@ -56,7 +56,11 @@ export class InventoryCountsService {
     return this.findOne(storeId, id);
   }
 
-  /** Lança/atualiza a contagem de um produto — o snapshot do estoque do sistema só é tirado na primeira vez. */
+  /**
+   * Lança/atualiza a contagem de um produto. Guarda junto o estoque do sistema
+   * naquele momento (snapshot); a cada novo lançamento do mesmo produto o snapshot
+   * é renovado, para que só as vendas posteriores ao último lançamento contem.
+   */
   async setCountedItem(storeId: string, countId: string, dto: SetCountedItemInput) {
     const client = await this.pool.connect();
     try {
@@ -74,15 +78,20 @@ export class InventoryCountsService {
         [countId, dto.productId],
       );
 
-      if (existing[0]) {
-        await client.query(`UPDATE inventory_count_item SET counted_qty = $2 WHERE id = $1`, [existing[0].id, dto.countedQty]);
-      } else {
-        const { rows: productRows } = await client.query<{ stock_qty_cached: string }>(
-          `SELECT stock_qty_cached FROM product WHERE store_id = $1 AND id = $2`,
-          [storeId, dto.productId],
-        );
-        if (!productRows[0]) throw new NotFoundException('Produto não encontrado');
+      const { rows: productRows } = await client.query<{ stock_qty_cached: string }>(
+        `SELECT stock_qty_cached FROM product WHERE store_id = $1 AND id = $2`,
+        [storeId, dto.productId],
+      );
+      if (!productRows[0]) throw new NotFoundException('Produto não encontrado');
 
+      if (existing[0]) {
+        // Recontagem: o snapshot passa a ser o estoque de agora, senão as vendas
+        // feitas entre a primeira contagem e esta seriam descontadas duas vezes.
+        await client.query(
+          `UPDATE inventory_count_item SET counted_qty = $2, system_qty_snapshot = $3 WHERE id = $1`,
+          [existing[0].id, dto.countedQty, productRows[0].stock_qty_cached],
+        );
+      } else {
         await client.query(
           `INSERT INTO inventory_count_item (id, inventory_count_id, product_id, counted_qty, system_qty_snapshot)
            VALUES ($1, $2, $3, $4, $5)`,
