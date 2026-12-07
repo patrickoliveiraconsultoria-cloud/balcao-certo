@@ -11,6 +11,10 @@ export function SaleScreen({ session }: { session: UserSession }) {
   const [query, setQuery] = useState("");
   const [quantityInput, setQuantityInput] = useState("1");
   const [results, setResults] = useState<Product[]>([]);
+  // Produto escolhido pelo nome/grade esperando a quantidade (Enter confirma, Esc cancela).
+  const [pendingProduct, setPendingProduct] = useState<Product | null>(null);
+  const [pendingQty, setPendingQty] = useState("1");
+  const pendingQtyRef = useRef<HTMLInputElement>(null);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [quickProducts, setQuickProducts] = useState<Product[]>([]);
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -97,14 +101,18 @@ export function SaleScreen({ session }: { session: UserSession }) {
     }
     if (e.key !== "Enter") return;
 
-    if (results.length > 0) {
-      addToCart(results[highlightedIndex] ?? results[0]);
+    // Código de barras (leitor): entra direto com a quantidade da caixinha (1),
+    // para não travar o bipe. Bipar de novo soma mais um.
+    const isBarcode = /^\d{8,14}$/.test(query.trim());
+    if (results.length > 0 && !isBarcode) {
+      chooseProduct(results[highlightedIndex] ?? results[0]);
       return;
     }
 
     const found = await invoke<Product[]>("search_products", { query });
     if (found.length > 0) {
-      addToCart(found[0]);
+      if (isBarcode) addToCart(found[0]);
+      else chooseProduct(found[0]);
     } else {
       setMessage(`Nenhum produto com o código ou nome "${query}". Confira o código ou busque pelo nome.`);
     }
@@ -115,8 +123,43 @@ export function SaleScreen({ session }: { session: UserSession }) {
   // Quantidade digitada ao lado da busca vale só pro próximo produto
   // adicionado (bipado, buscado ou tocado na grade) — depois volta pra 1,
   // pra não grudar sem querer no próximo item.
-  function addToCart(product: Product) {
-    const qty = Number(quantityInput.replace(",", ".")) || 1;
+  // Escolheu pelo nome ou pela grade: pergunta a quantidade antes de lançar.
+  function chooseProduct(product: Product) {
+    setPendingProduct(product);
+    const preset = Number(quantityInput.replace(",", ".")) || 1;
+    setPendingQty(String(preset));
+    setQuery("");
+    setResults([]);
+    setHighlightedIndex(0);
+    setMessage(null);
+    setTimeout(() => pendingQtyRef.current?.select(), 0);
+  }
+
+  function confirmPending() {
+    if (!pendingProduct) return;
+    const qty = Number(pendingQty.replace(",", "."));
+    if (!Number.isFinite(qty) || qty <= 0) {
+      setMessage("Digite uma quantidade maior que zero.");
+      pendingQtyRef.current?.select();
+      return;
+    }
+    if (qty > 999) {
+      setMessage(`Quantidade ${qty} parece engano (leitor bipou aqui?). Confira e digite de novo.`);
+      pendingQtyRef.current?.select();
+      return;
+    }
+    addToCart(pendingProduct, qty);
+    setPendingProduct(null);
+  }
+
+  function cancelPending() {
+    setPendingProduct(null);
+    setMessage(null);
+    inputRef.current?.focus();
+  }
+
+  function addToCart(product: Product, qtyOverride?: number) {
+    const qty = qtyOverride ?? (Number(quantityInput.replace(",", ".")) || 1);
     setFinished(null);
     setMessage(null);
     setCart((prev) => {
@@ -239,7 +282,7 @@ export function SaleScreen({ session }: { session: UserSession }) {
                   <button
                     key={p.id}
                     className="btn-ghost"
-                    onClick={() => addToCart(p)}
+                    onClick={() => chooseProduct(p)}
                     onMouseEnter={() => setHighlightedIndex(i)}
                     style={{
                       width: "100%",
@@ -261,10 +304,71 @@ export function SaleScreen({ session }: { session: UserSession }) {
           </div>
         </div>
 
+        {pendingProduct && (
+          <div
+            className="card"
+            role="dialog"
+            aria-label={`Quantidade de ${pendingProduct.name}`}
+            style={{ border: "2px solid var(--brand-accent)", display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}
+          >
+            <div style={{ flex: 1, minWidth: 180 }}>
+              <div style={{ fontWeight: 700, fontSize: "1.15rem" }}>{pendingProduct.name}</div>
+              <div style={{ color: "var(--text-muted)" }}>
+                {brl(pendingProduct.priceSale)} · estoque {pendingProduct.stockQty}
+              </div>
+            </div>
+            <label style={{ margin: 0, display: "flex", alignItems: "center", gap: 8, fontWeight: 600, color: "var(--text)" }}>
+              Quantidade
+              <input
+                ref={pendingQtyRef}
+                type="number"
+                min={1}
+                step={1}
+                autoFocus
+                value={pendingQty}
+                onChange={(e) => {
+                  setPendingQty(e.target.value);
+                  setMessage(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    confirmPending();
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    cancelPending();
+                  } else if (/^F([1-9]|10)$/.test(e.key)) {
+                    // F1–F5/F10 aqui ainda não valem: o item não entrou no total.
+                    // Lança o item; o operador aperta o atalho de novo.
+                    e.preventDefault();
+                    e.stopPropagation();
+                    confirmPending();
+                  }
+                }}
+                style={{ width: 90, fontSize: "1.4rem", padding: "10px", textAlign: "center" }}
+              />
+            </label>
+            <div style={{ fontWeight: 700, fontSize: "1.15rem", minWidth: 100, textAlign: "right" }}>
+              {brl((Number(pendingQty.replace(",", ".")) || 0) * pendingProduct.priceSale)}
+            </div>
+            <div className="row" style={{ gap: 8 }}>
+              <button className="btn-primary" onClick={confirmPending}>
+                Adicionar <span className="shortcut">Enter</span>
+              </button>
+              <button className="btn-ghost" onClick={cancelPending}>
+                Cancelar <span className="shortcut">Esc</span>
+              </button>
+            </div>
+            <div style={{ flexBasis: "100%", color: "var(--text-muted)", fontSize: "0.85rem" }}>
+              Depois: busque o próximo produto ou escolha o pagamento (F1–F5).
+            </div>
+          </div>
+        )}
+
         {quickProducts.length > 0 && (
           <div className="product-grid">
             {quickProducts.map((p) => (
-              <button key={p.id} className="product-tile" onClick={() => addToCart(p)}>
+              <button key={p.id} className="product-tile" onClick={() => chooseProduct(p)}>
                 <span className="name">{p.name}</span>
                 <span className="price">{brl(p.priceSale)}</span>
               </button>
