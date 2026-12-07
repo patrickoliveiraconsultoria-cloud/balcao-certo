@@ -101,8 +101,8 @@ export function SaleScreen({ session }: { session: UserSession }) {
     }
     if (e.key !== "Enter") return;
 
-    // Código de barras (leitor): entra direto com a quantidade da caixinha (1),
-    // para não travar o bipe. Bipar de novo soma mais um.
+    // Código de barras (leitor): pula a lista de sugestões e vai direto para a
+    // quantidade do produto daquele código.
     const isBarcode = /^\d{8,14}$/.test(query.trim());
     if (results.length > 0 && !isBarcode) {
       chooseProduct(results[highlightedIndex] ?? results[0]);
@@ -111,8 +111,7 @@ export function SaleScreen({ session }: { session: UserSession }) {
 
     const found = await invoke<Product[]>("search_products", { query });
     if (found.length > 0) {
-      if (isBarcode) addToCart(found[0]);
-      else chooseProduct(found[0]);
+      chooseProduct(found[0]);
     } else {
       setMessage(`Nenhum produto com o código ou nome "${query}". Confira o código ou busque pelo nome.`);
     }
@@ -137,6 +136,18 @@ export function SaleScreen({ session }: { session: UserSession }) {
 
   function confirmPending() {
     if (!pendingProduct) return;
+    // Bipou outro produto com a quantidade aberta (o código caiu no campo):
+    // lança o atual com 1 e já abre a quantidade do produto bipado.
+    if (/^\d{8,14}$/.test(pendingQty.trim())) {
+      const code = pendingQty.trim();
+      addToCart(pendingProduct, 1);
+      setPendingProduct(null);
+      invoke<Product[]>("search_products", { query: code }).then((found) => {
+        if (found.length > 0) chooseProduct(found[0]);
+        else setMessage(`Nenhum produto com o código "${code}". Confira o código ou busque pelo nome.`);
+      });
+      return;
+    }
     const qty = Number(pendingQty.replace(",", "."));
     if (!Number.isFinite(qty) || qty <= 0) {
       setMessage("Digite uma quantidade maior que zero.");
