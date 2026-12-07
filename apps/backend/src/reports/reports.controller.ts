@@ -105,4 +105,9 @@ export class ReportsController {
   purchasesBySupplier(@CurrentUser() user: AuthenticatedUser, @Query('from') from?: string, @Query('to') to?: string) {
     return this.reports.purchasesBySupplier(user.storeId, { from, to });
   }
+
+  @Get('stock-value')
+  stockValue(@CurrentUser() user: AuthenticatedUser) {
+    return this.reports.stockValue(user.storeId);
+  }
 }

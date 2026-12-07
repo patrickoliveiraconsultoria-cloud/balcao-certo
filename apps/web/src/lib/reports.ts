@@ -154,3 +154,40 @@ export const getSalesByCategory = (p: ReportPeriod) => get<SalesByCategory[]>("/
 export const getPurchaseSuggestions = (days: number, filters?: { supplierId?: string; productId?: string; categoryId?: string }) =>
   get<PurchaseSuggestion[]>("/reports/purchase-suggestions", { days: String(days), ...filters });
 export const getTurnoverMargin = (p: ReportPeriod) => get<TurnoverMarginRow[]>("/reports/turnover-margin", p);
+
+export interface StockValueRow {
+  productId: string;
+  productName: string;
+  categoryId: string | null;
+  categoryName: string;
+  /** Categoria principal (a "mãe", quando a categoria do produto é uma subcategoria). */
+  groupName: string;
+  quantity: number;
+  unitCost: number;
+  unitPrice: number;
+  /** Estoque negativo conta como zero nas somas. */
+  costTotal: number;
+  saleTotal: number;
+}
+
+export const getStockValue = () => get<StockValueRow[]>("/reports/stock-value", {});
+
+export interface StockValueGroup {
+  name: string;
+  costTotal: number;
+  saleTotal: number;
+  products: number;
+}
+
+/** Soma por categoria principal, da maior para a menor (em custo). */
+export function groupStockValue(rows: StockValueRow[]): StockValueGroup[] {
+  const map = new Map<string, StockValueGroup>();
+  for (const r of rows) {
+    const g = map.get(r.groupName) ?? { name: r.groupName, costTotal: 0, saleTotal: 0, products: 0 };
+    g.costTotal += r.costTotal;
+    g.saleTotal += r.saleTotal;
+    if (r.quantity > 0) g.products += 1;
+    map.set(r.groupName, g);
+  }
+  return [...map.values()].sort((a, b) => b.costTotal - a.costTotal || b.saleTotal - a.saleTotal);
+}

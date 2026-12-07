@@ -12,6 +12,7 @@ import { NegativeStockCard } from "@/components/dashboard/NegativeStockCard";
 import { LowStockCard } from "@/components/dashboard/LowStockCard";
 import { PaymentMethodChart } from "@/components/dashboard/PaymentMethodChart";
 import { SalesLineChart } from "@/components/dashboard/SalesLineChart";
+import { StockValueCard } from "@/components/dashboard/StockValueCard";
 import { TopProductsChart } from "@/components/dashboard/TopProductsChart";
 import { UpcomingAccountsCard } from "@/components/dashboard/UpcomingAccountsCard";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -35,6 +36,7 @@ import {
   type SalesByMethod,
   type TopProduct,
 } from "@/lib/dashboard";
+import { getStockValue, type StockValueRow } from "@/lib/reports";
 
 const DISCREPANCY_DAYS = 30;
 const ALERT_DAYS = 30;
@@ -70,6 +72,7 @@ export default function Home() {
   const [incomplete, setIncomplete] = useState<IncompleteProducts | null>(null);
   const [moneyAccounts, setMoneyAccounts] = useState<MoneyAccount[] | null>(null);
   const [ownerSummary, setOwnerSummary] = useState<OwnerSummary | null>(null);
+  const [stockValue, setStockValue] = useState<StockValueRow[] | null>(null);
 
   const load = useCallback(() => {
     setError(null);
@@ -90,6 +93,7 @@ export default function Home() {
     getCashDiscrepancies(DISCREPANCY_DAYS).then(setDiscrepancies).catch(() => setDiscrepancies(null));
     getNegativeStock(ALERT_DAYS).then(setNegativeStock).catch(() => setNegativeStock(null));
     getIncompleteProducts().then(setIncomplete).catch(() => setIncomplete(null));
+    getStockValue().then(setStockValue).catch(() => setStockValue(null));
     Promise.all([listMoneyAccounts(), getOwnerSummary()])
       .then(([list, owner]) => {
         setMoneyAccounts(list);
@@ -204,6 +208,8 @@ export default function Home() {
         {main && <UpcomingAccountsCard summary={main.accountsSummary} upcoming={main.upcomingAccounts} />}
       </div>
 
+      {/* 5. Estoque */}
+      {stockValue && <StockValueCard rows={stockValue} />}
       {main && <LowStockCard items={main.lowStock} />}
     </div>
   );

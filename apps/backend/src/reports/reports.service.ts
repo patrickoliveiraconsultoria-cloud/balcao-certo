@@ -526,4 +526,46 @@ export class ReportsService {
       return { ...i, quadrant };
     });
   }
+
+  /**
+   * Estoque em R$: quantidade atual × custo (custo médio; sem ele, o último custo)
+   * e × preço de venda, por produto. Combos ficam de fora (não têm estoque próprio);
+   * estoque negativo vale zero nas somas — o painel avisa à parte.
+   */
+  async stockValue(storeId: string) {
+    const { rows } = await this.pool.query<{
+      productId: string;
+      productName: string;
+      categoryId: string | null;
+      categoryName: string | null;
+      groupName: string | null;
+      quantity: number;
+      unitCost: number;
+      unitPrice: number;
+    }>(
+      `SELECT p.id AS "productId", p.name AS "productName",
+              c.id AS "categoryId",
+              CASE WHEN parent.id IS NULL THEN c.name ELSE parent.name || ' › ' || c.name END AS "categoryName",
+              COALESCE(parent.name, c.name) AS "groupName",
+              p.stock_qty_cached::float8 AS quantity,
+              COALESCE(NULLIF(p.cost_avg, 0), p.cost_last, 0)::float8 AS "unitCost",
+              p.price_sale::float8 AS "unitPrice"
+       FROM product p
+       LEFT JOIN product_category c ON c.id = p.category_id
+       LEFT JOIN product_category parent ON parent.id = c.parent_id
+       WHERE p.store_id = $1 AND p.active AND p.deleted_at IS NULL AND NOT p.is_combo
+       ORDER BY p.name`,
+      [storeId],
+    );
+    return rows.map((r) => {
+      const qty = Math.max(r.quantity, 0);
+      return {
+        ...r,
+        categoryName: r.categoryName ?? 'Sem categoria',
+        groupName: r.groupName ?? 'Sem categoria',
+        costTotal: Math.round(qty * r.unitCost * 100) / 100,
+        saleTotal: Math.round(qty * r.unitPrice * 100) / 100,
+      };
+    });
+  }
 }

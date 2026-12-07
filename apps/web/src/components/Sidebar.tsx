@@ -4,6 +4,7 @@ import {
   BarChart3,
   ChevronLeft,
   ChevronRight,
+  CircleDollarSign,
   ClipboardList,
   History,
   KeyRound,
@@ -38,6 +39,7 @@ const SECTIONS: { label: string; items: { href: string; label: string; icon: typ
       { href: "/promotions", label: "Promoções", icon: Tag },
       { href: "/customers", label: "Clientes", icon: UserRound },
       { href: "/inventory", label: "Estoque", icon: ClipboardList },
+      { href: "/stock-value", label: "Estoque em R$", icon: CircleDollarSign },
     ],
   },
   {
