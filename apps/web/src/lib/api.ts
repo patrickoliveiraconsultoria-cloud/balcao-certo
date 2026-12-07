@@ -94,6 +94,21 @@ async function authedFetch(path: string, options: RequestInit = {}) {
   return res.json();
 }
 
+export interface PriceHistoryEntry {
+  id: string;
+  field: "cost" | "price";
+  oldValue: number | null;
+  newValue: number;
+  source: "manual" | "purchase" | "create";
+  referenceId: string | null;
+  userName: string | null;
+  createdAt: string;
+}
+
+export function getPriceHistory(productId: string): Promise<PriceHistoryEntry[]> {
+  return authedFetch(`/products/${productId}/price-history`);
+}
+
 export function findProductByBarcode(barcode: string): Promise<Product> {
   return authedFetch(`/products/by-barcode/${encodeURIComponent(barcode)}`);
 }

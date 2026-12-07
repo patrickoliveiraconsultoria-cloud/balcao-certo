@@ -140,7 +140,7 @@ export class PurchasesService {
           );
         }
 
-        const alert = await this.applyStockAndCost(client, storeId, purchaseId, item.productId, item.quantity, item.unitCost);
+        const alert = await this.applyStockAndCost(client, storeId, purchaseId, item.productId, item.quantity, item.unitCost, userId);
         if (alert) costAlerts.push(alert);
       }
 
@@ -202,6 +202,7 @@ export class PurchasesService {
     productId: string,
     quantity: number,
     unitCost: number,
+    userId?: string,
   ): Promise<CostAlert | null> {
     const { rows: productRows } = await client.query<{
       name: string;
@@ -223,10 +224,18 @@ export class PurchasesService {
     });
 
     await client.query(
-      `UPDATE product SET cost_last = $2, cost_avg = $3, stock_qty_cached = stock_qty_cached + $4, version = version + 1, updated_at = now()
+      `UPDATE product SET cost_last = $2, cost_avg = $3, stock_qty_cached = stock_qty_cached + $4, version = version + 1, updated_at = now(),
+              cost_changed_at = CASE WHEN cost_last <> $2 THEN now() ELSE cost_changed_at END
        WHERE id = $1`,
       [productId, unitCost, newCostAvg, quantity],
     );
+    if (previousCostLast !== unitCost) {
+      await client.query(
+        `INSERT INTO product_price_history (store_id, product_id, field, old_value, new_value, source, reference_id, user_id)
+         VALUES ($1, $2, 'cost', $3, $4, 'purchase', $5, $6)`,
+        [storeId, productId, previousCostLast, unitCost, purchaseId, userId ?? null],
+      );
+    }
 
     await client.query(
       `INSERT INTO stock_movement (id, store_id, product_id, type, quantity, reference_type, reference_id, created_at_client)

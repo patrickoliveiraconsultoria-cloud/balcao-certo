@@ -79,6 +79,11 @@ export class ProductsController {
     return this.importService.confirm(user.storeId, parsed.data);
   }
 
+  @Get(':id/price-history')
+  priceHistory(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.products.priceHistory(user.storeId, id);
+  }
+
   @Get(':id')
   findOne(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.products.findOne(user.storeId, id);

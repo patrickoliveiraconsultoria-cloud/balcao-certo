@@ -4,7 +4,14 @@ import type { ComboItem, Product, ProductCategory } from "@pata-beer/shared-type
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useState } from "react";
 import { Plus, Trash2, X } from "lucide-react";
-import { getComboItems, setComboItems as setComboItemsApi } from "@/lib/api";
+import { getComboItems, getPriceHistory, setComboItems as setComboItemsApi, type PriceHistoryEntry } from "@/lib/api";
+import { brl } from "@/lib/format";
+
+const SOURCE_LABEL: Record<PriceHistoryEntry["source"], string> = { manual: "manual", purchase: "nota/compra", create: "cadastro" };
+
+function dateBR(iso: string | null | undefined) {
+  return iso ? new Date(iso).toLocaleDateString("pt-BR") : null;
+}
 
 export function ProductEditModal({
   product,
@@ -37,6 +44,8 @@ export function ProductEditModal({
   const [comboItems, setComboItems] = useState<ComboItem[]>([]);
   const [newComponentId, setNewComponentId] = useState("");
   const [newComponentQty, setNewComponentQty] = useState("1");
+  const [history, setHistory] = useState<PriceHistoryEntry[] | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
 
   useEffect(() => {
     setIsCombo(product?.isCombo ?? false);
@@ -45,6 +54,12 @@ export function ProductEditModal({
     } else {
       setComboItems([]);
     }
+  }, [product]);
+
+  useEffect(() => {
+    setHistory(null);
+    setShowHistory(false);
+    if (product) getPriceHistory(product.id).then(setHistory).catch(() => setHistory([]));
   }, [product]);
 
   function addComboComponent() {
@@ -164,6 +179,32 @@ export function ProductEditModal({
                   className="mt-1 w-full rounded border px-3 py-2"
                 />
               </label>
+            </div>
+            <div className="text-xs text-zinc-500">
+              <p>
+                Custo alterado em {dateBR(product.costChangedAt) ?? "—"} · Preço alterado em {dateBR(product.priceChangedAt) ?? "—"}
+              </p>
+              {history && history.length > 0 && (
+                <button type="button" className="mt-1 underline underline-offset-2" onClick={() => setShowHistory((v) => !v)}>
+                  {showHistory ? "Esconder histórico" : `Ver histórico (${history.length})`}
+                </button>
+              )}
+              {showHistory && history && (
+                <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto rounded border p-2">
+                  {history.map((h) => (
+                    <li key={h.id} className="flex justify-between gap-2">
+                      <span>
+                        {dateBR(h.createdAt)} · {h.field === "cost" ? "Custo" : "Preço"} ({SOURCE_LABEL[h.source]}
+                        {h.userName ? `, ${h.userName}` : ""})
+                      </span>
+                      <span className="shrink-0 tabular-nums">
+                        {h.oldValue != null ? `${brl(h.oldValue)} → ` : ""}
+                        <span className="font-medium text-zinc-800">{brl(h.newValue)}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
 
             <label className="flex items-center gap-2 text-sm">

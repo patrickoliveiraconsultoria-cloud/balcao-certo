@@ -426,8 +426,20 @@ export default function ProductsPage() {
                   </td>
                   <td className="px-3 py-2">{p.name}</td>
                   <td className="px-3 py-2 text-zinc-500">{categoryName(p.categoryId)}</td>
-                  <td className="px-3 py-2">{brl(p.costAvg)}</td>
-                  <td className="px-3 py-2 font-medium">{brl(p.priceSale)}</td>
+                  <td className="px-3 py-2">
+                    {brl(p.costLast)}
+                    {p.costChangedAt && (
+                      <span className="block text-xs text-zinc-400">{new Date(p.costChangedAt).toLocaleDateString("pt-BR")}</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2 font-medium">
+                    {brl(p.priceSale)}
+                    {p.priceChangedAt && (
+                      <span className="block text-xs font-normal text-zinc-400">
+                        {new Date(p.priceChangedAt).toLocaleDateString("pt-BR")}
+                      </span>
+                    )}
+                  </td>
                   <td className="px-3 py-2">{p.stockQtyCached}</td>
                   <td className="px-3 py-2">
                     <button onClick={() => setEditingProduct(p)} className="text-zinc-500 hover:text-black">

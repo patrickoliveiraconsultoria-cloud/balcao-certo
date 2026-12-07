@@ -1,7 +1,7 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { CreateProductInput, StockAdjustmentInput, UpdateProductInput } from '@pata-beer/shared-types';
 import { randomUUID } from 'node:crypto';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { AuditService } from '../audit/audit.service.js';
 import { PG_POOL } from '../database/database.module.js';
 
@@ -23,6 +23,8 @@ interface ProductRow {
   icms_origin: string | null;
   no_barcode: boolean;
   version: number;
+  cost_changed_at: Date | null;
+  price_changed_at: Date | null;
   updated_at: Date;
   deleted_at: Date | null;
 }
@@ -43,6 +45,30 @@ export class ProductsService {
       [storeId, search ?? null],
     );
     return rows.map(toProductDto);
+  }
+
+  /** Últimas mudanças de custo e de preço do produto (mais recentes primeiro). */
+  async priceHistory(storeId: string, productId: string) {
+    const { rows } = await this.pool.query<{
+      id: string;
+      field: 'cost' | 'price';
+      oldValue: number | null;
+      newValue: number;
+      source: 'manual' | 'purchase' | 'create';
+      referenceId: string | null;
+      userName: string | null;
+      createdAt: Date;
+    }>(
+      `SELECT h.id, h.field, h.old_value::float8 AS "oldValue", h.new_value::float8 AS "newValue", h.source,
+              h.reference_id AS "referenceId", u.name AS "userName", h.created_at AS "createdAt"
+       FROM product_price_history h
+       LEFT JOIN app_user u ON u.id = h.user_id
+       WHERE h.store_id = $1 AND h.product_id = $2
+       ORDER BY h.created_at DESC
+       LIMIT 50`,
+      [storeId, productId],
+    );
+    return rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() }));
   }
 
   async findOne(storeId: string, id: string) {
@@ -70,8 +96,9 @@ export class ProductsService {
     try {
       await client.query('BEGIN');
       const { rows } = await client.query<ProductRow>(
-        `INSERT INTO product (store_id, sku, name, category_id, unit, cost_last, cost_avg, price_sale, stock_min, ncm, cest, icms_origin, no_barcode)
-         VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9, $10, $11, $12)
+        `INSERT INTO product (store_id, sku, name, category_id, unit, cost_last, cost_avg, price_sale, stock_min, ncm, cest, icms_origin, no_barcode,
+                              cost_changed_at, price_changed_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9, $10, $11, $12, now(), now())
          RETURNING *`,
         [
           storeId,
@@ -89,6 +116,7 @@ export class ProductsService {
         ],
       );
       const product = rows[0];
+      await recordPriceChanges(client, storeId, product.id, 'create', userId, null, product);
 
       for (const barcode of dto.barcodes ?? []) {
         await client.query(
@@ -124,7 +152,12 @@ export class ProductsService {
            category_id = COALESCE($5, category_id),
            unit = COALESCE($6, unit),
            cost_last = COALESCE($7, cost_last),
+           -- custo digitado à mão vale como custo atual: substitui também o médio,
+           -- senão a lista e as margens continuam com o valor antigo
+           cost_avg = CASE WHEN $7::numeric IS NOT NULL AND $7::numeric <> cost_last THEN $7 ELSE cost_avg END,
+           cost_changed_at = CASE WHEN $7::numeric IS NOT NULL AND $7::numeric <> cost_last THEN now() ELSE cost_changed_at END,
            price_sale = COALESCE($8, price_sale),
+           price_changed_at = CASE WHEN $8::numeric IS NOT NULL AND $8::numeric <> price_sale THEN now() ELSE price_changed_at END,
            stock_min = COALESCE($9, stock_min),
            active = COALESCE($10, active),
            ncm = COALESCE($11, ncm),
@@ -153,6 +186,7 @@ export class ProductsService {
         ],
       );
       if (!rows[0]) throw new NotFoundException('Produto não encontrado');
+      await recordPriceChanges(client, storeId, id, 'manual', userId, beforeRows[0] ?? null, rows[0]);
 
       if (dto.barcodes) {
         await client.query(`DELETE FROM product_barcode WHERE product_id = $1`, [id]);
@@ -321,6 +355,30 @@ export class ProductsService {
   }
 }
 
+/** Grava no histórico o que mudou de custo e de preço entre a versão antiga e a nova. */
+async function recordPriceChanges(
+  client: PoolClient,
+  storeId: string,
+  productId: string,
+  source: 'manual' | 'create',
+  userId: string | undefined,
+  before: ProductRow | null,
+  after: ProductRow,
+) {
+  const changes: { field: 'cost' | 'price'; old: number | null; now: number }[] = [];
+  const oldCost = before ? Number(before.cost_last) : null;
+  const oldPrice = before ? Number(before.price_sale) : null;
+  if (oldCost !== Number(after.cost_last)) changes.push({ field: 'cost', old: oldCost, now: Number(after.cost_last) });
+  if (oldPrice !== Number(after.price_sale)) changes.push({ field: 'price', old: oldPrice, now: Number(after.price_sale) });
+  for (const c of changes) {
+    await client.query(
+      `INSERT INTO product_price_history (store_id, product_id, field, old_value, new_value, source, user_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [storeId, productId, c.field, c.old, c.now, source, userId ?? null],
+    );
+  }
+}
+
 function toProductDto(row: ProductRow) {
   return {
     id: row.id,
@@ -340,6 +398,8 @@ function toProductDto(row: ProductRow) {
     icmsOrigin: row.icms_origin,
     noBarcode: row.no_barcode ?? false,
     version: row.version,
+    costChangedAt: row.cost_changed_at?.toISOString() ?? null,
+    priceChangedAt: row.price_changed_at?.toISOString() ?? null,
     updatedAt: row.updated_at.toISOString(),
     deletedAt: row.deleted_at?.toISOString() ?? null,
   };

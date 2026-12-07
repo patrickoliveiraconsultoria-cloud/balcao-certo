@@ -19,6 +19,9 @@ export const ProductSchema = z.object({
   /** Produto sem código de barras de verdade (dose, gelo...) — não entra no alerta de cadastro incompleto. */
   noBarcode: z.boolean().default(false).optional(),
   version: z.number().int().nonnegative(),
+  // Data da última mudança de custo / de preço de venda (manual ou por nota).
+  costChangedAt: z.string().datetime().nullable().optional(),
+  priceChangedAt: z.string().datetime().nullable().optional(),
   updatedAt: z.string().datetime(),
   deletedAt: z.string().datetime().nullable(),
 });
