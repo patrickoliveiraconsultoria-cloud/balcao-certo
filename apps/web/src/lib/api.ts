@@ -203,6 +203,13 @@ export function createEmployee(input: CreateUserInput): Promise<{ id: string; na
   return authedFetch("/users", { method: "POST", body: JSON.stringify(input) });
 }
 
+export function changeOwnPassword(currentPassword: string, newPassword: string): Promise<{ ok: true }> {
+  return authedFetch("/users/me/password", {
+    method: "POST",
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+}
+
 export function listSuppliers(search?: string): Promise<Supplier[]> {
   const query = search ? `?search=${encodeURIComponent(search)}` : "";
   return authedFetch(`/suppliers${query}`);

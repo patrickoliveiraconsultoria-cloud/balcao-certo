@@ -6,6 +6,7 @@ import {
   ChevronRight,
   ClipboardList,
   History,
+  KeyRound,
   Landmark,
   LayoutDashboard,
   PiggyBank,
@@ -64,6 +65,7 @@ const SECTIONS: { label: string; items: { href: string; label: string; icon: typ
       { href: "/employees", label: "Funcionários", icon: Users },
       { href: "/audit", label: "Auditoria", icon: History },
       { href: "/financial-settings", label: "Configurações", icon: Settings },
+      { href: "/my-password", label: "Minha senha", icon: KeyRound },
     ],
   },
 ];

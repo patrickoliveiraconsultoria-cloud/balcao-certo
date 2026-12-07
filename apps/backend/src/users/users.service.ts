@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { CreateUserInput } from '@pata-beer/shared-types';
 import bcrypt from 'bcryptjs';
 import type { Pool } from 'pg';
@@ -20,6 +20,33 @@ export class UsersService {
       [storeId],
     );
     return rows;
+  }
+
+  /** O próprio usuário troca a senha do painel, confirmando a atual. */
+  async changeOwnPassword(storeId: string, userId: string, currentPassword: string, newPassword: string) {
+    const { rows } = await this.pool.query<{ password_hash: string; login: string }>(
+      `SELECT password_hash, login FROM app_user WHERE id = $1 AND store_id = $2 AND active`,
+      [userId, storeId],
+    );
+    if (!rows[0]) throw new NotFoundException('Usuário não encontrado');
+    if (!(await bcrypt.compare(currentPassword, rows[0].password_hash))) {
+      throw new BadRequestException('A senha atual está errada');
+    }
+    if (currentPassword === newPassword) {
+      throw new BadRequestException('A senha nova precisa ser diferente da atual');
+    }
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    await this.pool.query(`UPDATE app_user SET password_hash = $1 WHERE id = $2`, [passwordHash, userId]);
+    // só registra que trocou — nunca a senha nem o hash.
+    await this.audit.log({
+      storeId,
+      userId,
+      entityType: 'app_user',
+      entityId: userId,
+      action: 'update',
+      after: { login: rows[0].login, field: 'password' },
+    });
+    return { ok: true };
   }
 
   async create(storeId: string, dto: CreateUserInput, createdByUserId?: string) {
