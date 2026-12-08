@@ -74,14 +74,37 @@ export default function TerminalsPage() {
           <thead>
             <tr className="border-b bg-zinc-50 text-left">
               <th className="px-3 py-2">Nome</th>
-              <th className="px-3 py-2">Último sync</th>
+              <th className="px-3 py-2">Última venda aceita</th>
+              <th className="px-3 py-2">Último contato</th>
+              <th className="px-3 py-2">Envio</th>
             </tr>
           </thead>
           <tbody>
             {terminals.map((t) => (
               <tr key={t.id} className="border-b last:border-0">
-                <td className="px-3 py-2">{t.label}</td>
+                <td className="px-3 py-2">
+                  {t.label}
+                  <div className="font-mono text-xs text-zinc-500">{t.id.slice(0, 8)}</div>
+                </td>
                 <td className="px-3 py-2">{t.lastSyncAt ? new Date(t.lastSyncAt).toLocaleString("pt-BR") : "nunca"}</td>
+                <td className="px-3 py-2">
+                  {t.lastPullAt || t.lastPushAt
+                    ? new Date(
+                        Math.max(t.lastPullAt ? Date.parse(t.lastPullAt) : 0, t.lastPushAt ? Date.parse(t.lastPushAt) : 0),
+                      ).toLocaleString("pt-BR")
+                    : "—"}
+                </td>
+                <td className="px-3 py-2 text-sm">
+                  {t.lastPushFailed ? (
+                    <span className="text-red-700">
+                      {t.lastPushFailed} recusado(s): <span className="font-mono text-xs break-all">{t.lastPushError}</span>
+                    </span>
+                  ) : t.lastPushAt ? (
+                    <span className="text-green-700">ok</span>
+                  ) : (
+                    "—"
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>

@@ -9,7 +9,9 @@ export class TerminalsService {
 
   async findAll(storeId: string) {
     const { rows } = await this.pool.query(
-      `SELECT id, label, app_version AS "appVersion", last_sync_at AS "lastSyncAt"
+      `SELECT id, label, app_version AS "appVersion", last_sync_at AS "lastSyncAt",
+              last_pull_at AS "lastPullAt", last_push_at AS "lastPushAt",
+              last_push_error AS "lastPushError", last_push_failed AS "lastPushFailed"
        FROM terminal WHERE store_id = $1 ORDER BY label`,
       [storeId],
     );

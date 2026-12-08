@@ -190,6 +190,10 @@ export interface Terminal {
   label: string;
   appVersion: string | null;
   lastSyncAt: string | null;
+  lastPullAt?: string | null;
+  lastPushAt?: string | null;
+  lastPushError?: string | null;
+  lastPushFailed?: number;
 }
 
 export interface CreatedTerminal {

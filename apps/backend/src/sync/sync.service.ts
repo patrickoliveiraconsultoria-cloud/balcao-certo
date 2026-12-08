@@ -85,14 +85,28 @@ export class SyncService {
         results.push({
           idempotencyKey: event.idempotencyKey,
           status: 'error',
-          error: err instanceof Error ? err.message : 'unknown error',
+          error: `${event.aggregateType}: ${err instanceof Error ? err.message : 'unknown error'}`,
         });
       } finally {
         client.release();
       }
     }
 
+    const failed = results.filter((r) => r.status === 'error');
+    if (failed.length > 0) console.warn(`[sync] terminal ${request.terminalId}: ${failed.length} evento(s) recusado(s) — ${failed[0].error}`);
+    await this.recordPush(request.terminalId, failed.length, failed[0]?.error ?? null);
     return results;
+  }
+
+  /** Guarda na tela Terminais quando o caixa enviou e por que algo foi recusado. */
+  async recordPush(terminalId: string, failed: number, error: string | null) {
+    await this.pool
+      .query(`UPDATE terminal SET last_push_at = now(), last_push_failed = $2, last_push_error = $3 WHERE id = $1`, [
+        terminalId,
+        failed,
+        error?.slice(0, 500) ?? null,
+      ])
+      .catch(() => {});
   }
 
   private async applyEvent(
@@ -340,6 +354,7 @@ export class SyncService {
   }
 
   async pull(request: SyncPullRequest): Promise<SyncPullResponse> {
+    await this.pool.query(`UPDATE terminal SET last_pull_at = now() WHERE id = $1`, [request.terminalId]).catch(() => {});
     const { rows: terminalRows } = await this.pool.query<{ store_id: string }>(
       `SELECT store_id FROM terminal WHERE id = $1`,
       [request.terminalId],

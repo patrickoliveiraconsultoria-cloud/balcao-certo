@@ -10,9 +10,12 @@ export class SyncController {
   constructor(private readonly sync: SyncService) {}
 
   @Post('push')
-  push(@Req() req: Request, @Body() body: unknown) {
+  async push(@Req() req: Request, @Body() body: unknown) {
     const parsed = SyncPushRequestSchema.safeParse({ ...(body as object), terminalId: req.terminalId });
     if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      const count = Array.isArray((body as { events?: unknown[] })?.events) ? (body as { events: unknown[] }).events.length : 0;
+      await this.sync.recordPush(req.terminalId!, count, `lote recusado: ${issue?.path.join('.')} ${issue?.message}`);
       throw new UnprocessableEntityException(parsed.error.flatten());
     }
     return this.sync.push(parsed.data);
