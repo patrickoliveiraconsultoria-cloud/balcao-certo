@@ -37,6 +37,8 @@ import type {
   PurchaseImportPreview,
   RecurringExpense,
   SetComboItemsInput,
+  SetComboInput,
+  ComboDefinition,
   SetCountedItemInput,
   StockAdjustmentInput,
   StockAdjustmentResult,
@@ -395,6 +397,17 @@ export function getCustomerLedger(id: string): Promise<CustomerLedgerEntry[]> {
 
 export function addCustomerLedgerEntry(id: string, input: CreateLedgerEntryInput): Promise<Customer> {
   return authedFetch(`/customers/${id}/ledger`, { method: "POST", body: JSON.stringify(input) });
+}
+
+export type { ComboDefinition };
+
+/** Copão/combo completo: itens fixos + escolhas (sabor do gelo...). */
+export function getCombo(productId: string): Promise<ComboDefinition> {
+  return authedFetch(`/products/${productId}/combo`);
+}
+
+export function setCombo(productId: string, input: SetComboInput): Promise<ComboDefinition> {
+  return authedFetch(`/products/${productId}/combo`, { method: "PUT", body: JSON.stringify(input) });
 }
 
 export function getComboItems(productId: string): Promise<ComboItem[]> {

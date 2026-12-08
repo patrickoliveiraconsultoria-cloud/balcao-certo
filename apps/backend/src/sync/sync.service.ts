@@ -130,10 +130,21 @@ export class SyncService {
       case 'sale_item': {
         const p = SaleItemEventPayloadSchema.parse(event.payload);
         await client.query(
-          `INSERT INTO sale_item (id, sale_id, product_id, quantity, unit_price, discount, cost_at_sale_time, total)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+          `INSERT INTO sale_item (id, sale_id, product_id, quantity, unit_price, discount, cost_at_sale_time, total, choices, choices_label)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
            ON CONFLICT (id) DO NOTHING`,
-          [event.aggregateId, p.saleId, p.productId, p.quantity, p.unitPrice, p.discount, p.costAtSaleTime, p.total],
+          [
+            event.aggregateId,
+            p.saleId,
+            p.productId,
+            p.quantity,
+            p.unitPrice,
+            p.discount,
+            p.costAtSaleTime,
+            p.total,
+            p.choices ? JSON.stringify(p.choices) : null,
+            p.choicesLabel ?? null,
+          ],
         );
         return;
       }
@@ -401,6 +412,7 @@ export class SyncService {
         barcodes: [],
         users: [],
         comboItems: [],
+        comboGroups: [],
         customers: [],
         promotions: [],
         acquirers: [],
@@ -442,6 +454,24 @@ export class SyncService {
        WHERE p.store_id = $1`,
       [storeId],
     );
+
+    // Grupos de escolha do copão/combo (sabor do gelo...): snapshot completo, igual comboItems.
+    const { rows: comboGroupRows } = await this.pool.query(
+      `SELECT g.id, g.combo_product_id AS "comboProductId", g.name, g.picks, g.sort,
+              o.product_id AS "productId", o.quantity::float8 AS "quantity", o.sort AS "optionSort"
+       FROM combo_choice_group g
+       JOIN product p ON p.id = g.combo_product_id
+       JOIN combo_choice_option o ON o.group_id = g.id
+       WHERE p.store_id = $1
+       ORDER BY g.sort, o.sort`,
+      [storeId],
+    );
+    const comboGroups: { id: string; comboProductId: string; name: string; picks: number; sort: number; options: { productId: string; quantity: number }[] }[] = [];
+    for (const r of comboGroupRows) {
+      let g = comboGroups.find((x) => x.id === r.id);
+      if (!g) comboGroups.push((g = { id: r.id, comboProductId: r.comboProductId, name: r.name, picks: r.picks, sort: r.sort, options: [] }));
+      g.options.push({ productId: r.productId, quantity: r.quantity });
+    }
 
     const { rows: customers } = await this.pool.query(
       `SELECT id, name, document, phone, credit_limit::float8 AS "creditLimit",
@@ -508,6 +538,7 @@ export class SyncService {
       barcodes,
       users,
       comboItems,
+      comboGroups,
       customers,
       promotions,
       acquirers,

@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   UnprocessableEntityException,
   UploadedFile,
@@ -18,6 +19,7 @@ import {
   ConfirmImportSchema,
   CreateProductSchema,
   SetComboItemsSchema,
+  SetComboSchema,
   StockAdjustmentSchema,
   UpdateProductSchema,
 } from '@pata-beer/shared-types';
@@ -123,6 +125,18 @@ export class ProductsController {
   @Post('zero-all-stock')
   zeroAllStock(@CurrentUser() user: AuthenticatedUser) {
     return this.products.zeroAllStock(user.storeId, user.sub);
+  }
+
+  @Get(':id/combo')
+  getCombo(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.products.getCombo(user.storeId, id);
+  }
+
+  @Put(':id/combo')
+  setCombo(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) {
+    const parsed = SetComboSchema.safeParse(body);
+    if (!parsed.success) throw new UnprocessableEntityException(parsed.error.issues[0]?.message ?? 'Montagem inválida');
+    return this.products.setCombo(user.storeId, id, parsed.data, user.sub);
   }
 
   @Get(':id/combo-items')

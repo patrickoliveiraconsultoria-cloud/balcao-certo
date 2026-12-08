@@ -64,6 +64,34 @@ export const SetComboItemsSchema = z.object({
 
 export type SetComboItemsInput = z.infer<typeof SetComboItemsSchema>;
 
+/** Grupo de escolha do copão/combo: "Sabor do gelo", escolher N entre as opções. */
+export const ComboChoiceGroupInputSchema = z.object({
+  name: z.string().trim().min(1),
+  picks: z.number().int().positive().max(20),
+  options: z
+    .array(z.object({ productId: z.string().uuid(), quantity: z.number().positive() }))
+    .min(1, "Cada escolha precisa de pelo menos uma opção"),
+});
+
+export const SetComboSchema = z.object({
+  items: z.array(z.object({ componentProductId: z.string().uuid(), quantity: z.number().positive() })),
+  groups: z.array(ComboChoiceGroupInputSchema),
+});
+
+export type SetComboInput = z.infer<typeof SetComboSchema>;
+
+export interface ComboChoiceGroup {
+  id: string;
+  name: string;
+  picks: number;
+  options: { productId: string; productName: string; quantity: number }[];
+}
+
+export interface ComboDefinition {
+  items: ComboItem[];
+  groups: ComboChoiceGroup[];
+}
+
 export const InventoryCountSchema = z.object({
   id: z.string().uuid(),
   startedAt: z.string(),

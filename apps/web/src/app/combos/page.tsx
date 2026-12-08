@@ -1,0 +1,462 @@
+"use client";
+
+import type { Product } from "@pata-beer/shared-types";
+import { Plus, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { ErrorState, Skeleton } from "@/components/ui/States";
+import { getCombo, listProducts, setCombo, type ComboDefinition } from "@/lib/api";
+import { brl } from "@/lib/format";
+
+type FixedDraft = { productId: string; quantity: string };
+type GroupDraft = { name: string; picks: string; options: { productId: string; quantity: string }[] };
+
+function num(v: string) {
+  return Number(String(v).replace(",", "."));
+}
+
+function norm(s: string) {
+  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+}
+
+/** Produtos que parecem copão/combo pelo nome — pra achar rápido os que ainda não foram montados. */
+const COMBO_NAME = /cop[aã]o|combo/i;
+
+function unitOf(p: Product | undefined) {
+  return p?.unit === "ml" ? "ml" : "un";
+}
+
+/**
+ * Copões e combos: o que sai do estoque em cada venda. Itens fixos (copo, 400 ml
+ * de Long One...) e escolhas que a atendente faz na hora (sabor do gelo,
+ * qual energético...).
+ */
+export default function CombosPage() {
+  const [products, setProducts] = useState<Product[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [fixed, setFixed] = useState<FixedDraft[]>([]);
+  const [groups, setGroups] = useState<GroupDraft[]>([]);
+  const [loadingCombo, setLoadingCombo] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [copyFrom, setCopyFrom] = useState("");
+
+  const refresh = useCallback(async () => {
+    try {
+      setProducts(await listProducts());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao carregar produtos");
+    }
+  }, []);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  const byId = useMemo(() => new Map((products ?? []).map((p) => [p.id, p])), [products]);
+  const sorted = useMemo(() => [...(products ?? [])].sort((a, b) => a.name.localeCompare(b.name)), [products]);
+
+  const comboList = useMemo(() => {
+    const q = norm(filter.trim());
+    return sorted.filter((p) => {
+      if (q) return norm(p.name).includes(q);
+      return p.isCombo || (COMBO_NAME.test(p.name) && p.active);
+    });
+  }, [sorted, filter]);
+
+  function toDraft(def: ComboDefinition) {
+    setFixed(def.items.map((i) => ({ productId: i.componentProductId, quantity: String(i.quantity) })));
+    setGroups(
+      def.groups.map((g) => ({
+        name: g.name,
+        picks: String(g.picks),
+        options: g.options.map((o) => ({ productId: o.productId, quantity: String(o.quantity) })),
+      })),
+    );
+  }
+
+  async function select(id: string) {
+    setSelectedId(id);
+    setNotice(null);
+    setError(null);
+    setCopyFrom("");
+    setLoadingCombo(true);
+    try {
+      toDraft(await getCombo(id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao carregar a montagem");
+    } finally {
+      setLoadingCombo(false);
+    }
+  }
+
+  async function copy() {
+    if (!copyFrom) return;
+    try {
+      toDraft(await getCombo(copyFrom));
+      setNotice(`Montagem copiada de ${byId.get(copyFrom)?.name}. Ajuste o que for diferente e clique em Salvar.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao copiar");
+    }
+  }
+
+  async function save() {
+    if (!selectedId) return;
+    setError(null);
+    setNotice(null);
+    const items = fixed
+      .filter((f) => f.productId)
+      .map((f) => ({ componentProductId: f.productId, quantity: num(f.quantity) }));
+    const outGroups = groups.map((g) => ({
+      name: g.name.trim(),
+      picks: Math.round(num(g.picks)),
+      options: g.options.filter((o) => o.productId).map((o) => ({ productId: o.productId, quantity: num(o.quantity) })),
+    }));
+    if (items.some((i) => !(i.quantity > 0))) return setError("Confira as quantidades dos itens fixos.");
+    for (const g of outGroups) {
+      if (!g.name) return setError("Dê um nome para cada escolha (ex.: Sabor do gelo).");
+      if (!(g.picks > 0)) return setError(`"${g.name}": quantas escolhas? (ex.: 1 ou 3)`);
+      if (g.options.length === 0) return setError(`"${g.name}": adicione as opções.`);
+      if (g.options.some((o) => !(o.quantity > 0))) return setError(`"${g.name}": confira as quantidades.`);
+    }
+    setSaving(true);
+    try {
+      toDraft(await setCombo(selectedId, { items, groups: outGroups }));
+      setNotice(`${byId.get(selectedId)?.name}: montagem salva. O caixa recebe em até 1 minuto.`);
+      refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Não foi possível salvar");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const selected = selectedId ? byId.get(selectedId) : undefined;
+  const others = sorted.filter((p) => p.isCombo && p.id !== selectedId);
+
+  return (
+    <div className="page">
+      <PageHeader
+        title="Copões e combos"
+        subtitle="Monte o que sai do estoque em cada venda: itens fixos e as escolhas que a atendente faz no caixa (sabor do gelo, energético...)."
+      />
+      {error && <ErrorState message={error} compact />}
+      {notice && (
+        <p className="card px-4 py-3 text-sm" role="status" style={{ borderColor: "var(--success)" }}>
+          {notice}
+        </p>
+      )}
+
+      {!products ? (
+        <Skeleton className="h-64" />
+      ) : (
+        <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
+          <section className="card space-y-2 p-4">
+            <input
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              placeholder="Procurar produto (ex.: copão, combo)"
+              className="w-full rounded border px-3 py-2 text-sm"
+            />
+            <p className="text-xs text-muted">
+              {filter ? "Resultado da busca: qualquer produto pode virar combo." : "Copões e combos (pelo nome) e o que já está montado."}
+            </p>
+            <ul className="max-h-[65vh] space-y-1 overflow-auto">
+              {comboList.map((p) => (
+                <li key={p.id}>
+                  <button
+                    type="button"
+                    onClick={() => select(p.id)}
+                    className={`flex w-full items-center justify-between rounded px-3 py-2 text-left text-sm ${
+                      p.id === selectedId ? "bg-zinc-900 text-white" : "hover:bg-zinc-100"
+                    }`}
+                  >
+                    <span>{p.name}</span>
+                    <span className={`text-xs ${p.isCombo ? "" : "text-amber-600"}`}>{p.isCombo ? "montado" : "falta montar"}</span>
+                  </button>
+                </li>
+              ))}
+              {comboList.length === 0 && <li className="text-sm text-muted">Nada encontrado.</li>}
+            </ul>
+          </section>
+
+          <section className="card space-y-5 p-5">
+            {!selected ? (
+              <p className="text-sm text-muted">Escolha um copão ou combo na lista para montar.</p>
+            ) : loadingCombo ? (
+              <Skeleton className="h-40" />
+            ) : (
+              <>
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <h2 className="section-title">{selected.name}</h2>
+                    <p className="text-sm text-muted">Preço de venda: {brl(selected.priceSale)}</p>
+                  </div>
+                  {others.length > 0 && (
+                    <div className="flex items-center gap-2">
+                      <select value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)} className="rounded border px-2 py-2 text-sm">
+                        <option value="">Copiar montagem de...</option>
+                        {others.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                      <button type="button" className="btn-secondary" disabled={!copyFrom} onClick={copy}>
+                        Copiar
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Itens fixos */}
+                <div className="space-y-2">
+                  <h3 className="font-semibold">Sempre vai</h3>
+                  <p className="text-sm text-muted">
+                    O que sai em todo {selected.name.toLowerCase().includes("copão") || selected.name.toLowerCase().includes("copao") ? "copão" : "combo"}, sem escolha. Ex.: 1 copo, 400 ml de Long One (garrafa aberta), 1 garrafa de Old.
+                  </p>
+                  {fixed.map((f, i) => (
+                    <div key={i} className="flex flex-wrap items-center gap-2">
+                      <QtyInput value={f.quantity} onChange={(v) => setFixed(fixed.map((x, j) => (j === i ? { ...x, quantity: v } : x)))} />
+                      <span className="w-6 text-sm text-muted">{unitOf(byId.get(f.productId))}</span>
+                      <ProductPicker
+                        products={sorted}
+                        value={f.productId}
+                        exclude={selectedId}
+                        onChange={(id) => setFixed(fixed.map((x, j) => (j === i ? { ...x, productId: id } : x)))}
+                      />
+                      <RemoveButton label="Tirar item" onClick={() => setFixed(fixed.filter((_, j) => j !== i))} />
+                    </div>
+                  ))}
+                  <button type="button" className="btn-secondary" onClick={() => setFixed([...fixed, { productId: "", quantity: "1" }])}>
+                    <Plus size={14} className="mr-1 inline" /> Item fixo
+                  </button>
+                </div>
+
+                {/* Grupos de escolha */}
+                <div className="space-y-3">
+                  <h3 className="font-semibold">Escolhas na hora da venda</h3>
+                  <p className="text-sm text-muted">
+                    O caixa pergunta e a atendente escolhe. Ex.: &quot;Sabor do gelo&quot;, escolher 3 (pode repetir sabor);
+                    &quot;Energético&quot;, escolher 1 entre Long One e Bally; &quot;Qual Old&quot;, escolher 1 entre maçã e tradicional (125 ml).
+                  </p>
+                  {groups.map((g, gi) => (
+                    <GroupEditor
+                      key={gi}
+                      group={g}
+                      products={sorted}
+                      byId={byId}
+                      exclude={selectedId}
+                      onChange={(ng) => setGroups(groups.map((x, j) => (j === gi ? ng : x)))}
+                      onRemove={() => setGroups(groups.filter((_, j) => j !== gi))}
+                    />
+                  ))}
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => setGroups([...groups, { name: groups.length === 0 ? "Sabor do gelo" : "", picks: "1", options: [] }])}
+                  >
+                    <Plus size={14} className="mr-1 inline" /> Escolha
+                  </button>
+                </div>
+
+                <div className="flex gap-2 border-t pt-4">
+                  <button type="button" className="btn-brand" onClick={save} disabled={saving}>
+                    {saving ? "Salvando..." : "Salvar montagem"}
+                  </button>
+                  <button type="button" className="btn-secondary" onClick={() => select(selected.id)} disabled={saving}>
+                    Desfazer alterações
+                  </button>
+                </div>
+              </>
+            )}
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function GroupEditor({
+  group,
+  products,
+  byId,
+  exclude,
+  onChange,
+  onRemove,
+}: {
+  group: GroupDraft;
+  products: Product[];
+  byId: Map<string, Product>;
+  exclude: string | null;
+  onChange: (g: GroupDraft) => void;
+  onRemove: () => void;
+}) {
+  const [bulk, setBulk] = useState("");
+  const matches = useMemo(() => {
+    const q = norm(bulk.trim());
+    if (q.length < 2) return [];
+    return products.filter((p) => p.active && p.id !== exclude && norm(p.name).includes(q) && !group.options.some((o) => o.productId === p.id));
+  }, [bulk, products, exclude, group.options]);
+
+  function addAll() {
+    const qty = group.options[0]?.quantity ?? "1";
+    onChange({ ...group, options: [...group.options, ...matches.map((p) => ({ productId: p.id, quantity: qty }))] });
+    setBulk("");
+  }
+
+  return (
+    <div className="space-y-2 rounded border bg-zinc-50 p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          value={group.name}
+          onChange={(e) => onChange({ ...group, name: e.target.value })}
+          placeholder="Nome (ex.: Sabor do gelo)"
+          className="min-w-48 flex-1 rounded border px-2 py-2 text-sm font-medium"
+        />
+        <label className="flex items-center gap-1 text-sm">
+          escolher
+          <input
+            type="number"
+            min={1}
+            value={group.picks}
+            onChange={(e) => onChange({ ...group, picks: e.target.value })}
+            className="w-16 rounded border px-2 py-2 text-sm"
+          />
+        </label>
+        <RemoveButton label="Tirar esta escolha" onClick={onRemove} />
+      </div>
+      <p className="text-xs text-muted">Opções (e quanto sai do estoque a cada escolha):</p>
+      {group.options.map((o, i) => (
+        <div key={i} className="flex flex-wrap items-center gap-2">
+          <QtyInput
+            value={o.quantity}
+            onChange={(v) => onChange({ ...group, options: group.options.map((x, j) => (j === i ? { ...x, quantity: v } : x)) })}
+          />
+          <span className="w-6 text-sm text-muted">{unitOf(byId.get(o.productId))}</span>
+          <ProductPicker
+            products={products}
+            value={o.productId}
+            exclude={exclude}
+            onChange={(id) => onChange({ ...group, options: group.options.map((x, j) => (j === i ? { ...x, productId: id } : x)) })}
+          />
+          <RemoveButton label="Tirar opção" onClick={() => onChange({ ...group, options: group.options.filter((_, j) => j !== i) })} />
+        </div>
+      ))}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={() => onChange({ ...group, options: [...group.options, { productId: "", quantity: group.options[0]?.quantity ?? "1" }] })}
+        >
+          <Plus size={14} className="mr-1 inline" /> Opção
+        </button>
+        <span className="text-xs text-muted">ou adicione vários de uma vez:</span>
+        <input
+          value={bulk}
+          onChange={(e) => setBulk(e.target.value)}
+          placeholder='palavra do nome, ex.: "gelo"'
+          className="w-48 rounded border px-2 py-2 text-sm"
+        />
+        <button type="button" className="btn-secondary" disabled={matches.length === 0} onClick={addAll}>
+          Adicionar {matches.length > 0 ? `${matches.length} produto(s)` : ""}
+        </button>
+      </div>
+      {matches.length > 0 && (
+        <p className="text-xs text-muted">
+          Vai adicionar: {matches.slice(0, 12).map((p) => p.name).join(", ")}
+          {matches.length > 12 ? ` e mais ${matches.length - 12}` : ""}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function QtyInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <input
+      type="number"
+      min={0}
+      step="any"
+      inputMode="decimal"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="w-20 rounded border px-2 py-2 text-sm"
+      aria-label="Quantidade"
+    />
+  );
+}
+
+function RemoveButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="p-1 text-zinc-400 hover:text-red-600" aria-label={label} title={label}>
+      <Trash2 size={16} />
+    </button>
+  );
+}
+
+/** Escolher produto digitando parte do nome (a lista inteira é grande demais pra um select). */
+function ProductPicker({
+  products,
+  value,
+  exclude,
+  onChange,
+}: {
+  products: Product[];
+  value: string;
+  exclude: string | null;
+  onChange: (id: string) => void;
+}) {
+  const current = products.find((p) => p.id === value);
+  const [text, setText] = useState(current?.name ?? "");
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    setText(current?.name ?? "");
+  }, [current?.name]);
+
+  const list = useMemo(() => {
+    const q = norm(text.trim());
+    if (!open) return [];
+    return products.filter((p) => p.id !== exclude && (!q || norm(p.name).includes(q))).slice(0, 30);
+  }, [products, text, open, exclude]);
+
+  return (
+    <div className="relative min-w-56 flex-1">
+      <input
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          setOpen(true);
+        }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        placeholder="Digite o nome do produto..."
+        className={`w-full rounded border px-2 py-2 text-sm ${value ? "" : "border-amber-400"}`}
+      />
+      {list.length > 0 && (
+        <ul className="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded border bg-white shadow">
+          {list.map((p) => (
+            <li key={p.id}>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  onChange(p.id);
+                  setText(p.name);
+                  setOpen(false);
+                }}
+                className="flex w-full justify-between px-3 py-2 text-left text-sm hover:bg-zinc-100"
+              >
+                <span>{p.name}</span>
+                <span className="text-xs text-muted">{p.unit === "ml" ? "ml" : ""}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

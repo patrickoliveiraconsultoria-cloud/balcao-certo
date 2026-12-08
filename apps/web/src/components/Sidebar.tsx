@@ -14,6 +14,7 @@ import {
   Monitor,
   Package,
   PackageOpen,
+  CupSoda,
   PieChart,
   ReceiptText,
   ShoppingCart,
@@ -42,6 +43,7 @@ const SECTIONS: { label: string; items: { href: string; label: string; icon: typ
       { href: "/inventory", label: "Estoque", icon: ClipboardList },
       { href: "/stock-value", label: "Estoque em R$", icon: CircleDollarSign },
       { href: "/packs", label: "Abrir e doses", icon: PackageOpen },
+      { href: "/combos", label: "Copões e combos", icon: CupSoda },
     ],
   },
   {

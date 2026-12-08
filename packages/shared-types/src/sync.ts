@@ -55,6 +55,7 @@ export const SyncPullResponseSchema = z.object({
   barcodes: z.array(z.record(z.string(), z.unknown())),
   users: z.array(z.record(z.string(), z.unknown())),
   comboItems: z.array(z.record(z.string(), z.unknown())),
+  comboGroups: z.array(z.record(z.string(), z.unknown())).optional(),
   customers: z.array(z.record(z.string(), z.unknown())),
   promotions: z.array(z.record(z.string(), z.unknown())),
   acquirers: z.array(z.record(z.string(), z.unknown())),
@@ -91,6 +92,11 @@ export const SaleItemEventPayloadSchema = z.object({
   discount: z.number().default(0),
   costAtSaleTime: z.number(),
   total: z.number(),
+  /** Copão/combo: o que foi escolhido (sabor do gelo etc.). */
+  choices: z
+    .array(z.object({ productId: z.string(), name: z.string().optional(), qty: z.number() }))
+    .nullish(),
+  choicesLabel: z.string().nullish(),
 });
 
 export type SaleItemEventPayload = z.infer<typeof SaleItemEventPayloadSchema>;

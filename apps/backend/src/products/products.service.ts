@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { CreateProductInput, StockAdjustmentInput, UpdateProductInput } from '@pata-beer/shared-types';
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
@@ -339,13 +339,112 @@ export class ProductsService {
         );
       }
 
+      // Continua combo se ainda tiver escolhas (sabor do gelo...), mesmo sem item fixo.
       await client.query(
-        `UPDATE product SET is_combo = $2, version = version + 1, updated_at = now() WHERE id = $1`,
+        `UPDATE product SET is_combo = $2 OR EXISTS (SELECT 1 FROM combo_choice_group g WHERE g.combo_product_id = $1),
+                version = version + 1, updated_at = now() WHERE id = $1`,
         [comboProductId, items.length > 0],
       );
 
       await client.query('COMMIT');
       return this.getComboItems(storeId, comboProductId);
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  /** Copão/combo completo: itens fixos + grupos de escolha. */
+  async getCombo(storeId: string, comboProductId: string) {
+    const items = await this.getComboItems(storeId, comboProductId);
+    const { rows } = await this.pool.query<{
+      id: string; name: string; picks: number; product_id: string | null; product_name: string | null; quantity: string | null;
+    }>(
+      `SELECT g.id, g.name, g.picks, o.product_id, p.name AS product_name, o.quantity
+       FROM combo_choice_group g
+       JOIN product combo ON combo.id = g.combo_product_id AND combo.store_id = $1
+       LEFT JOIN combo_choice_option o ON o.group_id = g.id
+       LEFT JOIN product p ON p.id = o.product_id
+       WHERE g.combo_product_id = $2
+       ORDER BY g.sort, g.name, o.sort, p.name`,
+      [storeId, comboProductId],
+    );
+    const groups: { id: string; name: string; picks: number; options: { productId: string; productName: string; quantity: number }[] }[] = [];
+    for (const r of rows) {
+      let g = groups.find((x) => x.id === r.id);
+      if (!g) groups.push((g = { id: r.id, name: r.name, picks: r.picks, options: [] }));
+      if (r.product_id) g.options.push({ productId: r.product_id, productName: r.product_name ?? '', quantity: Number(r.quantity) });
+    }
+    return { items, groups };
+  }
+
+  /** Substitui a montagem inteira (fixos + escolhas). Vira combo se tiver qualquer um dos dois. */
+  async setCombo(
+    storeId: string,
+    comboProductId: string,
+    dto: {
+      items: { componentProductId: string; quantity: number }[];
+      groups: { name: string; picks: number; options: { productId: string; quantity: number }[] }[];
+    },
+    userId?: string,
+  ) {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query(`SELECT id FROM product WHERE store_id = $1 AND id = $2 FOR UPDATE`, [storeId, comboProductId]);
+      if (!rows[0]) throw new NotFoundException('Produto não encontrado');
+      const used = [...dto.items.map((i) => i.componentProductId), ...dto.groups.flatMap((g) => g.options.map((o) => o.productId))];
+      if (used.includes(comboProductId)) throw new BadRequestException('O combo não pode ter ele mesmo como item.');
+      if (used.length > 0) {
+        const { rows: ok } = await client.query(`SELECT count(DISTINCT id)::int AS n FROM product WHERE store_id = $1 AND id = ANY($2::uuid[])`, [
+          storeId,
+          [...new Set(used)],
+        ]);
+        if (ok[0].n !== new Set(used).size) throw new BadRequestException('Algum produto escolhido não existe mais.');
+      }
+
+      await client.query(`DELETE FROM combo_item WHERE combo_product_id = $1`, [comboProductId]);
+      for (const item of dto.items) {
+        await client.query(`INSERT INTO combo_item (combo_product_id, component_product_id, quantity) VALUES ($1, $2, $3)`, [
+          comboProductId,
+          item.componentProductId,
+          item.quantity,
+        ]);
+      }
+      await client.query(`DELETE FROM combo_choice_group WHERE combo_product_id = $1`, [comboProductId]);
+      for (const [gi, g] of dto.groups.entries()) {
+        const { rows: gr } = await client.query<{ id: string }>(
+          `INSERT INTO combo_choice_group (combo_product_id, name, picks, sort) VALUES ($1, $2, $3, $4) RETURNING id`,
+          [comboProductId, g.name.trim(), g.picks, gi],
+        );
+        const seen = new Set<string>();
+        for (const [oi, o] of g.options.entries()) {
+          if (seen.has(o.productId)) continue;
+          seen.add(o.productId);
+          await client.query(`INSERT INTO combo_choice_option (group_id, product_id, quantity, sort) VALUES ($1, $2, $3, $4)`, [
+            gr[0].id,
+            o.productId,
+            o.quantity,
+            oi,
+          ]);
+        }
+      }
+      await client.query(`UPDATE product SET is_combo = $2, version = version + 1, updated_at = now() WHERE id = $1`, [
+        comboProductId,
+        dto.items.length > 0 || dto.groups.length > 0,
+      ]);
+      await client.query('COMMIT');
+      await this.audit.log({
+        storeId,
+        userId,
+        entityType: 'product',
+        entityId: comboProductId,
+        action: 'update',
+        after: { combo: { items: dto.items.length, groups: dto.groups.map((g) => `${g.name} (${g.picks})`) } },
+      });
+      return this.getCombo(storeId, comboProductId);
     } catch (err) {
       await client.query('ROLLBACK');
       throw err;

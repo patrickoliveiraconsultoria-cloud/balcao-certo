@@ -370,6 +370,15 @@ export default function PacksPage() {
           </section>
 
           {/* 2b. O que já está aberto hoje */}
+          {setup.opened && setup.opened.length === 0 && (
+            <section className="card space-y-2 p-5">
+              <h2 className="section-title">Já tem aberto agora?</h2>
+              <p className="text-sm text-zinc-600">
+                Aqui você informa quanto já tem aberto (ex.: 10 cigarros soltos). Mas primeiro ligue, nos quadros acima, o
+                maço/pacote/garrafa fechado ao produto solto ou à dose. Depois de ligar, ele aparece aqui.
+              </p>
+            </section>
+          )}
           {setup.opened && setup.opened.length > 0 && (
             <section className="card space-y-3 p-5">
               <h2 className="section-title">Já tem aberto agora?</h2>
