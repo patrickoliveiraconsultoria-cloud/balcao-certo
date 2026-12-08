@@ -88,7 +88,7 @@ export class InventoryCountsService {
         // Recontagem: o snapshot passa a ser o estoque de agora, senão as vendas
         // feitas entre a primeira contagem e esta seriam descontadas duas vezes.
         await client.query(
-          `UPDATE inventory_count_item SET counted_qty = $2, system_qty_snapshot = $3 WHERE id = $1`,
+          `UPDATE inventory_count_item SET counted_qty = $2, system_qty_snapshot = $3, counted_at = now() WHERE id = $1`,
           [existing[0].id, dto.countedQty, productRows[0].stock_qty_cached],
         );
       } else {

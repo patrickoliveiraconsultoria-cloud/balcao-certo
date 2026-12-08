@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import {
   CashClosingEventPayloadSchema,
   CashMovementEventPayloadSchema,
@@ -165,6 +166,39 @@ export class SyncService {
            ON CONFLICT (id) DO NOTHING`,
           [event.aggregateId, p.productId, p.terminalId ?? terminalId, p.type, p.quantity, p.referenceType, p.referenceId, p.reason, p.createdAtClient],
         );
+        // Venda que chegou atrasada (caixa sem enviar) mas aconteceu antes de uma
+        // contagem ou ajuste manual desse produto: a prateleira contada já não
+        // tinha essas unidades. Fica no histórico, com um acerto que anula o
+        // desconto, em vez de baixar o estoque duas vezes.
+        if (p.quantity < 0 && (p.type === 'SALE_OUT' || p.type === 'COMBO_COMPONENT_OUT')) {
+          const { rows: cut } = await client.query<{ at: Date | null }>(
+            `SELECT GREATEST(
+               (SELECT max(COALESCE(ici.counted_at, ic.finished_at)) FROM inventory_count_item ici
+                  JOIN inventory_count ic ON ic.id = ici.inventory_count_id
+                 WHERE ici.product_id = $1 AND ic.status = 'finished'),
+               (SELECT max(created_at_client) FROM stock_movement
+                 WHERE product_id = $1 AND reference_type = 'manual_adjustment')
+             ) AS at`,
+            [p.productId],
+          );
+          const cutoff = cut[0]?.at;
+          if (cutoff && new Date(p.createdAtClient) < cutoff) {
+            await client.query(
+              `INSERT INTO stock_movement (id, store_id, product_id, terminal_id, type, quantity, reference_type, reference_id, reason, created_at_client)
+               SELECT $1, t.store_id, $2, $3, 'INVENTORY_ADJUST', $4, 'late_sync', $5, $6, $7 FROM terminal t WHERE t.id = $3`,
+              [
+                randomUUID(),
+                p.productId,
+                p.terminalId ?? terminalId,
+                -p.quantity,
+                event.aggregateId,
+                'Venda anterior à contagem/ajuste que chegou depois: estoque contado já não tinha essas unidades',
+                p.createdAtClient,
+              ],
+            );
+            return;
+          }
+        }
         // stock_qty_cached is a read-optimization projection, never the source of truth (see docs/ARCHITECTURE.md).
         await client.query(`UPDATE product SET stock_qty_cached = stock_qty_cached + $2 WHERE id = $1`, [
           p.productId,
