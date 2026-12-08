@@ -201,6 +201,14 @@ async fn pull_catalog(
             ],
         )
         .map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE product SET pack_child_product_id = ?2, pack_child_qty = ?3, pdv_hidden = ?4 WHERE id = ?1",
+            params![
+                p["id"].as_str(), p["packChildProductId"].as_str(), p["packChildQty"].as_f64(),
+                p["pdvHidden"].as_bool().unwrap_or(false) as i64,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
     }
 
     for b in body.get("barcodes").and_then(|v| v.as_array()).unwrap_or(&vec![]) {

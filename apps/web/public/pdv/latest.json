@@ -1,11 +1,11 @@
 {
-  "version": "1.0.5",
-  "notes": "Busca ignora acento e maiúscula (pé de moça) e aceita palavras separadas",
-  "pub_date": "2026-12-08T00:55:54.139Z",
+  "version": "1.0.6",
+  "notes": "Botão Abrir maço/garrafa e aviso quando acaba o solto; comanda: diminuir, aumentar ou tirar item já lançado",
+  "pub_date": "2026-12-08T01:12:15.775Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSOFR1TWFjK1k2OENUY0hmNWhvY1dYbXJpNWxJVHFjOU0zVk51RjdDN1lQL3JFTkVQSTdQMXNQQk0vWDhKTWs1VXRrNHlTckRHQlFGTCtUc0tsbkZmNWlybk0xUWM0YUF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjkxMzUyCWZpbGU6QmFsY2FvIENlcnRvIFBEVl8xLjAuNV94NjQtc2V0dXAuZXhlCXZlcnNpb246MS4wLjUKYksvMU5Gdnp4QlQ4dTMrNTU4KzVmUlk3NHZvRSt5UitoZWRJcHAxdlVQdHBYNXl2T2JlTzhpeXR3OEhUSFI1TTVPQU81OENJcjd1d3hBMHdBYXpjQXc9PQo=",
-      "url": "https://balcao-certo-web-two.vercel.app/pdv/Balcao-Certo-PDV_1.0.5_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSOFR1TWFjK1k2OE1kYVhMNUhwM2Z1c28zWDY3Vk1LNzJuaUlUamtQT1ZjRVV0UVlEUjdzVFg3aXNKN3ZhU2hDcmd3a2tYa3FzWWFxREV1SkRwM3ZNTTd6TGFQS2YyVEFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjkyMzM0CWZpbGU6QmFsY2FvIENlcnRvIFBEVl8xLjAuNl94NjQtc2V0dXAuZXhlCXZlcnNpb246MS4wLjYKeVViQTIxcEROVE5OZXZzbkx0Vk96MWFCRGZxYVNJN3FHUGttRlgyUFRObEs4Mk8zZkQ3R1M0VUNvUmY0SFFNWGMwUmc5bG9aV0lrdmxvM3QraCtOQ1E9PQo=",
+      "url": "https://balcao-certo-web-two.vercel.app/pdv/Balcao-Certo-PDV_1.0.6_x64-setup.exe"
     }
   }
 }

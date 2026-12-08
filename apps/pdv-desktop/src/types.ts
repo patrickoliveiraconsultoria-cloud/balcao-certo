@@ -70,6 +70,7 @@ export interface TodayDashboard {
 }
 
 export interface SaleItemDetail {
+  productId: string;
   productName: string;
   quantity: number;
   unitPrice: number;
@@ -138,4 +139,30 @@ export interface CloseRegisterResult {
   periodStart: string;
   periodEnd: string;
   lines: CashClosingLineResult[];
+}
+
+/** Produto fechado que vira soltos/ml ao abrir (maço → cigarro solto, garrafa → ml). */
+export interface OpenablePack {
+  productId: string;
+  name: string;
+  stockQty: number;
+  childId: string;
+  childName: string;
+  childQty: number;
+  childStock: number;
+}
+
+/** Na hora de lançar: faltou solto/ml no sistema e dá pra abrir um destes. */
+export interface OpenNeeded {
+  childName: string;
+  needed: number;
+  available: number;
+  sources: OpenablePack[];
+}
+
+export interface OpenResult {
+  productName: string;
+  childName: string;
+  added: number;
+  leftoverBefore: number | null;
 }

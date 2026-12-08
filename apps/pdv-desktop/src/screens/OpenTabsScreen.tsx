@@ -4,6 +4,7 @@ import { PaymentPanel } from "../components/PaymentPanel";
 import { useToast } from "../components/Toast";
 import type { CustomerSummary, PaymentInput, Product, SaleItemDetail, SaleSummary } from "../types";
 import { brl } from "../format";
+import { IconClose } from "../components/Icons";
 
 interface OpenSale {
   id: string;
@@ -94,6 +95,21 @@ export function OpenTabsScreen() {
     setQuery("");
     setResults([]);
     setHighlightedIndex(0);
+    await Promise.all([refresh(), loadItems(selected.id)]);
+  }
+
+  // Corrigir item já lançado: muda a quantidade (0 = tirar da comanda).
+  async function setItemQuantity(it: SaleItemDetail, quantity: number) {
+    if (!selected || !Number.isFinite(quantity) || quantity < 0 || quantity === it.quantity) return;
+    if (quantity === 0 && !window.confirm(`Tirar ${it.productName} da comanda?`)) return;
+    try {
+      await invoke("set_sale_item_quantity", { saleId: selected.id, productId: it.productId, quantity });
+      setPayments([]);
+      setFiadoCustomer(null);
+      toast(quantity === 0 ? `${it.productName} tirado da comanda` : `${it.productName}: quantidade ${quantity}`, "success");
+    } catch (err) {
+      toast(typeof err === "string" ? err : "Erro ao corrigir item", "error");
+    }
     await Promise.all([refresh(), loadItems(selected.id)]);
   }
 
@@ -197,22 +213,67 @@ export function OpenTabsScreen() {
                     <th>Qtd</th>
                     <th>Unitário</th>
                     <th>Total</th>
+                    <th></th>
                   </tr>
                 </thead>
                 <tbody>
                   {items.length === 0 && (
                     <tr>
-                      <td colSpan={4} style={{ textAlign: "center", color: "var(--text-muted)", padding: 24 }}>
+                      <td colSpan={5} style={{ textAlign: "center", color: "var(--text-muted)", padding: 24 }}>
                         Nenhum item lançado ainda.
                       </td>
                     </tr>
                   )}
-                  {items.map((it, i) => (
-                    <tr key={i}>
+                  {items.map((it) => (
+                    <tr key={it.productId}>
                       <td>{it.productName}</td>
-                      <td>{it.quantity}</td>
+                      <td>
+                        <div className="row" style={{ gap: 4, alignItems: "center", flexWrap: "nowrap" }}>
+                          <button
+                            className="btn-ghost"
+                            aria-label={`Diminuir ${it.productName}`}
+                            title="Diminuir 1"
+                            onClick={() => setItemQuantity(it, Math.max(0, it.quantity - 1))}
+                            style={{ padding: "4px 10px" }}
+                          >
+                            −
+                          </button>
+                          <input
+                            key={`${it.productId}-${it.quantity}`}
+                            type="number"
+                            min={0}
+                            step={1}
+                            defaultValue={it.quantity}
+                            aria-label={`Quantidade de ${it.productName}`}
+                            onBlur={(e) => setItemQuantity(it, Number(e.target.value.replace(",", ".")))}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                            }}
+                            style={{ width: 60, textAlign: "center" }}
+                          />
+                          <button
+                            className="btn-ghost"
+                            aria-label={`Aumentar ${it.productName}`}
+                            title="Aumentar 1"
+                            onClick={() => setItemQuantity(it, it.quantity + 1)}
+                            style={{ padding: "4px 10px" }}
+                          >
+                            +
+                          </button>
+                        </div>
+                      </td>
                       <td>{brl(it.unitPrice)}</td>
                       <td style={{ fontWeight: 600 }}>{brl(it.total)}</td>
+                      <td>
+                        <button
+                          className="btn-ghost"
+                          onClick={() => setItemQuantity(it, 0)}
+                          aria-label={`Tirar ${it.productName} da comanda`}
+                          title="Tirar da comanda"
+                        >
+                          <IconClose />
+                        </button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>

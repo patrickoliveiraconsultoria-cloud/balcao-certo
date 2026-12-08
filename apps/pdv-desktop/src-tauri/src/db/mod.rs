@@ -64,6 +64,11 @@ fn run_migrations(conn: &Connection) -> rusqlite::Result<()> {
         "ALTER TABLE cash_closing ADD COLUMN note TEXT",
         // Estoque vindo da nuvem (contagens, compras, outros caixas). NULL = servidor antigo.
         "ALTER TABLE product ADD COLUMN stock_server REAL",
+        // "Abrir": o fechado vira N do produto solto (maço → 20 soltos, garrafa → 1000 ml).
+        "ALTER TABLE product ADD COLUMN pack_child_product_id TEXT",
+        "ALTER TABLE product ADD COLUMN pack_child_qty REAL",
+        // Produto interno (ex.: garrafa aberta em ml): não aparece na busca de venda.
+        "ALTER TABLE product ADD COLUMN pdv_hidden INTEGER NOT NULL DEFAULT 0",
     ];
     for sql in migrations {
         if let Err(err) = conn.execute(sql, []) {

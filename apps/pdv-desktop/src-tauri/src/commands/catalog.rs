@@ -27,7 +27,7 @@ const PRICE_WITH_PROMOTION_SQL: &str = "
 /// Estoque mostrado no PDV: o que a nuvem disse no último pull (já com contagens,
 /// compras e vendas de outros caixas) mais as movimentações deste caixa que ainda
 /// não subiram. Sem número da nuvem (servidor antigo), soma o ledger local inteiro.
-const STOCK_QTY_SQL: &str = "
+pub(crate) const STOCK_QTY_SQL: &str = "
   CASE WHEN p.stock_server IS NULL
     THEN COALESCE((SELECT SUM(quantity) FROM stock_movement WHERE product_id = p.id), 0)
     ELSE p.stock_server + COALESCE((
@@ -45,7 +45,11 @@ fn now_param() -> String {
 /// falls back to a name search — a single input field in the UI serves
 /// both the scanner and manual typing.
 #[tauri::command]
-pub fn search_products(state: State<AppState>, query: String) -> Result<Vec<Product>, String> {
+pub fn search_products(
+    state: State<AppState>,
+    query: String,
+    include_hidden: Option<bool>,
+) -> Result<Vec<Product>, String> {
     let conn = state.db.lock().map_err(|e| e.to_string())?;
     let now = now_param();
 
@@ -53,7 +57,7 @@ pub fn search_products(state: State<AppState>, query: String) -> Result<Vec<Prod
         "SELECT p.id, p.sku, p.name, p.unit, p.cost_avg, {} AS price_sale, p.is_combo,
                 {} AS stock_qty
          FROM product p
-         WHERE p.active = 1 AND (
+         WHERE p.active = 1 AND (?3 = 1 OR p.pdv_hidden = 0) AND (
            p.id IN (SELECT product_id FROM product_barcode WHERE barcode = ?1)
            OR words_match(p.name, ?1)
            OR p.sku LIKE '%' || ?1 || '%'
@@ -66,7 +70,7 @@ pub fn search_products(state: State<AppState>, query: String) -> Result<Vec<Prod
     let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
 
     let rows = stmt
-        .query_map(params![query, now], |row| {
+        .query_map(params![query, now, include_hidden.unwrap_or(false) as i64], |row| {
             Ok(Product {
                 id: row.get(0)?,
                 sku: row.get(1)?,
@@ -133,7 +137,7 @@ pub fn list_quick_products(state: State<AppState>) -> Result<Vec<Product>, Strin
            FROM stock_movement WHERE type = 'SALE_OUT'
            GROUP BY product_id
          ) sales ON sales.product_id = p.id
-         WHERE p.active = 1
+         WHERE p.active = 1 AND p.pdv_hidden = 0
          ORDER BY COALESCE(sales.sold, 0) DESC, p.name
          LIMIT 60",
         PRICE_WITH_PROMOTION_SQL.replace("?NOW", "?1"),

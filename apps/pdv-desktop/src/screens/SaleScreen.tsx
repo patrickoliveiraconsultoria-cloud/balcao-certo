@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import { PaymentPanel } from "../components/PaymentPanel";
 import { ReceiptModal, type ReceiptData } from "../components/Receipt";
 import { useToast } from "../components/Toast";
-import type { CartLine, CustomerSummary, PaymentInput, Product, SaleSummary, UserSession } from "../types";
+import type { CartLine, CustomerSummary, OpenNeeded, OpenResult, PaymentInput, Product, SaleSummary, UserSession } from "../types";
 import { brl } from "../format";
 import { IconCheck, IconClose } from "../components/Icons";
+import { OpenPackModal, openedMessage } from "../components/OpenPackModal";
 
 export function SaleScreen({ session }: { session: UserSession }) {
   const [query, setQuery] = useState("");
@@ -15,6 +16,10 @@ export function SaleScreen({ session }: { session: UserSession }) {
   const [pendingProduct, setPendingProduct] = useState<Product | null>(null);
   const [pendingQty, setPendingQty] = useState("1");
   const pendingQtyRef = useRef<HTMLInputElement>(null);
+  // "Abrir": janela do botão e o aviso "acabou o solto — abriu um maço?" na hora de lançar.
+  const [showOpen, setShowOpen] = useState(false);
+  const [openPrompt, setOpenPrompt] = useState<{ product: Product; qty: number; need: OpenNeeded } | null>(null);
+  const [openBusy, setOpenBusy] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [quickProducts, setQuickProducts] = useState<Product[]>([]);
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -161,8 +166,34 @@ export function SaleScreen({ session }: { session: UserSession }) {
       pendingQtyRef.current?.select();
       return;
     }
-    addToCart(pendingProduct, qty);
+    const product = pendingProduct;
     setPendingProduct(null);
+    // Falta solto (ou ml na garrafa aberta) e há fechado configurado? Pergunta se abriu um.
+    const inCart = cart.find((l) => l.product.id === product.id)?.quantity ?? 0;
+    invoke<OpenNeeded[]>("open_needed", { productId: product.id, quantity: inCart + qty })
+      .then((needs) => {
+        if (needs.length > 0) setOpenPrompt({ product, qty, need: needs[0] });
+        else addToCart(product, qty);
+      })
+      .catch(() => addToCart(product, qty));
+  }
+
+  async function answerOpenPrompt(sourceId: string | null) {
+    if (!openPrompt) return;
+    const { product, qty } = openPrompt;
+    if (sourceId) {
+      setOpenBusy(true);
+      try {
+        const r = await invoke<OpenResult>("open_package", { productId: sourceId, employeeName: session.name });
+        toast(openedMessage(r), "success");
+      } catch (err) {
+        toast(String(err), "error");
+      } finally {
+        setOpenBusy(false);
+      }
+    }
+    setOpenPrompt(null);
+    addToCart(product, qty);
   }
 
   function cancelPending() {
@@ -264,6 +295,15 @@ export function SaleScreen({ session }: { session: UserSession }) {
   return (
     <>
       {showReceipt && lastSale && <ReceiptModal sale={lastSale} onClose={() => setShowReceipt(false)} />}
+      {showOpen && (
+        <OpenPackModal
+          session={session}
+          onClose={() => {
+            setShowOpen(false);
+            inputRef.current?.focus();
+          }}
+        />
+      )}
       <div style={{ display: "flex", gap: 20, padding: 20 }}>
       <div style={{ flex: 2 }} className="stack">
         <div className="row" style={{ gap: 8, alignItems: "flex-start" }}>
@@ -315,7 +355,53 @@ export function SaleScreen({ session }: { session: UserSession }) {
               </div>
             )}
           </div>
+          <button
+            className="btn-ghost"
+            onClick={() => setShowOpen(true)}
+            title="Abriu um maço, pacote ou garrafa? Registre aqui"
+            style={{ padding: "14px 14px", whiteSpace: "nowrap" }}
+          >
+            Abrir maço/garrafa
+          </button>
         </div>
+
+        {openPrompt && (
+          <div
+            className="card"
+            role="dialog"
+            aria-label="Abrir fechado"
+            style={{ border: "2px solid var(--brand-accent)", display: "flex", flexDirection: "column", gap: 10 }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                answerOpenPrompt(null);
+              }
+            }}
+          >
+            <div style={{ fontWeight: 700, fontSize: "1.1rem" }}>
+              {openPrompt.need.childName.endsWith("(ml)")
+                ? `A garrafa aberta de ${openPrompt.need.childName.replace(/ — ABERTA \(ml\)$/, "")} está no fim (${Math.max(0, Math.round(openPrompt.need.available))} ml no sistema).`
+                : `Acabou o ${openPrompt.need.childName} no sistema (${Math.max(0, openPrompt.need.available)} no estoque).`}{" "}
+              Abriu {openPrompt.need.childName.endsWith("(ml)") ? "uma garrafa nova" : "um fechado"} agora?
+            </div>
+            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+              {openPrompt.need.sources.map((src, i) => (
+                <button
+                  key={src.productId}
+                  className="btn-primary"
+                  autoFocus={i === 0}
+                  disabled={openBusy}
+                  onClick={() => answerOpenPrompt(src.productId)}
+                >
+                  Sim, abri 1 {src.name} (+{src.childQty})
+                </button>
+              ))}
+              <button className="btn-ghost" disabled={openBusy} onClick={() => answerOpenPrompt(null)}>
+                Não, só lançar <span className="shortcut">Esc</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {pendingProduct && (
           <div

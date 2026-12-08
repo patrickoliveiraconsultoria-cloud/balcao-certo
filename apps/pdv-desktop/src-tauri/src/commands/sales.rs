@@ -350,6 +350,47 @@ pub fn add_item_to_sale(state: State<AppState>, sale_id: String, item: CartItemI
     tx.commit().map_err(|e| e.to_string())
 }
 
+/// Muda a quantidade de um produto numa comanda aberta (0 = tirar). O que já
+/// foi lançado não é apagado (pode até já ter subido pra nuvem): entra uma
+/// linha de acerto com a diferença — negativa devolve ao estoque, igual ao
+/// lançamento normal ao contrário (inclusive os componentes de combo/dose).
+#[tauri::command]
+pub fn set_sale_item_quantity(state: State<AppState>, sale_id: String, product_id: String, quantity: f64) -> Result<(), String> {
+    let mut conn = state.db.lock().map_err(|e| e.to_string())?;
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    ensure_open(&tx, &sale_id)?;
+    set_quantity_in_tx(&tx, &sale_id, &product_id, quantity)?;
+    tx.commit().map_err(|e| e.to_string())
+}
+
+fn set_quantity_in_tx(tx: &Transaction, sale_id: &str, product_id: &str, quantity: f64) -> Result<(), String> {
+    if !quantity.is_finite() || quantity < 0.0 {
+        return Err("Quantidade inválida".to_string());
+    }
+    let (current, discount, unit_price): (f64, f64, Option<f64>) = tx
+        .query_row(
+            "SELECT COALESCE(SUM(quantity), 0), COALESCE(SUM(discount), 0),
+                    (SELECT unit_price FROM sale_item WHERE sale_id = ?1 AND product_id = ?2 AND quantity > 0 ORDER BY rowid DESC LIMIT 1)
+             FROM sale_item WHERE sale_id = ?1 AND product_id = ?2",
+            params![sale_id, product_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .map_err(|e| e.to_string())?;
+    let unit_price = unit_price.ok_or("Esse produto não está na comanda")?;
+    let delta = quantity - current;
+    if delta.abs() < 1e-9 {
+        return Ok(());
+    }
+    // Tirando tudo, devolve também o desconto que havia, pra linha somar zero.
+    let discount = if quantity == 0.0 { -discount } else { 0.0 };
+    insert_sale_item(
+        tx,
+        sale_id,
+        &CartItemInput { product_id: product_id.to_string(), quantity: delta, unit_price, discount },
+    )?;
+    Ok(())
+}
+
 /// Fechar sem pagamento (ou pagando menos) deixava o caixa sem saber como
 /// o dinheiro entrou — diferença garantida no fechamento.
 fn validate_payments(total: f64, payments: &[PaymentInput], customer_id: Option<&str>) -> Result<(), String> {
@@ -417,6 +458,7 @@ pub fn get_today_sales(state: State<AppState>) -> Result<TodaySummary, String> {
 #[derive(Debug, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct SaleItemDetail {
+    pub product_id: String,
     pub product_name: String,
     pub quantity: f64,
     pub unit_price: f64,
@@ -433,14 +475,27 @@ pub fn get_sale_items(state: State<AppState>, sale_id: String) -> Result<Vec<Sal
 fn sale_items(conn: &Connection, sale_id: &str) -> Result<Vec<SaleItemDetail>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT COALESCE(p.name, '(produto removido)'), si.quantity, si.unit_price, si.total
+            // Um produto por linha: tirar/diminuir item da comanda grava uma linha
+            // de estorno (quantidade negativa), então soma tudo do mesmo produto.
+            "SELECT si.product_id, COALESCE(p.name, '(produto removido)'), SUM(si.quantity),
+                    (SELECT x.unit_price FROM sale_item x WHERE x.sale_id = si.sale_id AND x.product_id = si.product_id AND x.quantity > 0 ORDER BY x.rowid DESC LIMIT 1),
+                    SUM(si.total)
              FROM sale_item si LEFT JOIN product p ON p.id = si.product_id
-             WHERE si.sale_id = ?1 ORDER BY si.rowid",
+             WHERE si.sale_id = ?1
+             GROUP BY si.product_id
+             HAVING ABS(SUM(si.quantity)) > 0.0000001
+             ORDER BY MIN(si.rowid)",
         )
         .map_err(|e| e.to_string())?;
     let rows = stmt
         .query_map(params![sale_id], |r| {
-            Ok(SaleItemDetail { product_name: r.get(0)?, quantity: r.get(1)?, unit_price: r.get(2)?, total: r.get(3)? })
+            Ok(SaleItemDetail {
+                product_id: r.get(0)?,
+                product_name: r.get(1)?,
+                quantity: r.get(2)?,
+                unit_price: r.get::<_, Option<f64>>(3)?.unwrap_or(0.0),
+                total: r.get(4)?,
+            })
         })
         .map_err(|e| e.to_string())?;
     rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
@@ -537,6 +592,33 @@ mod tests {
 
     fn payment(method: &str, amount: f64) -> PaymentInput {
         serde_json::from_value(json!({ "method": method, "amount": amount })).unwrap()
+    }
+
+    #[test]
+    fn comanda_item_can_be_reduced_or_removed() {
+        let mut conn = crate::db::open(std::path::PathBuf::from(":memory:")).unwrap();
+        conn.execute_batch(
+            "INSERT INTO product (id, name, cost_avg, price_sale, updated_at) VALUES ('boa', 'BOA 350ML', 3, 5, 'x');
+             INSERT INTO sale (id, status, type, tab_label, opened_at) VALUES ('s', 'open', 'comanda', 'Mesa 1', 'x');",
+        )
+        .unwrap();
+        let tx = conn.transaction().unwrap();
+        let item = CartItemInput { product_id: "boa".into(), quantity: 3.0, unit_price: 5.0, discount: 0.0 };
+        insert_sale_item(&tx, "s", &item).unwrap();
+        set_quantity_in_tx(&tx, "s", "boa", 1.0).unwrap();
+        tx.commit().unwrap();
+        let items = sale_items(&conn, "s").unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!((items[0].quantity, items[0].unit_price, items[0].total), (1.0, 5.0, 5.0));
+        let stock: f64 = conn.query_row("SELECT SUM(quantity) FROM stock_movement WHERE product_id = 'boa'", [], |r| r.get(0)).unwrap();
+        assert_eq!(stock, -1.0);
+
+        let tx = conn.transaction().unwrap();
+        set_quantity_in_tx(&tx, "s", "boa", 0.0).unwrap();
+        tx.commit().unwrap();
+        assert!(sale_items(&conn, "s").unwrap().is_empty());
+        let total: f64 = conn.query_row("SELECT SUM(total) FROM sale_item WHERE sale_id = 's'", [], |r| r.get(0)).unwrap();
+        assert_eq!(total, 0.0);
     }
 
     #[test]

@@ -9,7 +9,7 @@ export function StockScreen() {
 
   async function handleSearch(value: string) {
     setQuery(value);
-    setResults(value.trim().length >= 1 ? await invoke<Product[]>("search_products", { query: value }) : []);
+    setResults(value.trim().length >= 1 ? await invoke<Product[]>("search_products", { query: value, includeHidden: true }) : []);
   }
 
   return (
