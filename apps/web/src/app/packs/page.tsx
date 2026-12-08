@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { ErrorState, Skeleton } from "@/components/ui/States";
 import {
+  adjustStock,
   applyPacks,
   getBottleReport,
   getPackSetup,
@@ -33,6 +34,24 @@ export default function PacksPage() {
   const [loose, setLoose] = useState<LooseDraft>({});
   const [doses, setDoses] = useState<DoseDraft>({});
   const [manual, setManual] = useState({ productId: "", childId: "", qty: "20" });
+  const [openedDraft, setOpenedDraft] = useState<Record<string, string>>({});
+
+  function saveOpened(productId: string, name: string) {
+    const raw = openedDraft[productId];
+    const qty = raw === undefined ? NaN : n(raw);
+    if (!Number.isFinite(qty) || qty < 0) {
+      setError("Digite quanto tem aberto (0 ou mais).");
+      return;
+    }
+    run(async () => {
+      await adjustStock(productId, { newQty: qty, reason: "Já estava aberto: informado no painel (Abrir e doses)" });
+      setOpenedDraft((d) => {
+        const { [productId]: _, ...rest } = d;
+        return rest;
+      });
+      return getPackSetup();
+    }, `${name}: agora o sistema sabe que tem ${qty.toLocaleString("pt-BR")} aberto.`);
+  }
 
   const fill = useCallback((s: PackSetup) => {
     setSetup(s);
@@ -349,6 +368,70 @@ export default function PacksPage() {
               </div>
             )}
           </section>
+
+          {/* 2b. O que já está aberto hoje */}
+          {setup.opened && setup.opened.length > 0 && (
+            <section className="card space-y-3 p-5">
+              <h2 className="section-title">Já tem aberto agora?</h2>
+              <p className="text-sm text-zinc-600">
+                Garrafa, maço ou palheiro que já estava aberto antes de começar a usar o &quot;Abrir&quot;: informe uma vez
+                quanto tem (unidades soltas ou ml que sobram na garrafa — pode ser no olho: meia garrafa de 1 L = 500). Daí
+                em diante o caixa desconta sozinho.
+              </p>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b text-left text-zinc-500">
+                      <th className="py-2 pr-3">Aberto</th>
+                      <th className="py-2 pr-3 text-right">Sistema diz</th>
+                      <th className="py-2 pr-3">Tem agora</th>
+                      <th className="py-2"></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {setup.opened.map((o) => {
+                      const name = o.name.replace(/ — ABERTA \(ml\)$/, " (garrafa aberta)");
+                      const unit = o.isBottle ? "ml" : "un";
+                      return (
+                        <tr key={o.productId} className="border-b last:border-0">
+                          <td className="py-2 pr-3">{name}</td>
+                          <td className="py-2 pr-3 text-right tabular-nums">
+                            {o.stock.toLocaleString("pt-BR")} {unit}
+                          </td>
+                          <td className="py-2 pr-3">
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="number"
+                                min={0}
+                                inputMode="decimal"
+                                className="w-28 rounded border px-2 py-2 text-sm"
+                                aria-label={`Quanto tem aberto de ${name}`}
+                                value={openedDraft[o.productId] ?? ""}
+                                placeholder={o.isBottle && o.fullQty ? `até ${o.fullQty}` : "0"}
+                                onChange={(e) => setOpenedDraft((d) => ({ ...d, [o.productId]: e.target.value }))}
+                                onKeyDown={(e) => e.key === "Enter" && saveOpened(o.productId, name)}
+                              />
+                              <span className="text-zinc-500">{unit}</span>
+                            </div>
+                          </td>
+                          <td className="py-2 text-right">
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              disabled={saving || openedDraft[o.productId] === undefined || openedDraft[o.productId] === ""}
+                              onClick={() => saveOpened(o.productId, name)}
+                            >
+                              Salvar
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
 
           {/* 3. Rendimento */}
           <section className="card space-y-3 p-5">

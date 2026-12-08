@@ -22,6 +22,7 @@ import { TerminalsModule } from './terminals/terminals.module.js';
 import { UsersModule } from './users/users.module.js';
 
 import { PacksModule } from './packs/packs.module.js';
+import { AlertsModule } from './alerts/alerts.module.js';
 
 @Module({
   imports: [
@@ -45,6 +46,7 @@ import { PacksModule } from './packs/packs.module.js';
     NotificationsModule,
     MoneyAccountsModule,
     PacksModule,
+    AlertsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

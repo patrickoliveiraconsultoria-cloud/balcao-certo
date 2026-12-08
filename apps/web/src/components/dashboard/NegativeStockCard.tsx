@@ -2,6 +2,7 @@
 
 import { AlertPanel } from "@/components/ui/AlertPanel";
 import type { NegativeStockItem } from "@/lib/dashboard";
+import { DismissButton } from "./DismissButton";
 
 const qty = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
 const day = (iso: string | null) =>
@@ -12,7 +13,18 @@ const day = (iso: string | null) =>
  * venda (decisão de arquitetura) — este alerta aponta o que conferir na
  * prateleira e ajustar. Sem itens, não aparece.
  */
-export function NegativeStockCard({ items, days }: { items: NegativeStockItem[] | null; days: number }) {
+/** Chave do aviso: muda se o estoque mudar, e aí o aviso volta. */
+export const negativeStockKey = (p: NegativeStockItem) => `neg:${p.id}:${p.stock}`;
+
+export function NegativeStockCard({
+  items,
+  days,
+  onDismiss,
+}: {
+  items: NegativeStockItem[] | null;
+  days: number;
+  onDismiss?: (key: string) => Promise<void>;
+}) {
   if (!items || items.length === 0) return null;
 
   return (
@@ -32,7 +44,8 @@ export function NegativeStockCard({ items, days }: { items: NegativeStockItem[] 
               <th className="py-1.5 pr-3 text-right">Vendido ({days}d)</th>
               <th className="py-1.5 pr-3">Última venda</th>
               <th className="py-1.5 pr-3">Última compra</th>
-              <th className="py-1.5">Última contagem</th>
+              <th className="py-1.5 pr-3">Última contagem</th>
+              {onDismiss && <th className="py-1.5"></th>}
             </tr>
           </thead>
           <tbody>
@@ -45,7 +58,12 @@ export function NegativeStockCard({ items, days }: { items: NegativeStockItem[] 
                 <td className="py-1.5 pr-3 text-right">{qty(p.soldQty)}</td>
                 <td className="py-1.5 pr-3">{day(p.lastSaleAt)}</td>
                 <td className="py-1.5 pr-3">{day(p.lastPurchaseAt)}</td>
-                <td className="py-1.5">{day(p.lastAdjustAt)}</td>
+                <td className="py-1.5 pr-3">{day(p.lastAdjustAt)}</td>
+                {onDismiss && (
+                  <td className="py-1.5 text-right">
+                    <DismissButton label="Visto" onDismiss={() => onDismiss(negativeStockKey(p))} />
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

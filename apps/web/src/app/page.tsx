@@ -8,7 +8,17 @@ import { CashDiscrepancyCard } from "@/components/dashboard/CashDiscrepancyCard"
 import { IncompleteProductsCard } from "@/components/dashboard/IncompleteProductsCard";
 import { KpiCard } from "@/components/dashboard/KpiCard";
 import { MoneyBalancesCard } from "@/components/dashboard/MoneyBalancesCard";
-import { NegativeStockCard } from "@/components/dashboard/NegativeStockCard";
+import {
+  dismissAlert,
+  getDismissedAlerts,
+  getOpenTabAlerts,
+  getPackChecks,
+  type OpenTabAlert,
+  type PackCheck,
+} from "@/lib/api";
+import { NegativeStockCard, negativeStockKey } from "@/components/dashboard/NegativeStockCard";
+import { OpenTabsCard } from "@/components/dashboard/OpenTabsCard";
+import { PackChecksCard } from "@/components/dashboard/PackChecksCard";
 import { LowStockCard } from "@/components/dashboard/LowStockCard";
 import { PaymentMethodChart } from "@/components/dashboard/PaymentMethodChart";
 import { SalesLineChart } from "@/components/dashboard/SalesLineChart";
@@ -70,6 +80,9 @@ export default function Home() {
   const [discrepancies, setDiscrepancies] = useState<CashDiscrepancy[] | null>(null);
   const [negativeStock, setNegativeStock] = useState<NegativeStockItem[] | null>(null);
   const [incomplete, setIncomplete] = useState<IncompleteProducts | null>(null);
+  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
+  const [openTabs, setOpenTabs] = useState<OpenTabAlert[]>([]);
+  const [packChecks, setPackChecks] = useState<PackCheck[]>([]);
   const [moneyAccounts, setMoneyAccounts] = useState<MoneyAccount[] | null>(null);
   const [ownerSummary, setOwnerSummary] = useState<OwnerSummary | null>(null);
   const [stockValue, setStockValue] = useState<StockValueRow[] | null>(null);
@@ -93,6 +106,9 @@ export default function Home() {
     getCashDiscrepancies(DISCREPANCY_DAYS).then(setDiscrepancies).catch(() => setDiscrepancies(null));
     getNegativeStock(ALERT_DAYS).then(setNegativeStock).catch(() => setNegativeStock(null));
     getIncompleteProducts().then(setIncomplete).catch(() => setIncomplete(null));
+    getDismissedAlerts().then((keys) => setDismissed(new Set(keys))).catch(() => undefined);
+    getOpenTabAlerts().then(setOpenTabs).catch(() => setOpenTabs([]));
+    getPackChecks(14).then(setPackChecks).catch(() => setPackChecks([]));
     getStockValue().then(setStockValue).catch(() => setStockValue(null));
     Promise.all([listMoneyAccounts(), getOwnerSummary()])
       .then(([list, owner]) => {
@@ -122,8 +138,22 @@ export default function Home() {
   const today = todayRaw.charAt(0).toUpperCase() + todayRaw.slice(1);
 
   const alertsLoaded = discrepancies !== null && negativeStock !== null && incomplete !== null;
+  // Avisos marcados como resolvidos somem do Início (para todos da loja).
+  const onDismiss = useCallback(async (key: string) => {
+    await dismissAlert(key);
+    setDismissed((prev) => new Set(prev).add(key));
+  }, []);
+  const visibleDiscrepancies = discrepancies?.filter((c) => !dismissed.has(`cash:${c.id}`)) ?? null;
+  const visibleNegative = negativeStock?.filter((p) => !dismissed.has(negativeStockKey(p))) ?? null;
+  const visibleTabs = openTabs.filter((t) => !dismissed.has(`tab:${t.id}`));
+  const visibleChecks = packChecks.filter((c) => !dismissed.has(`check:${c.id}`));
   const allClear =
-    alertsLoaded && discrepancies.length === 0 && negativeStock.length === 0 && incomplete.totals.products === 0;
+    alertsLoaded &&
+    (visibleDiscrepancies?.length ?? 0) === 0 &&
+    (visibleNegative?.length ?? 0) === 0 &&
+    incomplete.totals.products === 0 &&
+    visibleTabs.length === 0 &&
+    visibleChecks.length === 0;
 
   return (
     <div className="page">
@@ -184,8 +214,10 @@ export default function Home() {
           ) : (
             <>
               <h2 className="section-title">Precisa de atenção</h2>
-              <CashDiscrepancyCard items={discrepancies} days={DISCREPANCY_DAYS} />
-              <NegativeStockCard items={negativeStock} days={ALERT_DAYS} />
+              <CashDiscrepancyCard items={visibleDiscrepancies} days={DISCREPANCY_DAYS} onDismiss={onDismiss} />
+              <OpenTabsCard items={visibleTabs} onDismiss={onDismiss} />
+              <PackChecksCard items={visibleChecks} onDismiss={onDismiss} />
+              <NegativeStockCard items={visibleNegative} days={ALERT_DAYS} onDismiss={onDismiss} />
               <IncompleteProductsCard
                 data={incomplete}
                 onChanged={() => getIncompleteProducts().then(setIncomplete).catch(() => undefined)}

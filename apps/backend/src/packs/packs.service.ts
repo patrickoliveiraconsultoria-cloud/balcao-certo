@@ -24,9 +24,10 @@ export class PacksService {
   /** Tela "Abrir e doses": o que já está configurado e as sugestões pelos nomes. */
   async setup(storeId: string) {
     const { rows } = await this.pool.query<
-      CatalogItem & { packChildProductId: string | null; packChildQty: number | null; unit: string }
+      CatalogItem & { packChildProductId: string | null; packChildQty: number | null; unit: string; stock: number }
     >(
       `SELECT p.id, p.name, c.name AS "categoryName", p.is_combo AS "isCombo", p.pdv_hidden AS "pdvHidden", p.unit,
+              p.stock_qty_cached::float8 AS stock,
               p.pack_child_product_id AS "packChildProductId", p.pack_child_qty::float8 AS "packChildQty"
        FROM product p LEFT JOIN product_category c ON c.id = p.category_id
        WHERE p.store_id = $1 AND p.active AND p.deleted_at IS NULL
@@ -72,9 +73,24 @@ export class PacksService {
       .filter((s) => s.candidates.length > 0);
     const doseSuggestions = suggestDoses(catalog).filter((d) => !configuredDoses.has(d.doseId));
 
+    // O que já vira solto/ml ao abrir: para informar o que já está aberto hoje.
+    const openedIds = [...new Set(rows.filter((r) => r.packChildProductId).map((r) => r.packChildProductId!))];
+    const opened = openedIds
+      .map((id) => byId.get(id))
+      .filter((r): r is NonNullable<typeof r> => !!r)
+      .map((r) => ({
+        productId: r.id,
+        name: r.name,
+        isBottle: r.pdvHidden && r.unit === 'ml',
+        stock: r.stock,
+        fullQty: bottleOfOpen.get(r.id)?.packChildQty ?? null,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+
     return {
       packs,
       doses,
+      opened,
       suggestions: { loose: looseSuggestions, doses: doseSuggestions },
       products: catalog.map((r) => ({ id: r.id, name: r.name })),
     };
@@ -242,6 +258,48 @@ export class PacksService {
        GROUP BY o.id
        ORDER BY abs(COALESCE(-sum(m.quantity) FILTER (WHERE m.type = 'OPEN_DIFF'), 0)) DESC, o.name`,
       [storeId, from ?? null, to ?? null, OPEN_SUFFIX],
+    );
+    return rows;
+  }
+
+  /**
+   * Conferências feitas no caixa ("ainda tenho aberto"): o operador viu na
+   * prateleira um número diferente do sistema. Junto vai a análise: quanto foi
+   * vendido desde a última abertura daquele solto/garrafa, pra ajudar a achar
+   * onde está a falha (venda não lançada, dose maior, item lançado errado, perda).
+   */
+  async checks(storeId: string, days = 30) {
+    const { rows } = await this.pool.query<{
+      id: string;
+      productId: string;
+      name: string;
+      isBottle: boolean;
+      delta: number;
+      reason: string | null;
+      at: string;
+      openedAt: string | null;
+      soldSince: number;
+      openedQty: number | null;
+    }>(
+      `SELECT m.id, m.product_id AS "productId", replace(p.name, $3, '') AS name,
+              (p.pdv_hidden AND p.unit = 'ml') AS "isBottle",
+              m.quantity::float8 AS delta, m.reason, m.created_at_client AS at,
+              op.at AS "openedAt", op.qty AS "openedQty",
+              COALESCE((SELECT -sum(s.quantity) FROM stock_movement s
+                         WHERE s.product_id = m.product_id AND s.type IN ('SALE_OUT', 'COMBO_COMPONENT_OUT')
+                           AND s.created_at_client >= COALESCE(op.at, m.created_at_client - interval '1 day')
+                           AND s.created_at_client < m.created_at_client), 0)::float8 AS "soldSince"
+       FROM stock_movement m
+       JOIN product p ON p.id = m.product_id
+       LEFT JOIN LATERAL (
+         SELECT o.created_at_client AS at, o.quantity::float8 AS qty FROM stock_movement o
+         WHERE o.product_id = m.product_id AND o.type = 'OPEN_IN' AND o.created_at_client < m.created_at_client
+         ORDER BY o.created_at_client DESC LIMIT 1
+       ) op ON true
+       WHERE p.store_id = $1 AND m.reference_type = 'pdv_check'
+         AND m.created_at_client >= now() - ($2::int || ' days')::interval
+       ORDER BY m.created_at_client DESC`,
+      [storeId, days, OPEN_SUFFIX],
     );
     return rows;
   }

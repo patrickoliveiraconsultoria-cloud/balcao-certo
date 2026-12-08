@@ -4,6 +4,7 @@ import { AlertPanel } from "@/components/ui/AlertPanel";
 import { PAYMENT_METHOD_LABEL } from "@/lib/chartColors";
 import type { CashDiscrepancy } from "@/lib/dashboard";
 import { brl } from "@/lib/format";
+import { DismissButton } from "./DismissButton";
 
 function signed(diff: number) {
   return diff < 0 ? `falta ${brl(Math.abs(diff))}` : `sobra ${brl(diff)}`;
@@ -20,7 +21,15 @@ function who(c: CashDiscrepancy) {
  * dias, com onde foi a diferença, quem abriu/fechou e a justificativa
  * escrita no PDV. Sem quebras, não aparece (o Início mostra "tudo em ordem").
  */
-export function CashDiscrepancyCard({ items, days }: { items: CashDiscrepancy[] | null; days: number }) {
+export function CashDiscrepancyCard({
+  items,
+  days,
+  onDismiss,
+}: {
+  items: CashDiscrepancy[] | null;
+  days: number;
+  onDismiss?: (key: string) => Promise<void>;
+}) {
   if (!items || items.length === 0) return null;
 
   const net = items.reduce((sum, i) => sum + i.totalDifference, 0);
@@ -46,8 +55,11 @@ export function CashDiscrepancyCard({ items, days }: { items: CashDiscrepancy[] 
                   {c.terminalLabel}
                   {by && <span className="font-normal text-muted"> · {by}</span>}
                 </span>
-                <span className="font-semibold tabular-nums" style={{ color: c.totalDifference < 0 ? "var(--danger)" : undefined }}>
-                  {signed(c.totalDifference)}
+                <span className="flex items-center gap-3">
+                  <span className="font-semibold tabular-nums" style={{ color: c.totalDifference < 0 ? "var(--danger)" : undefined }}>
+                    {signed(c.totalDifference)}
+                  </span>
+                  {onDismiss && <DismissButton onDismiss={() => onDismiss(`cash:${c.id}`)} />}
                 </span>
               </div>
               <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-600">

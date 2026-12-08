@@ -672,6 +672,8 @@ export interface PackSetup {
     doses: { doseId: string; doseName: string; ml: number; bottle: { id: string; name: string; volumeMl: number } | null }[];
   };
   products: { id: string; name: string }[];
+  /** Soltos e garrafas abertas (ml) configurados — para informar o que já está aberto. */
+  opened?: { productId: string; name: string; isBottle: boolean; stock: number; fullQty: number | null }[];
 }
 
 export interface ApplyPacksInput {
@@ -687,6 +689,24 @@ export interface BottleReportRow {
   diffMl: number;
   soldMl: number;
   currentMl: number;
+}
+
+export interface PackCheck {
+  id: string;
+  productId: string;
+  name: string;
+  isBottle: boolean;
+  /** Positivo = tinha mais do que o sistema; negativo = tinha menos. */
+  delta: number;
+  reason: string | null;
+  at: string;
+  openedAt: string | null;
+  openedQty: number | null;
+  soldSince: number;
+}
+
+export function getPackChecks(days = 30): Promise<PackCheck[]> {
+  return authedFetch(`/packs/checks?days=${days}`);
 }
 
 export function getPackSetup(): Promise<PackSetup> {
@@ -707,4 +727,27 @@ export function getBottleReport(from?: string, to?: string): Promise<BottleRepor
   if (to) qs.set("to", to);
   const q = qs.toString();
   return authedFetch(`/packs/bottle-report${q ? `?${q}` : ""}`);
+}
+
+// ---- Avisos do Início: marcar como resolvido ----
+
+export function getDismissedAlerts(): Promise<string[]> {
+  return authedFetch("/alerts/dismissed");
+}
+
+export function dismissAlert(key: string): Promise<{ ok: boolean }> {
+  return authedFetch("/alerts/dismiss", { method: "POST", body: JSON.stringify({ key }) });
+}
+
+export interface OpenTabAlert {
+  id: string;
+  tabLabel: string | null;
+  openedAt: string;
+  employeeName: string | null;
+  terminalLabel: string | null;
+  total: number;
+}
+
+export function getOpenTabAlerts(): Promise<OpenTabAlert[]> {
+  return authedFetch("/alerts/open-tabs");
 }
