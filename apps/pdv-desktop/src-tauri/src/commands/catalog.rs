@@ -55,7 +55,7 @@ pub fn search_products(state: State<AppState>, query: String) -> Result<Vec<Prod
          FROM product p
          WHERE p.active = 1 AND (
            p.id IN (SELECT product_id FROM product_barcode WHERE barcode = ?1)
-           OR p.name LIKE '%' || ?1 || '%'
+           OR words_match(p.name, ?1)
            OR p.sku LIKE '%' || ?1 || '%'
          )
          ORDER BY p.name
@@ -93,7 +93,7 @@ pub fn search_customers(state: State<AppState>, query: String) -> Result<Vec<Cus
     let mut stmt = conn
         .prepare(
             "SELECT id, name, balance_cached, employee_user_id FROM customer
-             WHERE name LIKE '%' || ?1 || '%'
+             WHERE words_match(name, ?1)
              ORDER BY employee_user_id IS NOT NULL DESC, name
              LIMIT 30",
         )
