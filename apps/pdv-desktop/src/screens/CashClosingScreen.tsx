@@ -40,6 +40,8 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
   // sem ver esperado nem diferença; "review" = contagem travada, aí sim
   // aparecem o esperado, as diferenças e a justificativa.
   const [stage, setStage] = useState<"count" | "review">("count");
+  // Comandas ainda abertas: o fechamento pede o motivo de ficarem pendentes.
+  const [openTabs, setOpenTabs] = useState<{ id: string; tabLabel: string | null; runningTotal: number }[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const [movementType, setMovementType] = useState<"deposit" | "withdrawal">("deposit");
@@ -54,6 +56,9 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
   const [counterpartAccountId, setCounterpartAccountId] = useState("");
 
   async function refresh(keepCounted = false) {
+    invoke<{ id: string; tabLabel: string | null; runningTotal: number }[]>("list_open_sales")
+      .then(setOpenTabs)
+      .catch(() => setOpenTabs([]));
     try {
       const s = await invoke<CashSummary>("get_cash_summary");
       setSummary(s);
@@ -105,7 +110,8 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
   const totalExpected = rows.reduce((sum, r) => sum + r.expectedAmount, 0);
   const totalCounted = rows.reduce((sum, r) => sum + (parseAmount(r.countedAmount) || 0), 0);
   const hasDifference = allCounted && rows.some((r) => Math.abs(parseAmount(r.countedAmount) - r.expectedAmount) >= 0.005);
-  const canClose = allCounted && (!hasDifference || note.trim().length > 0) && !closing;
+  const needsNote = hasDifference || openTabs.length > 0;
+  const canClose = allCounted && (!needsNote || note.trim().length > 0) && !closing;
 
   async function handleMovementSubmit() {
     const amount = parseAmount(movementAmount);
@@ -462,10 +468,29 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
         )}
       </div>
 
-      {stage === "review" && hasDifference && (
+      {openTabs.length > 0 && (
+        <div className="card stack" style={{ gap: 4, borderColor: "var(--danger)" }} role="alert">
+          <strong>
+            {openTabs.length === 1 ? "1 comanda ainda está aberta" : `${openTabs.length} comandas ainda estão abertas`}
+          </strong>
+          <span>
+            {openTabs.map((t) => `${t.tabLabel ?? "Comanda"} (${brl(t.runningTotal)})`).join(" · ")}
+          </span>
+          <span style={{ fontSize: "0.85rem", color: "var(--text-muted)" }}>
+            Feche ou exclua na tela Comandas. Se o cliente vai pagar depois, ela fica pendente: escreva o motivo abaixo
+            (vai para o painel).
+          </span>
+        </div>
+      )}
+
+      {stage === "review" && needsNote && (
         <div className="card stack" style={{ gap: 6, borderColor: "var(--danger)" }}>
           <label htmlFor="closing-note" style={{ fontWeight: 600 }}>
-            O caixa tem diferença — explique o que aconteceu (obrigatório)
+            {hasDifference && openTabs.length > 0
+              ? "O caixa tem diferença e comanda aberta — explique (obrigatório)"
+              : hasDifference
+                ? "O caixa tem diferença — explique o que aconteceu (obrigatório)"
+                : "Por que a comanda ficou aberta? (obrigatório)"}
           </label>
           <textarea
             id="closing-note"
@@ -493,7 +518,7 @@ export function CashClosingScreen({ session, onClosed }: { session: UserSession 
         </div>
       ) : (
         <button className="btn-primary" onClick={handleClose} disabled={!canClose}>
-          {closing ? "Fechando..." : hasDifference && !note.trim() ? "Escreva a justificativa da diferença" : "Fechar caixa"}
+          {closing ? "Fechando..." : needsNote && !note.trim() ? "Escreva a justificativa" : "Fechar caixa"}
         </button>
       )}
     </div>

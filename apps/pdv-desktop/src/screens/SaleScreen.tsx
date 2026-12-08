@@ -20,6 +20,8 @@ export function SaleScreen({ session }: { session: UserSession }) {
   const [showOpen, setShowOpen] = useState(false);
   const [openPrompt, setOpenPrompt] = useState<{ product: Product; qty: number; need: OpenNeeded } | null>(null);
   const [openBusy, setOpenBusy] = useState(false);
+  // "Ainda tenho aberto": quantos restam de verdade (solto ou ml).
+  const [stillHave, setStillHave] = useState<string | null>(null);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [quickProducts, setQuickProducts] = useState<Product[]>([]);
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -39,6 +41,8 @@ export function SaleScreen({ session }: { session: UserSession }) {
   // Ref além do state: o atalho F10 roda um handler registrado antes do troco
   // ser calculado; lendo da ref ele sempre vê o valor atual.
   const changeDueRef = useRef<number | null>(null);
+  // Pagamento completou o total: finaliza depois que a tela atualizar os pagamentos.
+  const autoFinalizeRef = useRef(false);
   function handleChangeDue(change: number | null) {
     changeDueRef.current = change;
     setChangeDue(change);
@@ -178,6 +182,32 @@ export function SaleScreen({ session }: { session: UserSession }) {
       .catch(() => addToCart(product, qty));
   }
 
+  async function answerStillHave() {
+    if (!openPrompt || stillHave === null) return;
+    const qty = Number(stillHave.replace(",", "."));
+    if (!Number.isFinite(qty) || qty < 0) {
+      toast("Digite quanto ainda tem (0 ou mais).", "error");
+      return;
+    }
+    setOpenBusy(true);
+    try {
+      await invoke("report_open_count", {
+        productId: openPrompt.need.sources[0].childId,
+        quantity: qty,
+        employeeName: session.name,
+      });
+      toast("Anotado: o painel vai mostrar essa diferença para conferir.", "info");
+    } catch (err) {
+      toast(String(err), "error");
+    } finally {
+      setOpenBusy(false);
+    }
+    const { product, qty: saleQty } = openPrompt;
+    setOpenPrompt(null);
+    setStillHave(null);
+    addToCart(product, saleQty);
+  }
+
   async function answerOpenPrompt(sourceId: string | null) {
     if (!openPrompt) return;
     const { product, qty } = openPrompt;
@@ -193,6 +223,7 @@ export function SaleScreen({ session }: { session: UserSession }) {
       }
     }
     setOpenPrompt(null);
+    setStillHave(null);
     addToCart(product, qty);
   }
 
@@ -228,6 +259,13 @@ export function SaleScreen({ session }: { session: UserSession }) {
   function removeLine(productId: string) {
     setCart((prev) => prev.filter((l) => l.product.id !== productId));
   }
+
+  useEffect(() => {
+    if (!autoFinalizeRef.current) return;
+    autoFinalizeRef.current = false;
+    if (canFinalize) finalizeSale();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [payments, fiadoCustomer]);
 
   async function finalizeSale() {
     setMessage(null);
@@ -396,10 +434,38 @@ export function SaleScreen({ session }: { session: UserSession }) {
                   Sim, abri 1 {src.name} (+{src.childQty})
                 </button>
               ))}
+              <button className="btn-ghost" disabled={openBusy} onClick={() => setStillHave(stillHave === null ? "" : null)}>
+                Ainda tenho aberto
+              </button>
               <button className="btn-ghost" disabled={openBusy} onClick={() => answerOpenPrompt(null)}>
                 Não, só lançar <span className="shortcut">Esc</span>
               </button>
             </div>
+            {stillHave !== null && (
+              <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                <label style={{ margin: 0, fontWeight: 600, color: "var(--text)" }}>
+                  Quanto ainda tem, sem contar esta venda?{" "}
+                  <input
+                    type="number"
+                    min={0}
+                    autoFocus
+                    value={stillHave}
+                    onChange={(e) => setStillHave(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        answerStillHave();
+                      }
+                    }}
+                    style={{ width: 90, marginLeft: 6 }}
+                  />{" "}
+                  {openPrompt.need.childName.endsWith("(ml)") ? "ml" : "unidades"}
+                </label>
+                <button className="btn-primary" disabled={openBusy || stillHave === ""} onClick={answerStillHave}>
+                  Confirmar e lançar
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -571,6 +637,9 @@ export function SaleScreen({ session }: { session: UserSession }) {
             fiadoCustomer={fiadoCustomer}
             onFiadoCustomerChange={setFiadoCustomer}
             onChangeDue={handleChangeDue}
+            onPaid={() => {
+              if (saleType === "avulsa") autoFinalizeRef.current = true;
+            }}
           />
         )}
 

@@ -216,6 +216,61 @@ fn open_impl(conn: &mut Connection, product_id: &str, employee_name: Option<&str
     })
 }
 
+/// "Ainda tenho aberto": o sistema dizia que acabou (ou que tinha outro
+/// número), mas na prateleira ainda tem. Acerta o estoque do solto/garrafa
+/// aberta para o que o operador informou e registra a conferência — o painel
+/// mostra essas diferenças em "Conferências no caixa" para investigar.
+#[tauri::command]
+pub fn report_open_count(
+    state: State<AppState>,
+    product_id: String,
+    quantity: f64,
+    employee_name: Option<String>,
+) -> Result<f64, String> {
+    let mut conn = state.db.lock().map_err(|e| e.to_string())?;
+    report_count_impl(&mut conn, &product_id, quantity, employee_name.as_deref())
+}
+
+fn report_count_impl(conn: &mut Connection, product_id: &str, quantity: f64, employee_name: Option<&str>) -> Result<f64, String> {
+    if !quantity.is_finite() || quantity < 0.0 {
+        return Err("Quantidade inválida".to_string());
+    }
+    let system = stock_of(conn, product_id)?;
+    let delta = quantity - system;
+    if delta.abs() < 1e-9 {
+        return Ok(0.0);
+    }
+    let who = employee_name.map(str::trim).filter(|n| !n.is_empty()).unwrap_or("caixa");
+    let fmt = |v: f64| if v.fract() == 0.0 { format!("{v:.0}") } else { format!("{v:.1}") };
+    let reason = format!("Conferido no caixa por {who}: sistema dizia {}, tinha {}", fmt(system), fmt(quantity));
+    let now = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
+    let kind = if delta > 0.0 { "ADJUSTMENT_IN" } else { "ADJUSTMENT_OUT" };
+    let movement_id = Uuid::now_v7();
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    tx.execute(
+        "INSERT INTO stock_movement (id, product_id, type, quantity, reference_type, reference_id, reason, created_at_client)
+         VALUES (?1, ?2, ?3, ?4, 'pdv_check', NULL, ?5, ?6)",
+        params![movement_id.to_string(), product_id, kind, delta, reason, now],
+    )
+    .map_err(|e| e.to_string())?;
+    enqueue(
+        &tx,
+        &OutboxEvent {
+            id: Uuid::now_v7(),
+            aggregate_type: "stock_movement".to_string(),
+            aggregate_id: movement_id,
+            payload: json!({
+                "productId": product_id, "terminalId": null, "type": kind, "quantity": delta,
+                "referenceType": "pdv_check", "referenceId": null, "reason": reason, "createdAtClient": now,
+            }),
+            idempotency_key: format!("{movement_id}:0"),
+        },
+    )
+    .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(delta)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -269,5 +324,9 @@ mod tests {
         assert_eq!(stock_of(&conn, "aberta").unwrap(), 1000.0);
         let events: i64 = conn.query_row("SELECT COUNT(*) FROM outbox_event", [], |r| r.get(0)).unwrap();
         assert_eq!(events, 2 + 2 + 3);
+
+        // Conferência: sistema diz 20 soltos, operador vê 5.
+        assert_eq!(report_count_impl(&mut conn, "solto", 5.0, Some("Ana")).unwrap(), -15.0);
+        assert_eq!(stock_of(&conn, "solto").unwrap(), 5.0);
     }
 }

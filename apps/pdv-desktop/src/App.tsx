@@ -27,6 +27,15 @@ const TABS: { key: Tab; label: string; icon: (p: { className?: string }) => Reac
   { key: "config", label: "Config", icon: IconSettings },
 ];
 
+/** Abas com números da loja (total do dia, formas, mais vendidos): só gerência. */
+const MANAGER_TABS: Tab[] = ["hoje"];
+
+/** Admin/gerente/dono pelo nome do cargo cadastrado no painel. */
+export function isManager(session: UserSession | null) {
+  const role = (session?.roleName ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  return /admin|gerente|dono|propriet|socio|gestor/.test(role);
+}
+
 /** Abas que recebem dinheiro — exigem turno aberto (troco inicial informado). */
 const GATED_TABS: Tab[] = ["venda", "comandas"];
 
@@ -81,7 +90,7 @@ function App() {
       <SyncWarning />
       <header className="app-header">
         <img src={logo} alt={BRAND.name} className="app-logo" />
-        {TABS.map(({ key, label, icon: Icon }) => (
+        {TABS.filter((t) => !MANAGER_TABS.includes(t.key) || isManager(session)).map(({ key, label, icon: Icon }) => (
           <button key={key} className={`tab-btn ${tab === key ? "active" : ""}`} onClick={() => setTab(key)}>
             <Icon className="icon" />
             {label}
@@ -115,7 +124,7 @@ function App() {
             {tab === "comandas" && <OpenTabsScreen />}
             {tab === "vendas" && <SalesHistoryScreen />}
             {tab === "estoque" && <StockScreen />}
-            {tab === "hoje" && <DashboardScreen />}
+            {tab === "hoje" && isManager(session) && <DashboardScreen />}
             {tab === "caixa" && <CashClosingScreen session={session} onClosed={refreshCash} />}
             {tab === "config" && <SettingsScreen />}
           </>

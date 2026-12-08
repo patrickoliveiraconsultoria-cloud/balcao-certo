@@ -1,11 +1,11 @@
 {
-  "version": "1.0.7",
-  "notes": "Corrige envio das vendas para o painel (endereço https) e avisa em vermelho quando há vendas não enviadas",
-  "pub_date": "2026-12-08T01:33:19.681Z",
+  "version": "1.0.8",
+  "notes": "Pagamento: valor já vem selecionado e Enter/F10 finaliza; excluir comanda; fechamento pede motivo de comanda aberta; 'ainda tenho aberto'; aba Hoje só para gerência",
+  "pub_date": "2026-12-08T16:49:44.165Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSOFR1TWFjK1k2OEVDbG1uZXdwc0hOVi9KVkFnbGZ3bzBrN1ZxbGg5Q2RWMDdITi92T3hXN2F1SnNGNUZqS096czR4WlBXZDZ1eHI3bDJWYzZKMjJlT2xQT0lycDBCQlFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjkzNTk4CWZpbGU6QmFsY2FvIENlcnRvIFBEVl8xLjAuN194NjQtc2V0dXAuZXhlCXZlcnNpb246MS4wLjcKQThGWjlEcFRHY1RJQ3RRNGYrQ2o3QUVNMDlUREYvVnB5Ui9yeGtTa2tzZW9YcjJlKytRMjFJTmZmZHdTbjduUEpHZENNSnloNkU3V0ErV0NWclpjQ2c9PQo=",
-      "url": "https://balcao-certo-web-two.vercel.app/pdv/Balcao-Certo-PDV_1.0.7_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSOFR1TWFjK1k2OEE1amJDSVFXcmdEZkhVMXljRUVRY0R5d1JGajNCOGpBcGdSZW5GRmt0Y1V1WjA1VlgxMTYzWjFCNEhjbS9GOWcyZDZFUWlQYmxNdGV5alMwazE4MmdnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NzQ4NTgyCWZpbGU6QmFsY2FvIENlcnRvIFBEVl8xLjAuOF94NjQtc2V0dXAuZXhlCXZlcnNpb246MS4wLjgKSms3RGkxczJXR2pDK1NqcnpZditSWFZOQXpydHRGcFVOVmptdlpPeTNwOXY4YU5ldS9tZFdDNFQrVFZqOFBwZGRnZCtHWTczUUV4dVJnbDhIOGFyQUE9PQo=",
+      "url": "https://balcao-certo-web-two.vercel.app/pdv/Balcao-Certo-PDV_1.0.8_x64-setup.exe"
     }
   }
 }

@@ -353,6 +353,35 @@ pub(crate) fn close_register_in(tx: &Connection, input: &CloseRegisterInput) -> 
     let note = input.note.as_deref().map(str::trim).filter(|n| !n.is_empty()).map(str::to_string);
     require_note_on_difference(&result_lines, note.as_deref())?;
 
+    // Comanda ainda aberta no fechamento: pode ficar pendente (cliente paga
+    // depois), mas o motivo é obrigatório e vai junto pro painel.
+    let open_tabs: Vec<String> = {
+        let mut stmt = tx
+            .prepare(
+                "SELECT COALESCE(s.tab_label, 'Comanda'), COALESCE((SELECT SUM(total) FROM sale_item WHERE sale_id = s.id), 0)
+                 FROM sale s WHERE s.status = 'open' AND s.type = 'comanda' ORDER BY s.opened_at",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| Ok(format!("{} (R$ {:.2})", r.get::<_, String>(0)?, r.get::<_, f64>(1)?).replace('.', ",")))
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        rows
+    };
+    let note = if open_tabs.is_empty() {
+        note
+    } else {
+        let Some(reason) = note else {
+            return Err(format!(
+                "Há {} comanda(s) em aberto: {}. Feche, exclua ou escreva o motivo de ficar pendente.",
+                open_tabs.len(),
+                open_tabs.join(", ")
+            ));
+        };
+        Some(format!("Comandas em aberto: {} — {}", open_tabs.join(", "), reason))
+    };
+
     let closing_id = Uuid::now_v7().to_string();
     let created_at = until.clone();
     tx.execute(

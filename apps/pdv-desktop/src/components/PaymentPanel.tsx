@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AcquirerFeeInfo, CardBrand, CustomerSummary, PaymentInput } from "../types";
 import { IconCard, IconCash, IconClose, IconPix, IconUser } from "./Icons";
 import { brl } from "../format";
@@ -60,6 +60,7 @@ export function PaymentPanel({
   onFiadoCustomerChange,
   shortcutsEnabled = true,
   onChangeDue,
+  onPaid,
 }: {
   total: number;
   payments: PaymentInput[];
@@ -69,6 +70,8 @@ export function PaymentPanel({
   shortcutsEnabled?: boolean;
   /** Troco atual (dinheiro entregue acima do restante) — a tela de venda mostra em destaque depois de finalizar. */
   onChangeDue?: (change: number | null) => void;
+  /** Chamado quando um pagamento lançado completa o total — a tela finaliza sozinha (F2 → Enter e pronto). */
+  onPaid?: () => void;
 }) {
   const [pendingMethod, setPendingMethod] = useState<PaymentInput["method"] | null>(null);
   const [pendingStep, setPendingStep] = useState<PendingStep>(null);
@@ -78,6 +81,9 @@ export function PaymentPanel({
   const [customerQuery, setCustomerQuery] = useState("");
   const [customerResults, setCustomerResults] = useState<CustomerSummary[]>([]);
   const [splitCount, setSplitCount] = useState("");
+  // O valor sugerido já vem selecionado: o operador só digita o que o cliente
+  // deu (ex.: 20 por cima de 15,50), sem pegar o mouse pra apagar.
+  const amountRef = useRef<HTMLInputElement>(null);
 
   const paid = payments.reduce((sum, p) => sum + p.amount, 0);
   const remaining = Math.max(0, total - paid);
@@ -102,6 +108,12 @@ export function PaymentPanel({
   useEffect(() => {
     if (!shortcutsEnabled) return;
     function handler(e: KeyboardEvent) {
+      // Bandeira do cartão pelo número (1 Visa, 2 Master, ...), sem mouse.
+      if (pendingStep === "brand" && /^[1-6]$/.test(e.key)) {
+        e.preventDefault();
+        selectBrand(CARD_BRANDS[Number(e.key) - 1].value);
+        return;
+      }
       const method = PAYMENT_METHODS.find((m) => m.key === e.key);
       if (!method) return;
       e.preventDefault();
@@ -111,6 +123,15 @@ export function PaymentPanel({
     return () => window.removeEventListener("keydown", handler);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shortcutsEnabled, remaining, pendingStep]);
+
+  useEffect(() => {
+    if (pendingStep !== "amount") return;
+    const t = setTimeout(() => {
+      amountRef.current?.focus();
+      amountRef.current?.select();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [pendingStep, pendingMethod]);
 
   function resetPending() {
     setPendingMethod(null);
@@ -128,7 +149,9 @@ export function PaymentPanel({
   }
 
   function addPaymentEntry(payment: PaymentInput) {
-    onPaymentsChange([...payments, payment]);
+    const next = [...payments, payment];
+    onPaymentsChange(next);
+    if (next.reduce((sum, p) => sum + p.amount, 0) + 0.005 >= total) onPaid?.();
   }
 
   // Dinheiro é diferente das outras formas: o valor digitado é o que o
@@ -241,15 +264,26 @@ export function PaymentPanel({
           )}
           <div className="row">
             <input
+              ref={amountRef}
               type="number"
               step="0.01"
               autoFocus
+              onFocus={(e) => e.target.select()}
               value={pendingAmountInput}
               onChange={(e) => {
                 setPendingAmountInput(e.target.value);
                 setPendingAmountError(null);
               }}
-              onKeyDown={(e) => e.key === "Enter" && confirmAmount()}
+              onKeyDown={(e) => {
+                // Enter ou F10 confirmam o valor; se completar o total, a venda finaliza.
+                if (e.key === "Enter" || e.key === "F10") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  confirmAmount();
+                } else if (e.key === "Escape") {
+                  resetPending();
+                }
+              }}
               style={{ width: 120 }}
             />
             <button className="btn-primary" onClick={confirmAmount}>
@@ -269,7 +303,7 @@ export function PaymentPanel({
           <div className="row" style={{ flexWrap: "wrap" }}>
             {CARD_BRANDS.map((b) => (
               <button key={b.value} className="brand-chip" onClick={() => selectBrand(b.value)}>
-                {b.label}
+                {b.label} <span className="shortcut">{CARD_BRANDS.indexOf(b) + 1}</span>
               </button>
             ))}
           </div>

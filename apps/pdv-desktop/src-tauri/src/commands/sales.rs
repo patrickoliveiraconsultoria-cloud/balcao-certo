@@ -363,6 +363,38 @@ pub fn set_sale_item_quantity(state: State<AppState>, sale_id: String, product_i
     tx.commit().map_err(|e| e.to_string())
 }
 
+/// Exclui uma comanda lançada por engano: zera cada item (o estoque volta,
+/// inclusive componentes de combo/dose) e marca a venda como cancelada — ela
+/// some da lista de comandas e não entra nas vendas do painel.
+#[tauri::command]
+pub fn cancel_sale(state: State<AppState>, sale_id: String) -> Result<(), String> {
+    let mut conn = state.db.lock().map_err(|e| e.to_string())?;
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    ensure_open(&tx, &sale_id)?;
+    cancel_in_tx(&tx, &sale_id)?;
+    tx.commit().map_err(|e| e.to_string())
+}
+
+fn cancel_in_tx(tx: &Transaction, sale_id: &str) -> Result<(), String> {
+    let products: Vec<String> = {
+        let mut stmt = tx
+            .prepare("SELECT product_id FROM sale_item WHERE sale_id = ?1 GROUP BY product_id HAVING ABS(SUM(quantity)) > 0.0000001")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![sale_id], |r| r.get(0))
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        rows
+    };
+    for product_id in products {
+        set_quantity_in_tx(tx, sale_id, &product_id, 0.0)?;
+    }
+    tx.execute("UPDATE sale SET status = 'cancelled', closed_at = ?2 WHERE id = ?1", params![sale_id, now_iso()])
+        .map_err(|e| e.to_string())?;
+    requeue_sale_update(tx, sale_id)
+}
+
 fn set_quantity_in_tx(tx: &Transaction, sale_id: &str, product_id: &str, quantity: f64) -> Result<(), String> {
     if !quantity.is_finite() || quantity < 0.0 {
         return Err("Quantidade inválida".to_string());
@@ -619,6 +651,18 @@ mod tests {
         assert!(sale_items(&conn, "s").unwrap().is_empty());
         let total: f64 = conn.query_row("SELECT SUM(total) FROM sale_item WHERE sale_id = 's'", [], |r| r.get(0)).unwrap();
         assert_eq!(total, 0.0);
+
+        // Excluir comanda: devolve tudo e marca cancelada.
+        conn.execute("INSERT INTO sale (id, status, type, tab_label, opened_at) VALUES ('018f0000-0000-7000-8000-000000000001', 'open', 'comanda', 'Mesa 2', 'x')", []).unwrap();
+        let tx = conn.transaction().unwrap();
+        let sid = "018f0000-0000-7000-8000-000000000001";
+        insert_sale_item(&tx, sid, &CartItemInput { product_id: "boa".into(), quantity: 2.0, unit_price: 5.0, discount: 0.0 }).unwrap();
+        cancel_in_tx(&tx, sid).unwrap();
+        tx.commit().unwrap();
+        let status: String = conn.query_row("SELECT status FROM sale WHERE id = ?1", [sid], |r| r.get(0)).unwrap();
+        assert_eq!(status, "cancelled");
+        let stock: f64 = conn.query_row("SELECT SUM(quantity) FROM stock_movement WHERE product_id = 'boa'", [], |r| r.get(0)).unwrap();
+        assert_eq!(stock, 0.0);
     }
 
     #[test]

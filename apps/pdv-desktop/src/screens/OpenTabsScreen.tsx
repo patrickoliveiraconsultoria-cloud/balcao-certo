@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PaymentPanel } from "../components/PaymentPanel";
 import { useToast } from "../components/Toast";
 import type { CustomerSummary, PaymentInput, Product, SaleItemDetail, SaleSummary } from "../types";
@@ -17,6 +17,8 @@ export function OpenTabsScreen() {
   const [sales, setSales] = useState<OpenSale[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [items, setItems] = useState<SaleItemDetail[]>([]);
+  // Pagamento completou o total: fecha a comanda sozinho (Enter/F10 no valor).
+  const autoCloseRef = useRef(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Product[]>([]);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
@@ -113,6 +115,30 @@ export function OpenTabsScreen() {
     await Promise.all([refresh(), loadItems(selected.id)]);
   }
 
+  useEffect(() => {
+    if (!autoCloseRef.current) return;
+    autoCloseRef.current = false;
+    closeTab();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [payments, fiadoCustomer]);
+
+  async function cancelTab() {
+    if (!selected) return;
+    const label = selected.tabLabel ?? "Comanda";
+    if (!window.confirm(`Excluir a comanda "${label}"? Os itens voltam para o estoque e ela não conta como venda.`)) return;
+    try {
+      await invoke("cancel_sale", { saleId: selected.id });
+      toast(`Comanda "${label}" excluída`, "success");
+      setSelectedId(null);
+      setItems([]);
+      setPayments([]);
+      setFiadoCustomer(null);
+      await refresh();
+    } catch (err) {
+      toast(typeof err === "string" ? err : "Erro ao excluir a comanda", "error");
+    }
+  }
+
   async function closeTab() {
     if (!selected) return;
     setClosing(true);
@@ -164,8 +190,11 @@ export function OpenTabsScreen() {
           <div style={{ flex: 2 }} className="stack">
             <div className="card row" style={{ justifyContent: "space-between" }}>
               <h2 style={{ margin: 0 }}>{selected.tabLabel ?? "Comanda"}</h2>
-              <span style={{ fontSize: "1.4rem", fontWeight: 700, color: "var(--brand-primary)" }}>
-                {brl(total)}
+              <span className="row" style={{ gap: 12, alignItems: "center" }}>
+                <span style={{ fontSize: "1.4rem", fontWeight: 700, color: "var(--brand-primary)" }}>{brl(total)}</span>
+                <button className="btn-ghost" onClick={cancelTab} title="Lançou errado? Exclui a comanda e devolve os itens ao estoque">
+                  Excluir comanda
+                </button>
               </span>
             </div>
 
@@ -288,6 +317,9 @@ export function OpenTabsScreen() {
               onPaymentsChange={setPayments}
               fiadoCustomer={fiadoCustomer}
               onFiadoCustomerChange={setFiadoCustomer}
+              onPaid={() => {
+                autoCloseRef.current = true;
+              }}
             />
             {error && <p style={{ color: "var(--danger)", margin: 0 }}>{error}</p>}
             <button
