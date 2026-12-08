@@ -1,11 +1,11 @@
 {
-  "version": "1.0.3",
-  "notes": "Quantidade depois de escolher ou bipar o produto; atualização automática",
-  "pub_date": "2026-12-07T23:31:42.898Z",
+  "version": "1.0.4",
+  "notes": "Corrige 'valor pago menor' no cartão (centavos) e botão de fechar comanda travado",
+  "pub_date": "2026-12-08T00:16:53.257Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSOFR1TWFjK1k2OEtZdExoREVPYWFrWkdvdVI2VEx6OFRESHJlK1BTbTJPRnY5ckpFek5QUnNzSkZXUzlyWGxhK0RNNnRCM3hoVFJlTnBPSmRZd0pUQ2RtL3QzVmRQTHdVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2Njg2MzAxCWZpbGU6QmFsY2FvIENlcnRvIFBEVl8xLjAuM194NjQtc2V0dXAuZXhlCXZlcnNpb246MS4wLjMKV3NUWEZhUUhJSmMvVGk4aVVUUW5UNGZrS0FWenlsb2diR1Q5YVE5amhaNEFBRzYxc0t0Mkk2b05JK0xsN3Z4NElCODZOM0wyWFM2NERRRzVQYjhIQkE9PQo=",
-      "url": "https://balcao-certo-web-two.vercel.app/pdv/Balcao-Certo-PDV_1.0.3_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSOFR1TWFjK1k2OEdwT0RkQmVseEVYbU1UT29qWGlKdnRPU3F1Nm9yeDRlNEhhWm10K2MvOG5BK1hzcDh6OFpjVE5WVEoySy8ydUlZSEhwMURmNUU3bGt1S2RKMml4Q1FZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2Njg5MDExCWZpbGU6QmFsY2FvIENlcnRvIFBEVl8xLjAuNF94NjQtc2V0dXAuZXhlCXZlcnNpb246MS4wLjQKRnVpOHdpSllGMVFvUTZRWUpnKzk2ZkVkM21ZbDU4V0ZFRFMyZ3AwT21rT0J3dW55TmVnUUFLa2JIU1JTRThLQzJ5WCt4QWE4TWcwR0pidjFlU3V4RGc9PQo=",
+      "url": "https://balcao-certo-web-two.vercel.app/pdv/Balcao-Certo-PDV_1.0.4_x64-setup.exe"
     }
   }
 }

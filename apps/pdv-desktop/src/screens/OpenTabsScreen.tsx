@@ -26,7 +26,8 @@ export function OpenTabsScreen() {
   const toast = useToast();
 
   const selected = sales.find((s) => s.id === selectedId) ?? null;
-  const total = selected?.runningTotal ?? 0;
+  // Centavos: evita sobra tipo 0,000000001 que deixava o botão Fechar travado.
+  const total = Math.round((selected?.runningTotal ?? 0) * 100) / 100;
   const paid = payments.reduce((sum, p) => sum + p.amount, 0);
   const remaining = Math.max(0, total - paid);
 
@@ -231,7 +232,7 @@ export function OpenTabsScreen() {
             <button
               className="btn-primary"
               onClick={closeTab}
-              disabled={closing || total <= 0 || remaining > 0}
+              disabled={closing || total <= 0 || remaining > 0.005}
               style={{ marginTop: "auto" }}
             >
               {closing ? "Fechando..." : remaining > 0 ? `Falta lançar ${brl(remaining)}` : "Fechar comanda"}

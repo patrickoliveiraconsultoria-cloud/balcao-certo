@@ -46,7 +46,9 @@ export function SaleScreen({ session }: { session: UserSession }) {
     invoke<Product[]>("list_quick_products").then(setQuickProducts);
   }, []);
 
-  const total = cart.reduce((sum, line) => sum + line.quantity * line.unitPrice - line.discount, 0);
+  // Arredonda para centavos: soma de decimais no computador dá coisas como
+  // 3 × 7,90 = 23,700000000000003, e aí o cartão de R$ 23,70 parecia "menor".
+  const total = Math.round(cart.reduce((sum, line) => sum + line.quantity * line.unitPrice - line.discount, 0) * 100) / 100;
   const paid = payments.reduce((sum, p) => sum + p.amount, 0);
   const remaining = Math.max(0, total - paid);
   const canFinalize = cart.length > 0 && (saleType === "comanda" || remaining <= 0.005) && cart.every((l) => l.quantity > 0);
@@ -213,7 +215,7 @@ export function SaleScreen({ session }: { session: UserSession }) {
         });
         toast(`Comanda "${tabLabel || "Comanda"}" aberta: total parcial ${brl(summary.total)}`, "success");
       } else {
-        if (paid < total) {
+        if (paid + 0.005 < total) {
           setMessage("O total pago é menor que o valor da venda.");
           return;
         }
