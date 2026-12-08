@@ -30,7 +30,9 @@ export class AuthService {
       `SELECT u.id, u.store_id, u.password_hash, r.name AS role_name, u.active, u.must_change_password
        FROM app_user u
        JOIN role r ON r.id = u.role_id
-       WHERE u.login = $1`,
+       WHERE lower(trim(u.login)) = lower(trim($1))
+       ORDER BY u.active DESC
+       LIMIT 1`,
       [login],
     );
 
