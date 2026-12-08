@@ -163,10 +163,8 @@ fn open_impl(conn: &mut Connection, product_id: &str, employee_name: Option<&str
         (Some(c), Some(q)) if q > 0.0 => (c, q),
         _ => return Err(format!("\"{product_name}\" não tem configurado o que vira ao abrir (painel → Abrir e doses).")),
     };
-    let (child_name, child_hidden): (String, bool) = conn
-        .query_row("SELECT name, pdv_hidden FROM product WHERE id = ?1", params![child_id], |r| {
-            Ok((r.get(0)?, r.get::<_, i64>(1)? != 0))
-        })
+    let child_name: String = conn
+        .query_row("SELECT name FROM product WHERE id = ?1", params![child_id], |r| r.get(0))
         .map_err(|e| e.to_string())?;
     let leftover = stock_of(conn, &child_id)?;
 
@@ -178,7 +176,10 @@ fn open_impl(conn: &mut Connection, product_id: &str, employee_name: Option<&str
 
     let tx = conn.transaction().map_err(|e| e.to_string())?;
     let mut moves: Vec<(&str, &str, f64)> = vec![(product_id, "OPEN_OUT", -1.0)];
-    if child_hidden && leftover.abs() > 1e-9 {
+    // Abriu um novo = o anterior acabou: o que o sistema ainda achava que
+    // sobrava (ou faltava) é zerado e registrado como diferença. Assim
+    // seda/garrafa que não dá pra contar "recomeça do zero" a cada abertura.
+    if leftover.abs() > 1e-9 {
         moves.push((child_id.as_str(), "OPEN_DIFF", -leftover));
     }
     moves.push((child_id.as_str(), "OPEN_IN", child_qty));
@@ -212,7 +213,7 @@ fn open_impl(conn: &mut Connection, product_id: &str, employee_name: Option<&str
         product_name,
         child_name,
         added: child_qty,
-        leftover_before: if child_hidden { Some(leftover) } else { None },
+        leftover_before: Some(leftover),
     })
 }
 
@@ -306,7 +307,7 @@ mod tests {
 
         let r = open_impl(&mut conn, "box", Some("Ana")).unwrap();
         assert_eq!(r.added, 20.0);
-        assert_eq!(r.leftover_before, None);
+        assert_eq!(r.leftover_before, Some(0.0));
         assert_eq!(stock_of(&conn, "solto").unwrap(), 20.0);
         assert_eq!(stock_of(&conn, "box").unwrap(), -1.0);
         assert!(open_needed_impl(&conn, "solto", 2.0).unwrap().is_empty());

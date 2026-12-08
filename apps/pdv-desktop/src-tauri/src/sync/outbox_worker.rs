@@ -37,10 +37,10 @@ pub fn enqueue(conn: &Connection, event: &OutboxEvent) -> rusqlite::Result<()> {
     Ok(())
 }
 
-struct TerminalConfig {
-    terminal_id: String,
-    api_key: String,
-    backend_url: String,
+pub(crate) struct TerminalConfig {
+    pub terminal_id: String,
+    pub api_key: String,
+    pub backend_url: String,
 }
 
 /// Endereço da nuvem sempre em https (fora da rede local). Com "http://" o
@@ -62,7 +62,7 @@ pub fn normalize_backend_url(url: &str) -> String {
     url.to_string()
 }
 
-fn load_terminal_config(conn: &Connection) -> Option<TerminalConfig> {
+pub(crate) fn load_terminal_config(conn: &Connection) -> Option<TerminalConfig> {
     conn.query_row(
         "SELECT terminal_id, api_key, backend_url FROM terminal_config WHERE id = 1",
         [],
@@ -342,14 +342,16 @@ async fn pull_catalog(
 
     for u in body.get("users").and_then(|v| v.as_array()).unwrap_or(&vec![]) {
         conn.execute(
-            "INSERT INTO app_user (id, name, login, password_hash, pin_hash, role_name, active)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            "INSERT INTO app_user (id, name, login, password_hash, pin_hash, role_name, active, must_change_password)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
              ON CONFLICT (id) DO UPDATE SET name = excluded.name, login = excluded.login,
                password_hash = excluded.password_hash, pin_hash = excluded.pin_hash,
-               role_name = excluded.role_name, active = excluded.active",
+               role_name = excluded.role_name, active = excluded.active,
+               must_change_password = excluded.must_change_password",
             params![
                 u["id"].as_str(), u["name"].as_str(), u["login"].as_str(), u["passwordHash"].as_str(),
                 u["pinHash"].as_str(), u["roleName"].as_str(), u["active"].as_bool().unwrap_or(true) as i64,
+                u["mustChangePassword"].as_bool().unwrap_or(false) as i64,
             ],
         )
         .map_err(|e| e.to_string())?;

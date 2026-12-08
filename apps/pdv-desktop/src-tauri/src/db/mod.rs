@@ -69,6 +69,8 @@ fn run_migrations(conn: &Connection) -> rusqlite::Result<()> {
         "ALTER TABLE product ADD COLUMN pack_child_qty REAL",
         // Produto interno (ex.: garrafa aberta em ml): não aparece na busca de venda.
         "ALTER TABLE product ADD COLUMN pdv_hidden INTEGER NOT NULL DEFAULT 0",
+        // Senha provisória: obriga a trocar no primeiro acesso.
+        "ALTER TABLE app_user ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0",
     ];
     for sql in migrations {
         if let Err(err) = conn.execute(sql, []) {

@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import logo from "./assets/pata-beer-logo.jpg";
-import { IconBox, IconCart, IconChart, IconLogout, IconReceipt, IconRegister, IconSettings, IconTab } from "./components/Icons";
+import { IconBox, IconCart, IconChart, IconHelp, IconLogout, IconReceipt, IconRegister, IconSettings, IconTab } from "./components/Icons";
 import { CashClosingScreen } from "./screens/CashClosingScreen";
 import { DashboardScreen } from "./screens/DashboardScreen";
 import { LoginForm } from "./screens/LoginForm";
+import { ChangePasswordScreen } from "./screens/ChangePasswordScreen";
 import { OpenRegisterScreen, loadCashSession } from "./screens/OpenRegisterScreen";
 import { OpenTabsScreen } from "./screens/OpenTabsScreen";
 import { SaleScreen } from "./screens/SaleScreen";
@@ -12,10 +13,11 @@ import { SettingsScreen } from "./screens/SettingsScreen";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { SyncWarning } from "./components/SyncWarning";
 import { StockScreen } from "./screens/StockScreen";
+import { HelpScreen } from "./screens/HelpScreen";
 import { BRAND } from "./theme";
 import type { CashSessionState, UserSession } from "./types";
 
-type Tab = "venda" | "comandas" | "vendas" | "estoque" | "hoje" | "caixa" | "config";
+type Tab = "venda" | "comandas" | "vendas" | "estoque" | "hoje" | "caixa" | "config" | "ajuda";
 
 const TABS: { key: Tab; label: string; icon: (p: { className?: string }) => React.ReactElement }[] = [
   { key: "venda", label: "Venda", icon: IconCart },
@@ -25,6 +27,7 @@ const TABS: { key: Tab; label: string; icon: (p: { className?: string }) => Reac
   { key: "hoje", label: "Hoje", icon: IconChart },
   { key: "caixa", label: "Fechar Caixa", icon: IconRegister },
   { key: "config", label: "Config", icon: IconSettings },
+  { key: "ajuda", label: "Ajuda", icon: IconHelp },
 ];
 
 /** Abas com números da loja (total do dia, formas, mais vendidos): só gerência. */
@@ -84,6 +87,16 @@ function App() {
     );
   }
 
+  if (session.mustChangePassword) {
+    return (
+      <ChangePasswordScreen
+        session={session}
+        onDone={() => setSession({ ...session, mustChangePassword: false })}
+        onCancel={() => setSession(null)}
+      />
+    );
+  }
+
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
       <UpdateBanner />
@@ -127,6 +140,7 @@ function App() {
             {tab === "hoje" && isManager(session) && <DashboardScreen />}
             {tab === "caixa" && <CashClosingScreen session={session} onClosed={refreshCash} />}
             {tab === "config" && <SettingsScreen />}
+            {tab === "ajuda" && <HelpScreen />}
           </>
         )}
       </div>

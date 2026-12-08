@@ -9,7 +9,13 @@ function fmt(n: number) {
 
 /** Texto do aviso depois de abrir: "Abriu 1 EIGHT BOX: +20 em EIGHT SOLTO". */
 export function openedMessage(r: OpenResult) {
-  const extra = r.leftoverBefore && Math.abs(r.leftoverBefore) >= 1 ? ` (a garrafa anterior ainda tinha ${fmt(r.leftoverBefore)} no sistema)` : "";
+  const lb = r.leftoverBefore ?? 0;
+  const extra =
+    lb >= 1
+      ? ` (o sistema ainda achava que sobravam ${fmt(lb)} do anterior — anotado como diferença)`
+      : lb <= -1
+        ? ` (o sistema estava em ${fmt(lb)}: vendas sem estoque registrado — zerado)`
+        : "";
   return `Abriu 1 ${r.productName}: +${fmt(r.added)} em ${r.childName.replace(/ — ABERTA \(ml\)$/, " aberta (ml)")}${extra}`;
 }
 
@@ -72,7 +78,8 @@ export function OpenPackModal({ session, onClose }: { session: UserSession; onCl
           </button>
         </div>
         <p style={{ margin: 0, color: "var(--text-muted)" }}>
-          Abriu na prateleira? Registre aqui: sai 1 fechado do estoque e entram as unidades soltas (ou os ml da garrafa).
+          Use quando o aberto anterior ACABOU e você abriu um novo: sai 1 fechado do estoque, o que sobrava no sistema é
+          zerado e entram as unidades soltas (ou os ml da garrafa).
         </p>
         <input
           ref={inputRef}

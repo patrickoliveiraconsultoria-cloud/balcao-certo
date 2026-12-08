@@ -28,6 +28,8 @@ pub struct UserSession {
     pub id: String,
     pub name: String,
     pub role_name: Option<String>,
+    /// Entrou com senha provisória: o caixa pede pra criar a própria senha.
+    pub must_change_password: bool,
 }
 
 #[derive(Debug, Deserialize, Clone)]

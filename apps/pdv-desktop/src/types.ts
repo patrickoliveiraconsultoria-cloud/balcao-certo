@@ -13,6 +13,8 @@ export interface UserSession {
   id: string;
   name: string;
   roleName: string | null;
+  /** Senha provisória: precisa criar a própria antes de usar o caixa. */
+  mustChangePassword?: boolean;
 }
 
 export interface CustomerSummary {

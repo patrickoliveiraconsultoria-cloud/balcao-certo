@@ -22,6 +22,8 @@ export function SaleScreen({ session }: { session: UserSession }) {
   const [openBusy, setOpenBusy] = useState(false);
   // "Ainda tenho aberto": quantos restam de verdade (solto ou ml).
   const [stillHave, setStillHave] = useState<string | null>(null);
+  // Respondeu "só lançar" para um solto: não pergunta de novo até reabrir o caixa.
+  const skipOpenAsk = useRef<Set<string>>(new Set());
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [quickProducts, setQuickProducts] = useState<Product[]>([]);
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -176,7 +178,8 @@ export function SaleScreen({ session }: { session: UserSession }) {
     const inCart = cart.find((l) => l.product.id === product.id)?.quantity ?? 0;
     invoke<OpenNeeded[]>("open_needed", { productId: product.id, quantity: inCart + qty })
       .then((needs) => {
-        if (needs.length > 0) setOpenPrompt({ product, qty, need: needs[0] });
+        const ask = needs.filter((n) => !skipOpenAsk.current.has(n.sources[0]?.childId));
+        if (ask.length > 0) setOpenPrompt({ product, qty, need: ask[0] });
         else addToCart(product, qty);
       })
       .catch(() => addToCart(product, qty));
@@ -211,6 +214,7 @@ export function SaleScreen({ session }: { session: UserSession }) {
   async function answerOpenPrompt(sourceId: string | null) {
     if (!openPrompt) return;
     const { product, qty } = openPrompt;
+    if (!sourceId) skipOpenAsk.current.add(openPrompt.need.sources[0]?.childId);
     if (sourceId) {
       setOpenBusy(true);
       try {
@@ -420,7 +424,7 @@ export function SaleScreen({ session }: { session: UserSession }) {
               {openPrompt.need.childName.endsWith("(ml)")
                 ? `A garrafa aberta de ${openPrompt.need.childName.replace(/ — ABERTA \(ml\)$/, "")} está no fim (${Math.max(0, Math.round(openPrompt.need.available))} ml no sistema).`
                 : `Acabou o ${openPrompt.need.childName} no sistema (${Math.max(0, openPrompt.need.available)} no estoque).`}{" "}
-              Abriu {openPrompt.need.childName.endsWith("(ml)") ? "uma garrafa nova" : "um fechado"} agora?
+              Acabou e você abriu {openPrompt.need.childName.endsWith("(ml)") ? "uma garrafa nova" : "um novo"} agora?
             </div>
             <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
               {openPrompt.need.sources.map((src, i) => (
