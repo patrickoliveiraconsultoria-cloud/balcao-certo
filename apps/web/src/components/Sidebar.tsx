@@ -13,6 +13,7 @@ import {
   PiggyBank,
   Monitor,
   Package,
+  PackageOpen,
   PieChart,
   ReceiptText,
   ShoppingCart,
@@ -40,6 +41,7 @@ const SECTIONS: { label: string; items: { href: string; label: string; icon: typ
       { href: "/customers", label: "Clientes", icon: UserRound },
       { href: "/inventory", label: "Estoque", icon: ClipboardList },
       { href: "/stock-value", label: "Estoque em R$", icon: CircleDollarSign },
+      { href: "/packs", label: "Abrir e doses", icon: PackageOpen },
     ],
   },
   {

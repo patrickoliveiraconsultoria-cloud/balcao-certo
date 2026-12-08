@@ -1,0 +1,401 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { ErrorState, Skeleton } from "@/components/ui/States";
+import {
+  applyPacks,
+  getBottleReport,
+  getPackSetup,
+  openPack,
+  type BottleReportRow,
+  type PackSetup,
+} from "@/lib/api";
+
+type LooseDraft = Record<string, { checked: boolean; qty: string; childId: string }>; // por produto fechado
+type DoseDraft = Record<string, { checked: boolean; ml: string; bottleId: string; volumeMl: string }>; // por dose
+
+function n(v: string) {
+  return Number(v.replace(",", "."));
+}
+
+/**
+ * Abrir e doses: diz o que cada maço/pacote/garrafa vira ao ser aberto e de
+ * qual garrafa sai cada dose. Mostra também se as garrafas estão rendendo as
+ * doses que deveriam.
+ */
+export default function PacksPage() {
+  const [setup, setSetup] = useState<PackSetup | null>(null);
+  const [report, setReport] = useState<BottleReportRow[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [loose, setLoose] = useState<LooseDraft>({});
+  const [doses, setDoses] = useState<DoseDraft>({});
+  const [manual, setManual] = useState({ productId: "", childId: "", qty: "20" });
+
+  const fill = useCallback((s: PackSetup) => {
+    setSetup(s);
+    const l: LooseDraft = {};
+    for (const g of s.suggestions.loose)
+      for (const c of g.candidates) l[c.productId] = { checked: c.checked, qty: String(c.qty), childId: g.looseId };
+    setLoose(l);
+    const d: DoseDraft = {};
+    for (const x of s.suggestions.doses)
+      d[x.doseId] = {
+        checked: x.bottle !== null,
+        ml: String(x.ml),
+        bottleId: x.bottle?.id ?? "",
+        volumeMl: String(x.bottle?.volumeMl ?? 1000),
+      };
+    setDoses(d);
+  }, []);
+
+  const load = useCallback(() => {
+    setError(null);
+    getPackSetup()
+      .then(fill)
+      .catch((e) => setError(e instanceof Error ? e.message : "Erro ao carregar"));
+    getBottleReport()
+      .then(setReport)
+      .catch(() => setReport([]));
+  }, [fill]);
+  useEffect(load, [load]);
+
+  async function run(action: () => Promise<PackSetup | void>, ok?: string) {
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const s = await action();
+      if (s) fill(s);
+      if (ok) setNotice(ok);
+      getBottleReport().then(setReport).catch(() => undefined);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível salvar");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function applyLoose() {
+    const packs = Object.entries(loose)
+      .filter(([, v]) => v.checked && n(v.qty) > 0)
+      .map(([productId, v]) => ({ productId, childProductId: v.childId, qty: n(v.qty) }));
+    if (packs.length === 0) return setError("Marque pelo menos um produto.");
+    run(() => applyPacks({ packs }), `${packs.length} produto(s) configurado(s).`);
+  }
+
+  function applyDoses() {
+    const list = Object.entries(doses)
+      .filter(([, v]) => v.checked && v.bottleId && n(v.ml) > 0 && n(v.volumeMl) > 0)
+      .map(([doseId, v]) => ({ doseId, bottleId: v.bottleId, ml: n(v.ml), volumeMl: n(v.volumeMl) }));
+    if (list.length === 0) return setError("Marque pelo menos uma dose com garrafa escolhida.");
+    run(() => applyPacks({ doses: list }), `${list.length} dose(s) ligada(s) à garrafa.`);
+  }
+
+  function addManual() {
+    if (!manual.productId || !manual.childId || !(n(manual.qty) > 0)) return setError("Escolha o fechado, o solto e a quantidade.");
+    run(
+      () => applyPacks({ packs: [{ productId: manual.productId, childProductId: manual.childId, qty: n(manual.qty) }] }),
+      "Configurado.",
+    ).then(() => setManual({ productId: "", childId: "", qty: "20" }));
+  }
+
+  function removePack(productId: string) {
+    run(() => applyPacks({ packs: [{ productId, childProductId: null, qty: null }] }), "Removido.");
+  }
+
+  function doOpen(productId: string, name: string) {
+    if (!confirm(`Registrar que 1 "${name}" foi aberto agora?`)) return;
+    run(async () => {
+      const r = await openPack(productId);
+      setNotice(`Aberto: ${r.productName} → +${r.added.toLocaleString("pt-BR")} em ${r.childName}`);
+    });
+  }
+
+  const productOptions = setup?.products ?? [];
+
+  return (
+    <div className="page">
+      <PageHeader
+        title="Abrir e doses"
+        subtitle="O que cada maço, pacote ou garrafa vira quando é aberto, e de qual garrafa sai cada dose."
+      />
+
+      {error && <ErrorState message={error} compact />}
+      {notice && (
+        <p role="status" className="card px-4 py-3 text-sm font-medium text-emerald-700">
+          {notice}
+        </p>
+      )}
+
+      {!setup && !error && <Skeleton className="h-40 w-full" />}
+
+      {setup && (
+        <>
+          {/* 1. Maços e pacotes */}
+          <section className="card space-y-4 p-5">
+            <h2 className="section-title">Maços e pacotes que viram soltos</h2>
+
+            {setup.packs.length > 0 && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-xs text-muted">
+                      <th className="py-2 pr-3 font-medium">Fechado</th>
+                      <th className="py-2 pr-3 font-medium">Ao abrir vira</th>
+                      <th className="py-2 pr-3" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {setup.packs.map((p) => (
+                      <tr key={p.productId} className="border-t">
+                        <td className="py-2 pr-3">{p.name}</td>
+                        <td className="py-2 pr-3">
+                          {p.qty} × {p.childName}
+                        </td>
+                        <td className="whitespace-nowrap py-2 text-right">
+                          <button type="button" className="mr-3 text-xs font-medium underline" onClick={() => doOpen(p.productId, p.name)} disabled={saving}>
+                            Abrir 1
+                          </button>
+                          <button type="button" className="text-xs text-zinc-500 underline" onClick={() => removePack(p.productId)} disabled={saving}>
+                            remover
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {setup.suggestions.loose.length > 0 && (
+              <div className="space-y-3">
+                <p className="text-sm text-zinc-600">
+                  Sugestões pelos nomes — marque os que valem, confira a quantidade e clique em aplicar.
+                </p>
+                {setup.suggestions.loose.map((g) => (
+                  <div key={g.looseId} className="rounded border p-3">
+                    <p className="mb-2 text-sm font-semibold">→ {g.looseName}</p>
+                    <ul className="space-y-1">
+                      {g.candidates.map((c) => {
+                        const v = loose[c.productId];
+                        if (!v) return null;
+                        return (
+                          <li key={c.productId} className="flex flex-wrap items-center gap-2 text-sm">
+                            <label className="flex flex-1 items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={v.checked}
+                                onChange={(e) => setLoose({ ...loose, [c.productId]: { ...v, checked: e.target.checked } })}
+                              />
+                              {c.name}
+                            </label>
+                            <span className="text-xs text-muted">vira</span>
+                            <input
+                              type="number"
+                              min={1}
+                              value={v.qty}
+                              onChange={(e) => setLoose({ ...loose, [c.productId]: { ...v, qty: e.target.value } })}
+                              className="w-20 rounded border px-2 py-1"
+                            />
+                            <span className="text-xs text-muted">soltos</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                ))}
+                <button type="button" className="btn-brand" onClick={applyLoose} disabled={saving}>
+                  Aplicar marcados
+                </button>
+              </div>
+            )}
+
+            <details className="text-sm">
+              <summary className="cursor-pointer font-medium">Adicionar outro à mão</summary>
+              <div className="mt-3 flex flex-wrap items-end gap-2">
+                <label className="flex flex-col gap-1 text-xs font-medium">
+                  Fechado
+                  <select value={manual.productId} onChange={(e) => setManual({ ...manual, productId: e.target.value })} className="rounded border px-2 py-2 text-sm font-normal">
+                    <option value="">—</option>
+                    {productOptions.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex flex-col gap-1 text-xs font-medium">
+                  Vira
+                  <input type="number" min={1} value={manual.qty} onChange={(e) => setManual({ ...manual, qty: e.target.value })} className="w-20 rounded border px-2 py-2 text-sm font-normal" />
+                </label>
+                <label className="flex flex-col gap-1 text-xs font-medium">
+                  Solto
+                  <select value={manual.childId} onChange={(e) => setManual({ ...manual, childId: e.target.value })} className="rounded border px-2 py-2 text-sm font-normal">
+                    <option value="">—</option>
+                    {productOptions.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button type="button" className="btn-brand" onClick={addManual} disabled={saving}>
+                  Adicionar
+                </button>
+              </div>
+            </details>
+          </section>
+
+          {/* 2. Doses */}
+          <section className="card space-y-4 p-5">
+            <h2 className="section-title">Doses</h2>
+            <p className="text-sm text-zinc-600">
+              Cada dose desconta os ml da garrafa aberta. Abrir uma garrafa (no caixa ou aqui) tira 1 garrafa fechada do estoque
+              e enche a aberta.
+            </p>
+
+            {setup.doses.length > 0 && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-xs text-muted">
+                      <th className="py-2 pr-3 font-medium">Dose</th>
+                      <th className="py-2 pr-3 font-medium">Sai de</th>
+                      <th className="py-2 pr-3 text-right font-medium">Rende</th>
+                      <th className="py-2" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {setup.doses.map((d) => (
+                      <tr key={d.doseId} className="border-t">
+                        <td className="py-2 pr-3">{d.doseName}</td>
+                        <td className="py-2 pr-3">
+                          {d.ml} ml de {d.bottleName}
+                        </td>
+                        <td className="py-2 pr-3 text-right tabular-nums">
+                          {d.volumeMl ? `${Math.floor(d.volumeMl / d.ml)} por garrafa` : "—"}
+                        </td>
+                        <td className="whitespace-nowrap py-2 text-right">
+                          {d.bottleId && (
+                            <button type="button" className="text-xs font-medium underline" onClick={() => doOpen(d.bottleId!, d.bottleName)} disabled={saving}>
+                              Abrir garrafa
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {setup.suggestions.doses.length > 0 && (
+              <div className="space-y-3">
+                <p className="text-sm text-zinc-600">Ainda não ligadas — confira a garrafa e os ml e aplique.</p>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="text-left text-xs text-muted">
+                        <th className="py-2 pr-2" />
+                        <th className="py-2 pr-3 font-medium">Dose</th>
+                        <th className="py-2 pr-3 font-medium">ml da dose</th>
+                        <th className="py-2 pr-3 font-medium">Garrafa</th>
+                        <th className="py-2 font-medium">ml da garrafa</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {setup.suggestions.doses.map((s) => {
+                        const v = doses[s.doseId];
+                        if (!v) return null;
+                        const set = (patch: Partial<typeof v>) => setDoses({ ...doses, [s.doseId]: { ...v, ...patch } });
+                        return (
+                          <tr key={s.doseId} className="border-t">
+                            <td className="py-2 pr-2">
+                              <input type="checkbox" checked={v.checked} onChange={(e) => set({ checked: e.target.checked })} />
+                            </td>
+                            <td className="py-2 pr-3">{s.doseName}</td>
+                            <td className="py-2 pr-3">
+                              <input type="number" min={1} value={v.ml} onChange={(e) => set({ ml: e.target.value })} className="w-20 rounded border px-2 py-1" />
+                            </td>
+                            <td className="py-2 pr-3">
+                              <select
+                                value={v.bottleId}
+                                onChange={(e) => set({ bottleId: e.target.value, checked: e.target.value !== "" })}
+                                className="max-w-[16rem] rounded border px-2 py-1"
+                              >
+                                <option value="">— escolher —</option>
+                                {productOptions.map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="py-2">
+                              <input type="number" min={1} value={v.volumeMl} onChange={(e) => set({ volumeMl: e.target.value })} className="w-24 rounded border px-2 py-1" />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <button type="button" className="btn-brand" onClick={applyDoses} disabled={saving}>
+                  Aplicar marcadas
+                </button>
+              </div>
+            )}
+          </section>
+
+          {/* 3. Rendimento */}
+          <section className="card space-y-3 p-5">
+            <h2 className="section-title">As garrafas estão rendendo?</h2>
+            <p className="text-sm text-zinc-600">
+              Quando uma garrafa nova é aberta, o sistema confere quanto ainda deveria ter na anterior. Sobra = saiu mais bebida
+              do que as doses lançadas (dose servida maior ou dose não lançada). Falta = vendeu mais doses do que cabem (dose
+              menor ou garrafa aberta sem registrar).
+            </p>
+            {report && report.length === 0 && <p className="text-sm text-muted">Nenhuma garrafa de dose configurada ainda.</p>}
+            {report && report.length > 0 && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-xs text-muted">
+                      <th className="py-2 pr-3 font-medium">Garrafa</th>
+                      <th className="py-2 pr-3 text-right font-medium">Aberturas</th>
+                      <th className="py-2 pr-3 text-right font-medium">ml vendidos</th>
+                      <th className="py-2 pr-3 text-right font-medium">Diferença</th>
+                      <th className="py-2 text-right font-medium">Aberta agora</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.map((r) => (
+                      <tr key={r.openProductId} className="border-t">
+                        <td className="py-2 pr-3">{r.name}</td>
+                        <td className="py-2 pr-3 text-right tabular-nums">{r.openings}</td>
+                        <td className="py-2 pr-3 text-right tabular-nums">{r.soldMl.toLocaleString("pt-BR")} ml</td>
+                        <td
+                          className="py-2 pr-3 text-right font-medium tabular-nums"
+                          style={{ color: Math.abs(r.diffMl) >= 1 ? "var(--danger, #d03b3b)" : undefined }}
+                        >
+                          {Math.abs(r.diffMl) < 1
+                            ? "ok"
+                            : `${r.diffMl > 0 ? "sobra" : "falta"} ${Math.abs(r.diffMl).toLocaleString("pt-BR")} ml`}
+                        </td>
+                        <td className="py-2 text-right tabular-nums">{r.currentMl.toLocaleString("pt-BR")} ml</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </>
+      )}
+
+    </div>
+  );
+}

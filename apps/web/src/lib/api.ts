@@ -658,3 +658,49 @@ export interface BarcodeLookupResult {
 
 export const lookupBarcode = (barcode: string): Promise<BarcodeLookupResult> =>
   authedFetch(`/products/barcode-lookup/${encodeURIComponent(barcode)}`);
+
+// ---- Abrir maço/garrafa e doses ----
+export interface PackSetup {
+  packs: { productId: string; name: string; childProductId: string; childName: string; qty: number }[];
+  doses: { doseId: string; doseName: string; ml: number; bottleId: string | null; bottleName: string; volumeMl: number | null }[];
+  suggestions: {
+    loose: { looseId: string; looseName: string; candidates: { productId: string; name: string; qty: number; checked: boolean }[] }[];
+    doses: { doseId: string; doseName: string; ml: number; bottle: { id: string; name: string; volumeMl: number } | null }[];
+  };
+  products: { id: string; name: string }[];
+}
+
+export interface ApplyPacksInput {
+  packs?: { productId: string; childProductId: string | null; qty: number | null }[];
+  doses?: { doseId: string; bottleId: string; ml: number; volumeMl: number }[];
+}
+
+export interface BottleReportRow {
+  openProductId: string;
+  name: string;
+  volumeMl: number | null;
+  openings: number;
+  diffMl: number;
+  soldMl: number;
+  currentMl: number;
+}
+
+export function getPackSetup(): Promise<PackSetup> {
+  return authedFetch("/packs/setup");
+}
+
+export function applyPacks(input: ApplyPacksInput): Promise<PackSetup> {
+  return authedFetch("/packs/apply", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function openPack(productId: string): Promise<{ productName: string; childName: string; added: number; leftoverBefore: number | null }> {
+  return authedFetch(`/packs/${productId}/open`, { method: "POST" });
+}
+
+export function getBottleReport(from?: string, to?: string): Promise<BottleReportRow[]> {
+  const qs = new URLSearchParams();
+  if (from) qs.set("from", from);
+  if (to) qs.set("to", to);
+  const q = qs.toString();
+  return authedFetch(`/packs/bottle-report${q ? `?${q}` : ""}`);
+}

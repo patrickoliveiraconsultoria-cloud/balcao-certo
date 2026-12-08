@@ -370,6 +370,7 @@ export class SyncService {
       `SELECT id, sku, name, category_id AS "categoryId", unit,
               cost_last::float8 AS "costLast", cost_avg::float8 AS "costAvg", price_sale::float8 AS "priceSale",
               stock_min::float8 AS "stockMin", is_combo AS "isCombo", active, version,
+              pack_child_product_id AS "packChildProductId", pack_child_qty::float8 AS "packChildQty", pdv_hidden AS "pdvHidden",
               updated_at AS "updatedAt", deleted_at AS "deletedAt"
        FROM product
        WHERE store_id = $1 AND ($2::timestamptz IS NULL OR updated_at > $2)`,

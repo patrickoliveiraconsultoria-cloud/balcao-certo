@@ -21,6 +21,8 @@ import { SyncModule } from './sync/sync.module.js';
 import { TerminalsModule } from './terminals/terminals.module.js';
 import { UsersModule } from './users/users.module.js';
 
+import { PacksModule } from './packs/packs.module.js';
+
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
@@ -42,6 +44,7 @@ import { UsersModule } from './users/users.module.js';
     ReconciliationModule,
     NotificationsModule,
     MoneyAccountsModule,
+    PacksModule,
   ],
   controllers: [AppController],
   providers: [AppService],
