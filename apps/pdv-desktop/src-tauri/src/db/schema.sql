@@ -57,6 +57,22 @@ CREATE TABLE IF NOT EXISTS combo_item (
   quantity               REAL NOT NULL
 );
 
+-- Copão/combo com escolha (sabor do gelo...): snapshot do servidor.
+CREATE TABLE IF NOT EXISTS combo_choice_group (
+  id                TEXT PRIMARY KEY,
+  combo_product_id  TEXT NOT NULL,
+  name              TEXT NOT NULL,
+  picks             INTEGER NOT NULL,
+  sort              INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS combo_choice_option (
+  group_id    TEXT NOT NULL,
+  product_id  TEXT NOT NULL,
+  quantity    REAL NOT NULL,
+  sort        INTEGER NOT NULL DEFAULT 0
+);
+
 -- ============================================================
 -- Stock — append-only ledger, same rule as the server: stock on hand is
 -- always SUM(quantity), never a mutable counter (see packages/domain-logic/src/stock.ts)
@@ -113,7 +129,9 @@ CREATE TABLE IF NOT EXISTS sale_item (
   unit_price         REAL NOT NULL,
   discount           REAL NOT NULL DEFAULT 0,
   cost_at_sale_time  REAL NOT NULL,
-  total              REAL NOT NULL
+  total              REAL NOT NULL,
+  choices            TEXT,
+  choices_label      TEXT
 );
 
 CREATE TABLE IF NOT EXISTS sale_payment (

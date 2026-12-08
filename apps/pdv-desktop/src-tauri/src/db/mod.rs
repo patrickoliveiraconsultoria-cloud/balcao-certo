@@ -71,6 +71,9 @@ fn run_migrations(conn: &Connection) -> rusqlite::Result<()> {
         "ALTER TABLE product ADD COLUMN pdv_hidden INTEGER NOT NULL DEFAULT 0",
         // Senha provisória: obriga a trocar no primeiro acesso.
         "ALTER TABLE app_user ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0",
+        // Copão/combo: o que foi escolhido (sabor do gelo...) em cada item.
+        "ALTER TABLE sale_item ADD COLUMN choices TEXT",
+        "ALTER TABLE sale_item ADD COLUMN choices_label TEXT",
     ];
     for sql in migrations {
         if let Err(err) = conn.execute(sql, []) {

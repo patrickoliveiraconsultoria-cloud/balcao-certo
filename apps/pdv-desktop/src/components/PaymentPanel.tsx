@@ -141,9 +141,11 @@ export function PaymentPanel({
   }
 
   function selectMethod(method: PaymentInput["method"]) {
-    if (remaining <= 0 || pendingStep) return;
+    if (remaining <= 0) return;
+    // Clicou na forma errada: escolher outra troca na hora (mantém o valor já digitado).
+    const keepAmount = pendingStep !== null && pendingAmountInput !== "";
     setPendingMethod(method);
-    setPendingAmountInput(remaining.toFixed(2));
+    if (!keepAmount) setPendingAmountInput(remaining.toFixed(2));
     setPendingAmountError(null);
     setPendingStep("amount");
   }
@@ -254,6 +256,22 @@ export function PaymentPanel({
         <span style={{ color: "var(--text-muted)", fontSize: "0.85rem" }}>Falta: {brl(remaining)}</span>
       </div>
 
+      {/* Sempre visíveis: clicou na forma errada, é só clicar na certa. */}
+      <div className="method-grid">
+        {PAYMENT_METHODS.map((m) => (
+          <button
+            key={m.value}
+            className={`method-btn ${pendingStep && pendingMethod === m.value ? "selected" : ""}`}
+            disabled={remaining <= 0 || (m.value === "on_account" && fiadoCustomer !== null)}
+            onClick={() => selectMethod(m.value)}
+          >
+            <m.icon className="icon" />
+            <span>{m.label}</span>
+            <span className="shortcut">{m.shortcut}</span>
+          </button>
+        ))}
+      </div>
+
       {pendingStep === "amount" ? (
         <div className="stack">
           <p style={{ margin: 0, fontWeight: 600 }}>{pendingMethod && METHOD_LABELS[pendingMethod]}</p>
@@ -345,22 +363,7 @@ export function PaymentPanel({
             Cancelar
           </button>
         </div>
-      ) : (
-        <div className="method-grid">
-          {PAYMENT_METHODS.map((m) => (
-            <button
-              key={m.value}
-              className="method-btn"
-              disabled={remaining <= 0 || (m.value === "on_account" && fiadoCustomer !== null)}
-              onClick={() => selectMethod(m.value)}
-            >
-              <m.icon className="icon" />
-              <span>{m.label}</span>
-              <span className="shortcut">{m.shortcut}</span>
-            </button>
-          ))}
-        </div>
-      )}
+      ) : null}
 
       {lastChange !== null && (
         <div className="card" style={{ background: "var(--surface-muted)", textAlign: "center" }}>

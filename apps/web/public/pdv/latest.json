@@ -1,11 +1,11 @@
 {
-  "version": "1.0.9",
-  "notes": "Aba Ajuda com o manual do caixa; troca de senha obrigatória no primeiro acesso; funcionário desativado não entra mais; abrir maço/garrafa zera o que sobrava do anterior e o aviso de solto não repete",
-  "pub_date": "2026-12-08T17:24:59.560Z",
+  "version": "1.0.10",
+  "notes": "Copão e combo: escolher sabor do gelo e energético na hora da venda; gerente/dono pode excluir venda finalizada do turno; dá para trocar a forma de pagamento se clicou errado",
+  "pub_date": "2026-12-08T17:58:52.708Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSOFR1TWFjK1k2OEZ1aUwyQXBVSzRNRWxvK3VBTEhVT2tlVVljc0daWmFXTzZMT0p6b3NuVFBDMzVHVjhsVW0zMW00dnFmZG00NTkrbCtwYVlKMG1iNFdNWmkrWGcvRndNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NzUwNjk4CWZpbGU6QmFsY2FvIENlcnRvIFBEVl8xLjAuOV94NjQtc2V0dXAuZXhlCXZlcnNpb246MS4wLjkKdG9qc3ltR09kZGhGWUFudEQvdjRwZTgzTU80Q0tKS3VZYXJyTTJqQ2VIaUNEOGlyakJ1dVNzamdDWTZIVDU4WGsvdHE1Zlh5M2EwMUc3a1hLMUpJQkE9PQo=",
-      "url": "https://balcao-certo-web-two.vercel.app/pdv/Balcao-Certo-PDV_1.0.9_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSOFR1TWFjK1k2OEluajFQUVJKTlhjNmxQdCt0VUFmbXh1RUZDT0ZnejYra0F4aGNURUExS0tMeVZKK1ZwWmtDb1RhM3I1dGlFeWU4MWlZNDR5T205Qllsc0VBYmNtWWc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NzUyNzMxCWZpbGU6QmFsY2FvIENlcnRvIFBEVl8xLjAuMTBfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjEuMC4xMApkcjBPeW5abDEwa3VyZ3VFQllBTmRhSXNoTFp1Z1hxb1RNTG83MGdqdHUrc1BrdER2NTNWb0RoWW9vNStid3FoOGg2WFdwS3hUTG1ONEFLUVNRTmZBdz09Cg==",
+      "url": "https://balcao-certo-web-two.vercel.app/pdv/Balcao-Certo-PDV_1.0.10_x64-setup.exe"
     }
   }
 }

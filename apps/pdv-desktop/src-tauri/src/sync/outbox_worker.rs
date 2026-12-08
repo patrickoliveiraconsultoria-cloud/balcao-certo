@@ -266,6 +266,31 @@ async fn pull_catalog(
         }
     }
 
+    // Escolhas de copão/combo (sabor do gelo...): snapshot completo, igual combo_item.
+    if let Some(groups) = body.get("comboGroups").and_then(|v| v.as_array()) {
+        conn.execute("DELETE FROM combo_choice_option", []).map_err(|e| e.to_string())?;
+        conn.execute("DELETE FROM combo_choice_group", []).map_err(|e| e.to_string())?;
+        for g in groups {
+            conn.execute(
+                "INSERT INTO combo_choice_group (id, combo_product_id, name, picks, sort) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    g["id"].as_str(), g["comboProductId"].as_str(), g["name"].as_str(),
+                    g["picks"].as_i64().unwrap_or(1), g["sort"].as_i64().unwrap_or(0),
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+            if let Some(options) = g["options"].as_array() {
+                for (i, o) in options.iter().enumerate() {
+                    conn.execute(
+                        "INSERT INTO combo_choice_option (group_id, product_id, quantity, sort) VALUES (?1, ?2, ?3, ?4)",
+                        params![g["id"].as_str(), o["productId"].as_str(), o["quantity"].as_f64(), i as i64],
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
+            }
+        }
+    }
+
     // Adquirentes e taxas — snapshot completo, mesma lógica. Zera e reinsere
     // pra refletir corretamente uma taxa que mudou de valor no painel. A
     // tabela filha (fee_rule) tem que ser zerada ANTES da mãe (acquirer) —

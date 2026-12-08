@@ -7,6 +7,29 @@ export interface Product {
   priceSale: number;
   isCombo: boolean;
   stockQty: number;
+  /** Copão/combo já com as escolhas feitas (sabor do gelo...). O nome já inclui o resumo. */
+  choice?: ChosenCombo;
+}
+
+export interface ComboChoice {
+  productId: string;
+  name: string;
+  /** Quanto sai do estoque por combo vendido. */
+  qty: number;
+}
+
+export interface ChosenCombo {
+  /** Igual pra escolhas iguais: junta na mesma linha. */
+  key: string;
+  label: string;
+  choices: ComboChoice[];
+}
+
+export interface ChoiceGroup {
+  id: string;
+  name: string;
+  picks: number;
+  options: { productId: string; name: string; quantity: number; unit: string; stock: number }[];
 }
 
 export interface UserSession {
@@ -73,6 +96,8 @@ export interface TodayDashboard {
 
 export interface SaleItemDetail {
   productId: string;
+  /** Escolhas do copão/combo (chave da linha); null nos produtos comuns. */
+  choices?: string | null;
   productName: string;
   quantity: number;
   unitPrice: number;

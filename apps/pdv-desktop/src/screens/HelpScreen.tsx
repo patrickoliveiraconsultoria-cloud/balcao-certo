@@ -81,6 +81,19 @@ const TOPICS: Topic[] = [
     ],
   },
   {
+    id: "copao",
+    title: "Copão e combo (escolher sabor do gelo, energético...)",
+    steps: [
+      "Lance o copão ou combo como qualquer produto (busca ou grade).",
+      "Abre uma janela com as escolhas: por exemplo, Sabor do gelo e Energético. O quadro destacado é o que falta escolher.",
+      "Clique na opção ou aperte o número dela (1, 2, 3...). Quando pede mais de uma (ex.: 3 gelos), clique 3 vezes. Pode repetir o mesmo sabor. O botão − tira um.",
+      "Errou? Backspace desfaz a última escolha. Esc cancela.",
+      "Com tudo escolhido, aperte Enter. Depois vem a quantidade, como nos outros produtos.",
+      "No carrinho e na comanda aparece o que foi escolhido, ex.: Copão de Gin (Gelo Coco). Sabores diferentes ficam em linhas separadas.",
+    ],
+    tips: ["Opção marcada como sem estoque no sistema pode ser lançada mesmo assim: avise o gerente para conferir o estoque."],
+  },
+  {
     id: "abrir-maco",
     title: "Abrir maço, pacote ou garrafa (itens vendidos soltos ou em dose)",
     steps: [
@@ -109,6 +122,7 @@ const TOPICS: Topic[] = [
     steps: [
       "Aba Vendas efetuadas: lista as vendas do Turno atual (desde o último fechamento) ou de Hoje (todos os turnos).",
       "Clique numa venda para ver os itens e as formas de pagamento.",
+      "Excluir venda (venda de treino, lançada errada): só gerente ou dono, entrando com o próprio usuário. Em Turno atual, clique na venda e em Excluir venda. Os itens voltam para o estoque e ela sai do caixa e do painel.",
     ],
   },
   {

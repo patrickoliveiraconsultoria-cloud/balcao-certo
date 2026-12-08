@@ -3,10 +3,21 @@ import { useEffect, useRef, useState } from "react";
 import { PaymentPanel } from "../components/PaymentPanel";
 import { ReceiptModal, type ReceiptData } from "../components/Receipt";
 import { useToast } from "../components/Toast";
-import type { CartLine, CustomerSummary, OpenNeeded, OpenResult, PaymentInput, Product, SaleSummary, UserSession } from "../types";
+import type { CartLine, ChoiceGroup, ChosenCombo, CustomerSummary, OpenNeeded, OpenResult, PaymentInput, Product, SaleSummary, UserSession } from "../types";
 import { brl } from "../format";
 import { IconCheck, IconClose } from "../components/Icons";
 import { OpenPackModal, openedMessage } from "../components/OpenPackModal";
+import { ComboChoiceModal } from "../components/ComboChoiceModal";
+
+/** Mesma linha do carrinho = mesmo produto e mesmas escolhas. */
+function lineKey(p: Product) {
+  return p.id + "|" + (p.choice?.key ?? "");
+}
+
+/** Produto com as escolhas aplicadas (nome mostra o resumo em todo lugar: carrinho, recibo). */
+function withChoice(p: Product, choice: ChosenCombo): Product {
+  return { ...p, name: `${p.name} (${choice.label})`, choice };
+}
 
 export function SaleScreen({ session }: { session: UserSession }) {
   const [query, setQuery] = useState("");
@@ -14,6 +25,8 @@ export function SaleScreen({ session }: { session: UserSession }) {
   const [results, setResults] = useState<Product[]>([]);
   // Produto escolhido pelo nome/grade esperando a quantidade (Enter confirma, Esc cancela).
   const [pendingProduct, setPendingProduct] = useState<Product | null>(null);
+  // Copão/combo com escolha (sabor do gelo...): janela aberta antes da quantidade.
+  const [choicePrompt, setChoicePrompt] = useState<{ product: Product; groups: ChoiceGroup[] } | null>(null);
   const [pendingQty, setPendingQty] = useState("1");
   const pendingQtyRef = useRef<HTMLInputElement>(null);
   // "Abrir": janela do botão e o aviso "acabou o solto — abriu um maço?" na hora de lançar.
@@ -136,7 +149,18 @@ export function SaleScreen({ session }: { session: UserSession }) {
   // adicionado (bipado, buscado ou tocado na grade) — depois volta pra 1,
   // pra não grudar sem querer no próximo item.
   // Escolheu pelo nome ou pela grade: pergunta a quantidade antes de lançar.
-  function chooseProduct(product: Product) {
+  async function chooseProduct(product: Product) {
+    if (product.isCombo && !product.choice) {
+      const groups = await invoke<ChoiceGroup[]>("get_combo_choices", { productId: product.id }).catch(() => []);
+      if (groups.length > 0) {
+        setQuery("");
+        setResults([]);
+        setHighlightedIndex(0);
+        setMessage(null);
+        setChoicePrompt({ product, groups });
+        return;
+      }
+    }
     setPendingProduct(product);
     const preset = Number(quantityInput.replace(",", ".")) || 1;
     setPendingQty(String(preset));
@@ -175,7 +199,7 @@ export function SaleScreen({ session }: { session: UserSession }) {
     const product = pendingProduct;
     setPendingProduct(null);
     // Falta solto (ou ml na garrafa aberta) e há fechado configurado? Pergunta se abriu um.
-    const inCart = cart.find((l) => l.product.id === product.id)?.quantity ?? 0;
+    const inCart = cart.find((l) => lineKey(l.product) === lineKey(product))?.quantity ?? 0;
     invoke<OpenNeeded[]>("open_needed", { productId: product.id, quantity: inCart + qty })
       .then((needs) => {
         const ask = needs.filter((n) => !skipOpenAsk.current.has(n.sources[0]?.childId));
@@ -242,9 +266,9 @@ export function SaleScreen({ session }: { session: UserSession }) {
     setFinished(null);
     setMessage(null);
     setCart((prev) => {
-      const existing = prev.find((l) => l.product.id === product.id);
+      const existing = prev.find((l) => lineKey(l.product) === lineKey(product));
       if (existing) {
-        return prev.map((l) => (l.product.id === product.id ? { ...l, quantity: l.quantity + qty } : l));
+        return prev.map((l) => (lineKey(l.product) === lineKey(product) ? { ...l, quantity: l.quantity + qty } : l));
       }
       return [...prev, { product, quantity: qty, unitPrice: product.priceSale, discount: 0 }];
     });
@@ -255,13 +279,13 @@ export function SaleScreen({ session }: { session: UserSession }) {
     inputRef.current?.focus();
   }
 
-  function updateQuantity(productId: string, quantity: number) {
+  function updateQuantity(key: string, quantity: number) {
     if (!Number.isFinite(quantity) || quantity < 0) return;
-    setCart((prev) => prev.map((l) => (l.product.id === productId ? { ...l, quantity } : l)));
+    setCart((prev) => prev.map((l) => (lineKey(l.product) === key ? { ...l, quantity } : l)));
   }
 
-  function removeLine(productId: string) {
-    setCart((prev) => prev.filter((l) => l.product.id !== productId));
+  function removeLine(key: string) {
+    setCart((prev) => prev.filter((l) => lineKey(l.product) !== key));
   }
 
   useEffect(() => {
@@ -337,6 +361,21 @@ export function SaleScreen({ session }: { session: UserSession }) {
   return (
     <>
       {showReceipt && lastSale && <ReceiptModal sale={lastSale} onClose={() => setShowReceipt(false)} />}
+      {choicePrompt && (
+        <ComboChoiceModal
+          product={choicePrompt.product}
+          groups={choicePrompt.groups}
+          onCancel={() => {
+            setChoicePrompt(null);
+            inputRef.current?.focus();
+          }}
+          onConfirm={(choice) => {
+            const p = withChoice(choicePrompt.product, choice);
+            setChoicePrompt(null);
+            chooseProduct(p);
+          }}
+        />
+      )}
       {showOpen && (
         <OpenPackModal
           session={session}
@@ -565,7 +604,7 @@ export function SaleScreen({ session }: { session: UserSession }) {
                 </tr>
               )}
               {cart.map((line) => (
-                <tr key={line.product.id}>
+                <tr key={lineKey(line.product)}>
                   <td>{line.product.name}</td>
                   <td>
                     <input
@@ -573,14 +612,14 @@ export function SaleScreen({ session }: { session: UserSession }) {
                       min={0.001}
                       step={1}
                       value={line.quantity}
-                      onChange={(e) => updateQuantity(line.product.id, Number(e.target.value))}
+                      onChange={(e) => updateQuantity(lineKey(line.product), Number(e.target.value))}
                       style={{ width: 64 }}
                     />
                   </td>
                   <td>{brl(line.unitPrice)}</td>
                   <td style={{ fontWeight: 600 }}>{brl((line.quantity * line.unitPrice - line.discount))}</td>
                   <td>
-                    <button className="btn-ghost" onClick={() => removeLine(line.product.id)} aria-label={`Tirar ${line.product.name} da venda`} title="Tirar da venda">
+                    <button className="btn-ghost" onClick={() => removeLine(lineKey(line.product))} aria-label={`Tirar ${line.product.name} da venda`} title="Tirar da venda">
                       <IconClose />
                     </button>
                   </td>
@@ -674,5 +713,7 @@ function toItemInput(line: CartLine) {
     quantity: line.quantity,
     unitPrice: line.unitPrice,
     discount: line.discount,
+    choices: line.product.choice?.choices ?? null,
+    choicesLabel: line.product.choice?.label ?? null,
   };
 }

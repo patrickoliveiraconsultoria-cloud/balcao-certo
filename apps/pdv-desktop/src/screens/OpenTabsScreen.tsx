@@ -2,9 +2,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { PaymentPanel } from "../components/PaymentPanel";
 import { useToast } from "../components/Toast";
-import type { CustomerSummary, PaymentInput, Product, SaleItemDetail, SaleSummary } from "../types";
+import type { ChoiceGroup, ChosenCombo, CustomerSummary, PaymentInput, Product, SaleItemDetail, SaleSummary } from "../types";
 import { brl } from "../format";
 import { IconClose } from "../components/Icons";
+import { ComboChoiceModal } from "../components/ComboChoiceModal";
 
 interface OpenSale {
   id: string;
@@ -16,6 +17,7 @@ interface OpenSale {
 export function OpenTabsScreen() {
   const [sales, setSales] = useState<OpenSale[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [choicePrompt, setChoicePrompt] = useState<{ product: Product; groups: ChoiceGroup[] } | null>(null);
   const [items, setItems] = useState<SaleItemDetail[]>([]);
   // Pagamento completou o total: fecha a comanda sozinho (Enter/F10 no valor).
   const autoCloseRef = useRef(false);
@@ -80,12 +82,29 @@ export function OpenTabsScreen() {
     }
   }
 
-  async function addItem(product: Product) {
+  async function addItem(product: Product, choice?: ChosenCombo) {
     if (!selected) return;
+    // Copão/combo com escolha (sabor do gelo...): pergunta antes de lançar.
+    if (product.isCombo && !choice) {
+      const groups = await invoke<ChoiceGroup[]>("get_combo_choices", { productId: product.id }).catch(() => []);
+      if (groups.length > 0) {
+        setQuery("");
+        setResults([]);
+        setChoicePrompt({ product, groups });
+        return;
+      }
+    }
     try {
       await invoke("add_item_to_sale", {
         saleId: selected.id,
-        item: { productId: product.id, quantity: 1, unitPrice: product.priceSale, discount: 0 },
+        item: {
+          productId: product.id,
+          quantity: 1,
+          unitPrice: product.priceSale,
+          discount: 0,
+          choices: choice?.choices ?? null,
+          choicesLabel: choice?.label ?? null,
+        },
       });
       // Total mudou: pagamentos já lançados podem não cobrir mais (ou
       // sobrar) — recomeça o pagamento pra não fechar com valor errado.
@@ -105,7 +124,7 @@ export function OpenTabsScreen() {
     if (!selected || !Number.isFinite(quantity) || quantity < 0 || quantity === it.quantity) return;
     if (quantity === 0 && !window.confirm(`Tirar ${it.productName} da comanda?`)) return;
     try {
-      await invoke("set_sale_item_quantity", { saleId: selected.id, productId: it.productId, quantity });
+      await invoke("set_sale_item_quantity", { saleId: selected.id, productId: it.productId, choices: it.choices ?? null, quantity });
       setPayments([]);
       setFiadoCustomer(null);
       toast(quantity === 0 ? `${it.productName} tirado da comanda` : `${it.productName}: quantidade ${quantity}`, "success");
@@ -164,6 +183,18 @@ export function OpenTabsScreen() {
 
   return (
     <div style={{ display: "flex", gap: 20, padding: 20, alignItems: "flex-start" }}>
+      {choicePrompt && (
+        <ComboChoiceModal
+          product={choicePrompt.product}
+          groups={choicePrompt.groups}
+          onCancel={() => setChoicePrompt(null)}
+          onConfirm={(choice) => {
+            const { product } = choicePrompt;
+            setChoicePrompt(null);
+            addItem(product, choice);
+          }}
+        />
+      )}
       <div style={{ flex: 1, minWidth: 220 }} className="card stack">
         <h2>Comandas abertas</h2>
         {sales.length === 0 && <p style={{ color: "var(--text-muted)" }}>Nenhuma comanda aberta.</p>}
@@ -254,7 +285,7 @@ export function OpenTabsScreen() {
                     </tr>
                   )}
                   {items.map((it) => (
-                    <tr key={it.productId}>
+                    <tr key={`${it.productId}|${it.choices ?? ""}`}>
                       <td>{it.productName}</td>
                       <td>
                         <div className="row" style={{ gap: 4, alignItems: "center", flexWrap: "nowrap" }}>
@@ -268,7 +299,7 @@ export function OpenTabsScreen() {
                             −
                           </button>
                           <input
-                            key={`${it.productId}-${it.quantity}`}
+                            key={`${it.productId}|${it.choices ?? ""}-${it.quantity}`}
                             type="number"
                             min={0}
                             step={1}

@@ -30,6 +30,8 @@ pub fn run() {
             commands::auth::login_pin,
             commands::auth::login_password,
             commands::auth::change_password,
+            commands::sales::get_combo_choices,
+            commands::sales::cancel_closed_sale,
             commands::catalog::search_products,
             commands::catalog::list_quick_products,
             commands::catalog::search_customers,

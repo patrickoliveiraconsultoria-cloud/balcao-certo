@@ -39,6 +39,20 @@ pub struct CartItemInput {
     pub quantity: f64,
     pub unit_price: f64,
     pub discount: f64,
+    /// Copão/combo: o que foi escolhido e quanto sai de cada um por combo.
+    #[serde(default)]
+    pub choices: Option<Vec<ComboChoice>>,
+    #[serde(default)]
+    pub choices_label: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ComboChoice {
+    pub product_id: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    pub qty: f64,
 }
 
 #[derive(Debug, Deserialize, Clone)]

@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Fragment, useEffect, useState } from "react";
 import { METHOD_LABELS, paymentLabel } from "../components/PaymentPanel";
-import type { ClosedSale, PaymentInput } from "../types";
+import type { ClosedSale, PaymentInput, UserSession } from "../types";
+import { useToast } from "../components/Toast";
 import { brl } from "../format";
 
 type Scope = "shift" | "today";
@@ -19,7 +20,9 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: 
  * pagamento, pra conferir durante o dia se foi tudo lançado certo — antes
  * de chegar no fechamento e descobrir a diferença.
  */
-export function SalesHistoryScreen() {
+export function SalesHistoryScreen({ session, canCancel }: { session: UserSession; canCancel: boolean }) {
+  const toast = useToast();
+  const [reload, setReload] = useState(0);
   const [scope, setScope] = useState<Scope>("shift");
   const [sales, setSales] = useState<ClosedSale[]>([]);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -32,7 +35,20 @@ export function SalesHistoryScreen() {
         setError(null);
       })
       .catch((err) => setError(typeof err === "string" ? err : "Erro ao carregar vendas"));
-  }, [scope]);
+  }, [scope, reload]);
+
+  async function cancelSale(s: ClosedSale) {
+    const what = s.type === "comanda" ? `a comanda "${s.tabLabel ?? "sem nome"}"` : `a venda das ${time(s.closedAt)}`;
+    if (!window.confirm(`Excluir ${what} (${fmt(s.total)})? Os itens voltam para o estoque e ela sai do caixa e do painel.`)) return;
+    try {
+      await invoke("cancel_closed_sale", { saleId: s.id, userId: session.id });
+      toast("Venda excluída", "success");
+      setExpanded(null);
+      setReload((n) => n + 1);
+    } catch (err) {
+      toast(typeof err === "string" ? err : "Não foi possível excluir", "error");
+    }
+  }
 
   const total = sales.reduce((sum, s) => sum + s.total, 0);
   const byMethod = new Map<PaymentInput["method"], number>();
@@ -129,6 +145,20 @@ export function SalesHistoryScreen() {
                             <span>{fmt(it.total)}</span>
                           </div>
                         ))}
+                        {canCancel && scope === "shift" && (
+                          <div className="row" style={{ justifyContent: "flex-end", marginTop: 8 }}>
+                            <button
+                              className="btn-ghost"
+                              style={{ color: "var(--danger)" }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                cancelSale(s);
+                              }}
+                            >
+                              Excluir venda
+                            </button>
+                          </div>
+                        )}
                       </td>
                     </tr>
                   )}
