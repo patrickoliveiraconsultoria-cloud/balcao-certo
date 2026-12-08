@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { InvoiceReview } from "@/components/purchases/InvoiceReview";
 import { createPurchase, formatDateOnly, importPurchaseFile, listMoneyAccounts, listProducts, listPurchases, listSuppliers, type Purchase } from "@/lib/api";
 import { exportRowsToExcel } from "@/lib/exportExcel";
+import { localISODate } from "@/lib/dates";
 
 interface DraftItem {
   productId: string;
@@ -25,7 +26,7 @@ export default function PurchasesPage() {
 
   const [supplierId, setSupplierId] = useState("");
   const [invoiceNumber, setInvoiceNumber] = useState("");
-  const [purchaseDate, setPurchaseDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [purchaseDate, setPurchaseDate] = useState(() => localISODate());
   const [dueDate, setDueDate] = useState("");
   const [payNow, setPayNow] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState("dinheiro");
@@ -116,7 +117,7 @@ export default function PurchasesPage() {
       setSuccess(message);
       setSupplierId("");
       setInvoiceNumber("");
-      setPurchaseDate(new Date().toISOString().slice(0, 10));
+      setPurchaseDate(localISODate());
       setDueDate("");
       setPayNow(false);
       setPaymentMethod("dinheiro");
@@ -311,7 +312,7 @@ export default function PurchasesPage() {
           type="button"
           onClick={() =>
             exportRowsToExcel(
-              `compras-${new Date().toISOString().slice(0, 10)}.xlsx`,
+              `compras-${localISODate()}.xlsx`,
               "Compras",
               purchases.map((p) => ({
                 Data: formatDateOnly(p.purchaseDate),

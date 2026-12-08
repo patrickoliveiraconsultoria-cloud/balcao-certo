@@ -5,6 +5,7 @@ import { AlertTriangle, Check, CheckCircle2, Circle, Trash2, X } from "lucide-re
 import { useMemo, useState } from "react";
 import { createPurchase, createSupplier } from "@/lib/api";
 import { brl } from "@/lib/format";
+import { localISODate } from "@/lib/dates";
 
 /** Abaixo disso o casamento por nome é incerto: a linha pede "conferido". */
 const CONFIDENT_MATCH = 0.7;
@@ -40,7 +41,7 @@ const PRAZO_METHODS = [
 ];
 
 const qty = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => localISODate();
 
 function doubtOf(row: PreviewRow): string | null {
   if (!row.matchedProductId) return null;

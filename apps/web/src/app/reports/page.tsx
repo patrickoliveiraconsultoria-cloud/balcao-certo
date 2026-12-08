@@ -44,6 +44,7 @@ import {
   type SupplierPaymentRow,
   type TurnoverMarginRow,
 } from "@/lib/reports";
+import { localISODate } from "@/lib/dates";
 
 const DRE_GROUP_LABEL: Record<string, string> = {
   revenue: "Receita",
@@ -60,7 +61,7 @@ const TABS = [
 ] as const;
 
 function toDateInput(d: Date) {
-  return d.toISOString().slice(0, 10);
+  return localISODate(d);
 }
 
 export default function ReportsPage() {

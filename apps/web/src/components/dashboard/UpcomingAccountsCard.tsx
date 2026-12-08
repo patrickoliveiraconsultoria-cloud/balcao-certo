@@ -8,6 +8,7 @@ import Link from "next/link";
 import { formatDateOnly } from "@/lib/api";
 import { STATUS } from "@/lib/chartColors";
 import type { AccountsSummary } from "@/lib/api";
+import { localISODate } from "@/lib/dates";
 
 const DRE_GROUP_LABEL: Record<string, string> = {
   revenue: "Receita",
@@ -44,7 +45,7 @@ export function UpcomingAccountsCard({ summary, upcoming }: { summary: AccountsS
       ) : (
         <ul className="space-y-2">
           {upcoming.map((a) => {
-            const isOverdue = a.dueDate.slice(0, 10) < new Date().toISOString().slice(0, 10);
+            const isOverdue = a.dueDate.slice(0, 10) < localISODate();
             return (
               <li key={a.id} className="flex items-center justify-between gap-3 text-sm">
                 <span className="flex items-center gap-2">

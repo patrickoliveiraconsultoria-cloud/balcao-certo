@@ -8,6 +8,7 @@ import { BarChart3 } from "lucide-react";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { PromotionAnalysisPanel } from "@/components/PromotionAnalysisPanel";
 import { createPromotion, deactivatePromotion, listProducts, listPromotions } from "@/lib/api";
+import { localISODate } from "@/lib/dates";
 
 type DiscountType = "percent" | "fixed_amount" | "final_price";
 
@@ -33,7 +34,7 @@ function computePreview(product: Product | undefined, discountType: DiscountType
 }
 
 function today() {
-  return new Date().toISOString().slice(0, 10);
+  return localISODate();
 }
 
 export default function PromotionsPage() {

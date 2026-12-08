@@ -26,6 +26,7 @@ import {
   type AccountsSummary,
 } from "@/lib/api";
 import { exportRowsToExcel } from "@/lib/exportExcel";
+import { localISODate } from "@/lib/dates";
 
 const PAYMENT_METHOD_OPTIONS = [
   { value: "dinheiro", label: "Dinheiro" },
@@ -69,7 +70,7 @@ export default function AccountsPage() {
   const [newCounterpartyId, setNewCounterpartyId] = useState("");
   const [newDescription, setNewDescription] = useState("");
   const [newChartAccountId, setNewChartAccountId] = useState("");
-  const [newDueDate, setNewDueDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [newDueDate, setNewDueDate] = useState(() => localISODate());
   const [newAmount, setNewAmount] = useState("");
   const [savingNewAccount, setSavingNewAccount] = useState(false);
   // "Já foi pago": cadastra e dá baixa no mesmo passo.
@@ -210,7 +211,7 @@ export default function AccountsPage() {
   function openPayModal(account: AccountPayableReceivable) {
     setPayingAccount(account);
     setPayAmount((account.amount - account.paidAmount).toFixed(2));
-    setPayDate(new Date().toISOString().slice(0, 10));
+    setPayDate(localISODate());
     setPayMethod("dinheiro");
     setPayNote("");
     setPayMoneyAccountId("");
@@ -598,7 +599,7 @@ export default function AccountsPage() {
           type="button"
           onClick={() =>
             exportRowsToExcel(
-              `contas-${new Date().toISOString().slice(0, 10)}.xlsx`,
+              `contas-${localISODate()}.xlsx`,
               "Contas",
               accounts.map((a) => ({
                 Vencimento: formatDateOnly(a.dueDate),
@@ -632,7 +633,7 @@ export default function AccountsPage() {
           </thead>
           <tbody>
             {visibleAccounts.map((a) => {
-              const isOverdue = a.status !== "paid" && a.dueDate.slice(0, 10) < new Date().toISOString().slice(0, 10);
+              const isOverdue = a.status !== "paid" && a.dueDate.slice(0, 10) < localISODate();
               const expanded = expandedAccountId === a.id;
               return (
                 <Fragment key={a.id}>
