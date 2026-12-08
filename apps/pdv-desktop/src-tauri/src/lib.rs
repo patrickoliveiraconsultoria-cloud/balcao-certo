@@ -45,6 +45,7 @@ pub fn run() {
             commands::sales::close_sale,
             commands::config::get_terminal_config,
             commands::config::set_terminal_config,
+            commands::config::get_sync_status,
             commands::sales::get_sale_items,
             commands::sales::list_closed_sales,
             commands::cash_closing::get_cash_session,

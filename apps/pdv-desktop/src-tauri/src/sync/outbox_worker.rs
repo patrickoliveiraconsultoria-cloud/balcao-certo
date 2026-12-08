@@ -43,6 +43,25 @@ struct TerminalConfig {
     backend_url: String,
 }
 
+/// Endereço da nuvem sempre em https (fora da rede local). Com "http://" o
+/// servidor redireciona: o pull (GET) segue normal, mas o envio (POST) vira GET
+/// no redirecionamento e as vendas nunca chegavam — nenhum erro aparecia.
+pub fn normalize_backend_url(url: &str) -> String {
+    let url = url.trim().trim_end_matches('/');
+    if let Some(rest) = url.strip_prefix("http://") {
+        let host = rest.split(['/', ':']).next().unwrap_or("");
+        let local = host == "localhost"
+            || host.starts_with("127.")
+            || host.starts_with("192.168.")
+            || host.starts_with("10.")
+            || host.ends_with(".local");
+        if !local {
+            return format!("https://{rest}");
+        }
+    }
+    url.to_string()
+}
+
 fn load_terminal_config(conn: &Connection) -> Option<TerminalConfig> {
     conn.query_row(
         "SELECT terminal_id, api_key, backend_url FROM terminal_config WHERE id = 1",
@@ -51,7 +70,7 @@ fn load_terminal_config(conn: &Connection) -> Option<TerminalConfig> {
             Ok(TerminalConfig {
                 terminal_id: row.get(0)?,
                 api_key: row.get(1)?,
-                backend_url: row.get(2)?,
+                backend_url: normalize_backend_url(&row.get::<_, String>(2)?),
             })
         },
     )
@@ -129,6 +148,11 @@ async fn push_pending(
         .send()
         .await
         .map_err(|e| e.to_string())?;
+    if !response.status().is_success() {
+        let status = response.status();
+        let body = response.text().await.unwrap_or_default();
+        return Err(format!("envio recusado ({status}): {}", body.chars().take(300).collect::<String>()));
+    }
 
     let results: Vec<Value> = response.json().await.map_err(|e| e.to_string())?;
 
@@ -352,4 +376,17 @@ async fn pull_catalog(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod url_tests {
+    use super::normalize_backend_url as n;
+
+    #[test]
+    fn nuvem_sempre_https() {
+        assert_eq!(n("http://backend-production-0dcab004.up.railway.app/"), "https://backend-production-0dcab004.up.railway.app");
+        assert_eq!(n(" https://x.up.railway.app "), "https://x.up.railway.app");
+        assert_eq!(n("http://localhost:3001"), "http://localhost:3001");
+        assert_eq!(n("http://192.168.0.10:3001"), "http://192.168.0.10:3001");
+    }
 }

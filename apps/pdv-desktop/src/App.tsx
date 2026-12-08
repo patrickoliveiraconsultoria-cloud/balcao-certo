@@ -10,6 +10,7 @@ import { SaleScreen } from "./screens/SaleScreen";
 import { SalesHistoryScreen } from "./screens/SalesHistoryScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { UpdateBanner } from "./components/UpdateBanner";
+import { SyncWarning } from "./components/SyncWarning";
 import { StockScreen } from "./screens/StockScreen";
 import { BRAND } from "./theme";
 import type { CashSessionState, UserSession } from "./types";
@@ -77,6 +78,7 @@ function App() {
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100vh" }}>
       <UpdateBanner />
+      <SyncWarning />
       <header className="app-header">
         <img src={logo} alt={BRAND.name} className="app-logo" />
         {TABS.map(({ key, label, icon: Icon }) => (

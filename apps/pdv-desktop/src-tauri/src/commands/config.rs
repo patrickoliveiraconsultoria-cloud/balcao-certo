@@ -41,8 +41,32 @@ pub fn set_terminal_config(state: State<AppState>, config: TerminalConfigDto) ->
         "INSERT INTO terminal_config (id, terminal_id, api_key, backend_url, label) VALUES (1, ?1, ?2, ?3, ?4)
          ON CONFLICT (id) DO UPDATE SET terminal_id = excluded.terminal_id, api_key = excluded.api_key,
            backend_url = excluded.backend_url, label = excluded.label",
-        params![config.terminal_id, config.api_key, config.backend_url, config.label],
+        params![
+            config.terminal_id,
+            config.api_key,
+            crate::sync::outbox_worker::normalize_backend_url(&config.backend_url),
+            config.label
+        ],
     )
     .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncStatus {
+    pub pending: i64,
+    pub oldest_pending_at: Option<String>,
+}
+
+/// Quantos lançamentos ainda não subiram pra nuvem — o caixa avisa se ficar parado.
+#[tauri::command]
+pub fn get_sync_status(state: State<AppState>) -> Result<SyncStatus, String> {
+    let conn = state.db.lock().map_err(|e| e.to_string())?;
+    conn.query_row(
+        "SELECT COUNT(*), MIN(created_at) FROM outbox_event WHERE sync_status = 'pending'",
+        [],
+        |r| Ok(SyncStatus { pending: r.get(0)?, oldest_pending_at: r.get(1)? }),
+    )
+    .map_err(|e| e.to_string())
 }

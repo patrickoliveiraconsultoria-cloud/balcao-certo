@@ -1,11 +1,11 @@
 {
-  "version": "1.0.6",
-  "notes": "Botão Abrir maço/garrafa e aviso quando acaba o solto; comanda: diminuir, aumentar ou tirar item já lançado",
-  "pub_date": "2026-12-08T01:12:15.775Z",
+  "version": "1.0.7",
+  "notes": "Corrige envio das vendas para o painel (endereço https) e avisa em vermelho quando há vendas não enviadas",
+  "pub_date": "2026-12-08T01:33:19.681Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSOFR1TWFjK1k2OE1kYVhMNUhwM2Z1c28zWDY3Vk1LNzJuaUlUamtQT1ZjRVV0UVlEUjdzVFg3aXNKN3ZhU2hDcmd3a2tYa3FzWWFxREV1SkRwM3ZNTTd6TGFQS2YyVEFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjkyMzM0CWZpbGU6QmFsY2FvIENlcnRvIFBEVl8xLjAuNl94NjQtc2V0dXAuZXhlCXZlcnNpb246MS4wLjYKeVViQTIxcEROVE5OZXZzbkx0Vk96MWFCRGZxYVNJN3FHUGttRlgyUFRObEs4Mk8zZkQ3R1M0VUNvUmY0SFFNWGMwUmc5bG9aV0lrdmxvM3QraCtOQ1E9PQo=",
-      "url": "https://balcao-certo-web-two.vercel.app/pdv/Balcao-Certo-PDV_1.0.6_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSOFR1TWFjK1k2OEVDbG1uZXdwc0hOVi9KVkFnbGZ3bzBrN1ZxbGg5Q2RWMDdITi92T3hXN2F1SnNGNUZqS096czR4WlBXZDZ1eHI3bDJWYzZKMjJlT2xQT0lycDBCQlFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjkzNTk4CWZpbGU6QmFsY2FvIENlcnRvIFBEVl8xLjAuN194NjQtc2V0dXAuZXhlCXZlcnNpb246MS4wLjcKQThGWjlEcFRHY1RJQ3RRNGYrQ2o3QUVNMDlUREYvVnB5Ui9yeGtTa2tzZW9YcjJlKytRMjFJTmZmZHdTbjduUEpHZENNSnloNkU3V0ErV0NWclpjQ2c9PQo=",
+      "url": "https://balcao-certo-web-two.vercel.app/pdv/Balcao-Certo-PDV_1.0.7_x64-setup.exe"
     }
   }
 }
