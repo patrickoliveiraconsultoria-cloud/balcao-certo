@@ -19,14 +19,23 @@ export default function LoginPage() {
     setError(null);
     setLoading(true);
     try {
-      const { accessToken } = await login(loginValue, password);
+      const { accessToken, mustChangePassword } = await login(loginValue, password);
       localStorage.setItem("accessToken", accessToken);
-      router.push("/");
+      // Senha provisória (ex.: mudar123): troca obrigatória antes de usar o painel.
+      if (mustChangePassword) {
+        localStorage.setItem("mustChangePassword", "1");
+        router.push("/my-password");
+      } else {
+        localStorage.removeItem("mustChangePassword");
+        router.push("/");
+      }
     } catch (err) {
       // Servidor fora do ar não é senha errada: o ErrorState mostra "Sem
       // conexão" quando a mensagem é de rede; o resto é credencial.
       const msg = err instanceof Error ? err.message : "";
-      setError(/failed to fetch|networkerror|load failed/i.test(msg) ? msg : "Usuário ou senha incorretos. Confira e tente de novo.");
+      setError(
+        /failed to fetch|networkerror|load failed|atendente/i.test(msg) ? msg : "Usuário ou senha incorretos. Confira e tente de novo.",
+      );
     } finally {
       setLoading(false);
     }

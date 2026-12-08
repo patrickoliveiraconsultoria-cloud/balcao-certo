@@ -215,11 +215,12 @@ export class PacksService {
       };
       await move(productId, 'OPEN_OUT', -1);
       const leftover = Number(child.stock);
-      if (child.pdv_hidden) await move(p.child, 'OPEN_DIFF', -leftover);
+      // Abriu um novo = o anterior acabou: zera o que o sistema achava que sobrava.
+      await move(p.child, 'OPEN_DIFF', -leftover);
       await move(p.child, 'OPEN_IN', Number(p.qty));
       await client.query('COMMIT');
       await this.audit.log({ storeId, userId, entityType: 'product', entityId: productId, action: 'update', after: { opened: true, reason } });
-      return { productName: p.name, childName: child.name, added: Number(p.qty), leftoverBefore: child.pdv_hidden ? leftover : null };
+      return { productName: p.name, childName: child.name, added: Number(p.qty), leftoverBefore: leftover };
     } catch (err) {
       await client.query('ROLLBACK');
       throw err;

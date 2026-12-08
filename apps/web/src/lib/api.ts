@@ -55,7 +55,7 @@ export function formatDateOnly(dateOnly: string): string {
   return `${day}/${month}/${year}`;
 }
 
-export async function login(loginValue: string, password: string): Promise<{ accessToken: string }> {
+export async function login(loginValue: string, password: string): Promise<{ accessToken: string; mustChangePassword?: boolean }> {
   const res = await fetch(`${API_URL}/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -216,6 +216,27 @@ export interface Employee {
   login: string;
   roleName: string;
   active: boolean;
+  mustChangePassword?: boolean;
+  hasPin?: boolean;
+}
+
+export function listRoles(): Promise<string[]> {
+  return authedFetch("/users/roles");
+}
+
+export interface UpdateEmployeeInput {
+  name?: string;
+  login?: string;
+  roleName?: string;
+  active?: boolean;
+  /** Senha provisória: a pessoa é obrigada a trocar no próximo acesso. */
+  password?: string;
+  /** null remove o PIN. */
+  pin?: string | null;
+}
+
+export function updateEmployee(id: string, input: UpdateEmployeeInput): Promise<{ ok: boolean }> {
+  return authedFetch(`/users/${id}`, { method: "PATCH", body: JSON.stringify(input) });
 }
 
 export function listEmployees(): Promise<Employee[]> {

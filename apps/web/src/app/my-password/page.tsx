@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ErrorState } from "@/components/ui/States";
 import { changeOwnPassword } from "@/lib/api";
 
@@ -13,6 +13,14 @@ export default function MyPasswordPage() {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [forced, setForced] = useState(false);
+  useEffect(() => {
+    try {
+      setForced(localStorage.getItem("mustChangePassword") === "1");
+    } catch {
+      /* ok */
+    }
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -23,6 +31,12 @@ export default function MyPasswordPage() {
     setSaving(true);
     try {
       await changeOwnPassword(current, next);
+      try {
+        localStorage.removeItem("mustChangePassword");
+        setForced(false);
+      } catch {
+        /* ok */
+      }
       setCurrent("");
       setNext("");
       setConfirm("");
@@ -37,6 +51,12 @@ export default function MyPasswordPage() {
   return (
     <div className="page">
       <h1 className="page-title">Trocar minha senha</h1>
+      {forced && !done && (
+        <p className="card max-w-md p-4 text-sm" style={{ borderColor: "var(--warning)" }}>
+          Você entrou com uma senha provisória. Crie a sua senha agora para continuar: na &quot;senha atual&quot;, digite a
+          provisória que recebeu.
+        </p>
+      )}
 
       <form onSubmit={handleSubmit} className="card flex max-w-md flex-col gap-4 p-5">
         <label className="flex flex-col gap-1 text-sm font-medium">

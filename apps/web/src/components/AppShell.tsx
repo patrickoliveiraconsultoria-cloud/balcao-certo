@@ -1,7 +1,7 @@
 "use client";
 
 import { Menu } from "lucide-react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useBranding } from "./BrandingProvider";
 import { Sidebar } from "./Sidebar";
@@ -10,6 +10,7 @@ const COLLAPSE_KEY = "sidebar-collapsed";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { branding } = useBranding();
   const [mobileOpen, setMobileOpen] = useState(false);
   // Começa sempre expandido no servidor (evita mismatch de hidratação) — a
@@ -35,6 +36,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       return next;
     });
   }
+
+  // Senha provisória: enquanto não trocar, qualquer página leva pra "Trocar minha senha".
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("mustChangePassword") === "1" && pathname !== "/my-password" && pathname !== "/login") {
+        router.replace("/my-password");
+      }
+    } catch {
+      /* sem localStorage: segue */
+    }
+  }, [pathname, router]);
 
   // Fecha o menu mobile sempre que a rota muda (navegar já implica "fechar").
   useEffect(() => {
