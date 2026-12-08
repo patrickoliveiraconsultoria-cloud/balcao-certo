@@ -21,6 +21,10 @@ export function OpenTabsScreen() {
   const [items, setItems] = useState<SaleItemDetail[]>([]);
   // Pagamento completou o total: fecha a comanda sozinho (Enter/F10 no valor).
   const autoCloseRef = useRef(false);
+  // Troco do dinheiro: a comanda fecha sozinha ao completar o pagamento, então
+  // o troco fica em destaque aqui até a próxima comanda ser aberta.
+  const changeRef = useRef<number | null>(null);
+  const [lastClosed, setLastClosed] = useState<{ label: string; total: number; change: number | null } | null>(null);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Product[]>([]);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
@@ -49,6 +53,8 @@ export function OpenTabsScreen() {
   }, []);
 
   function selectTab(sale: OpenSale) {
+    setLastClosed(null);
+    changeRef.current = null;
     setSelectedId(sale.id);
     setPayments([]);
     setFiadoCustomer(null);
@@ -168,7 +174,9 @@ export function OpenTabsScreen() {
         payments,
         customerId: fiadoCustomer?.id ?? null,
       });
-      toast(`${selected.tabLabel ?? "Comanda"} fechada — total ${brl(summary.total)}`, "success");
+      const change = changeRef.current && changeRef.current > 0.005 ? changeRef.current : null;
+      setLastClosed({ label: selected.tabLabel ?? "Comanda", total: summary.total, change });
+      changeRef.current = null;
       setSelectedId(null);
       setItems([]);
       setPayments([]);
@@ -215,6 +223,22 @@ export function OpenTabsScreen() {
           </button>
         ))}
       </div>
+
+      {!selected && lastClosed && (
+        <div style={{ flex: 3 }} className="card stack">
+          <div className="sale-display sale-display--done" role="status" aria-live="polite">
+            <span className="sale-display__label">{lastClosed.change ? "Troco" : "Comanda fechada"}</span>
+            <strong className="sale-display__value">{brl(lastClosed.change ?? lastClosed.total)}</strong>
+            <span className="sale-display__hint">
+              {lastClosed.label} · total {brl(lastClosed.total)}
+              {lastClosed.change ? "" : " · sem troco"}
+            </span>
+          </div>
+          <button className="btn-ghost" onClick={() => setLastClosed(null)}>
+            Ok, entreguei
+          </button>
+        </div>
+      )}
 
       {selected && (
         <>
@@ -348,6 +372,9 @@ export function OpenTabsScreen() {
               onPaymentsChange={setPayments}
               fiadoCustomer={fiadoCustomer}
               onFiadoCustomerChange={setFiadoCustomer}
+              onChangeDue={(c) => {
+                changeRef.current = c;
+              }}
               onPaid={() => {
                 autoCloseRef.current = true;
               }}

@@ -1,15 +1,39 @@
 import { useMemo, useState } from "react";
+import imgLogin from "../assets/help/login.png";
+import imgPrimeiroAcesso from "../assets/help/primeiro-acesso.png";
+import imgAbrirCaixa from "../assets/help/abrir-caixa.png";
+import imgVendaBusca from "../assets/help/venda-busca.png";
+import imgVendaQuantidade from "../assets/help/venda-quantidade.png";
+import imgTroco from "../assets/help/troco.png";
+import imgPagamento from "../assets/help/pagamento.png";
+import imgCopao from "../assets/help/copao.png";
+import imgAcabouSolto from "../assets/help/acabou-solto.png";
+import imgAbrirMaco from "../assets/help/abrir-maco.png";
+import imgComandas from "../assets/help/comandas.png";
+import imgTrocoComanda from "../assets/help/troco-comanda.png";
+import imgVendasEfetuadas from "../assets/help/vendas-efetuadas.png";
+import imgAporteRetirada from "../assets/help/aporte-retirada.png";
+import imgFecharCaixa from "../assets/help/fechar-caixa.png";
+import imgAvisoSync from "../assets/help/aviso-sync.png";
+import imgEstoque from "../assets/help/estoque.png";
+import imgVendaTela from "../assets/help/venda-tela.jpg";
 
 /**
  * Aba Ajuda: manual do caixa para as atendentes. Tudo aqui é texto fixo
  * (funciona sem internet). Ao mudar o caixa, atualize o tópico correspondente.
  */
-type Topic = { id: string; title: string; steps?: string[]; tips?: string[]; keys?: [string, string][] };
+// Foto da tela mostrada logo depois do passo `after` (0 = primeiro passo).
+type Pic = { after: number; src: string; caption: string };
+type Topic = { id: string; title: string; steps?: string[]; tips?: string[]; keys?: [string, string][]; pics?: Pic[] };
 
 const TOPICS: Topic[] = [
   {
     id: "entrar",
     title: "Entrar no caixa e primeiro acesso",
+    pics: [
+      { after: 0, src: imgLogin, caption: "Tela de entrada" },
+      { after: 1, src: imgPrimeiroAcesso, caption: "Primeiro acesso: criar a sua senha" },
+    ],
     steps: [
       "Digite o seu usuário e a sua senha e clique em Entrar.",
       "No primeiro acesso você recebe uma senha provisória (ex.: mudar123). O caixa pede para criar a sua senha: digite a provisória, depois a nova duas vezes (mínimo 6 caracteres) e clique em Salvar minha senha.",
@@ -21,6 +45,9 @@ const TOPICS: Topic[] = [
   {
     id: "abrir",
     title: "Abrir o caixa (troco inicial)",
+    pics: [
+      { after: 1, src: imgAbrirCaixa, caption: "Abrir caixa: digite o dinheiro da gaveta" },
+    ],
     steps: [
       "Ao entrar em Venda ou Comandas com o caixa fechado, aparece a tela Abrir caixa.",
       "Conte o dinheiro que está na gaveta e digite o valor (o caixa sugere o que ficou no último fechamento).",
@@ -30,6 +57,12 @@ const TOPICS: Topic[] = [
   {
     id: "vender",
     title: "Fazer uma venda",
+    pics: [
+      { after: 1, src: imgVendaBusca, caption: "Digitou parte do nome: escolha na lista" },
+      { after: 2, src: imgVendaQuantidade, caption: "Quantidade: Enter adiciona" },
+      { after: 3, src: imgVendaTela, caption: "Venda com os itens e o total" },
+      { after: 4, src: imgTroco, caption: "Venda finalizada: troco em destaque" },
+    ],
     steps: [
       "Na aba Venda, bipe o código de barras com o leitor ou digite parte do nome do produto.",
       "Com o nome: use as setas ↑ ↓ para escolher na lista e aperte Enter (ou clique no produto).",
@@ -47,6 +80,10 @@ const TOPICS: Topic[] = [
   {
     id: "pagamento",
     title: "Pagamento (dinheiro, Pix, cartão, fiado)",
+    pics: [
+      { after: 1, src: imgPagamento, caption: "Forma escolhida: o valor que falta já vem preenchido" },
+      { after: 2, src: imgTroco, caption: "Troco em destaque" },
+    ],
     keys: [
       ["F1", "Dinheiro"],
       ["F2", "Pix"],
@@ -69,11 +106,16 @@ const TOPICS: Topic[] = [
   {
     id: "comandas",
     title: "Comandas (mesa ou cliente que paga depois)",
+    pics: [
+      { after: 1, src: imgComandas, caption: "Comandas abertas e os itens da comanda escolhida" },
+      { after: 4, src: imgTrocoComanda, caption: "Comanda paga em dinheiro: o troco fica na tela" },
+    ],
     steps: [
       "Abrir: na aba Venda, marque Comanda, lance os itens, escreva o nome do cliente ou mesa e clique em Abrir / lançar na comanda (F10).",
       "Lançar mais itens: aba Comandas, clique na comanda e bipe ou digite o produto no campo Lançar mais um item.",
       "Corrigir quantidade: use os botões − e + da linha, ou digite a quantidade certa. O X tira o item da comanda.",
       "Receber: na comanda, lance o pagamento como numa venda. Quando o valor fecha, a comanda fecha sozinha (ou clique em Fechar comanda).",
+      "Pagou em dinheiro? Depois que a comanda fecha, o troco aparece grande na tela. Entregue ao cliente e clique em Ok, entreguei.",
       "Lançou a comanda errada? Clique em Excluir comanda: ela some e os itens voltam para o estoque.",
     ],
     tips: [
@@ -83,6 +125,9 @@ const TOPICS: Topic[] = [
   {
     id: "copao",
     title: "Copão e combo (escolher sabor do gelo, energético...)",
+    pics: [
+      { after: 2, src: imgCopao, caption: "Escolha do sabor do gelo no copão" },
+    ],
     steps: [
       "Lance o copão ou combo como qualquer produto (busca ou grade).",
       "Abre uma janela com as escolhas: por exemplo, Sabor do gelo e Energético. O quadro destacado é o que falta escolher.",
@@ -96,6 +141,10 @@ const TOPICS: Topic[] = [
   {
     id: "abrir-maco",
     title: "Abrir maço, pacote ou garrafa (itens vendidos soltos ou em dose)",
+    pics: [
+      { after: 1, src: imgAbrirMaco, caption: "Abrir maço/garrafa: escolha o que abriu" },
+      { after: 2, src: imgAcabouSolto, caption: "Aviso quando o solto acabou" },
+    ],
     steps: [
       "Cigarro solto, seda solta e dose saem de um maço, pacote ou garrafa aberto.",
       "Quando o aberto ACABAR e você abrir um novo, clique em Abrir maço/garrafa (na aba Venda), escolha o que abriu e confirme. Sai 1 fechado do estoque e entram as unidades ou ml no solto.",
@@ -111,6 +160,9 @@ const TOPICS: Topic[] = [
   {
     id: "estoque",
     title: "Consultar estoque",
+    pics: [
+      { after: 0, src: imgEstoque, caption: "Consulta de estoque" },
+    ],
     steps: [
       "Aba Estoque: bipe o código ou digite o nome para ver quanto o sistema tem.",
       "Viu que o número não bate com a prateleira? Avise o gerente: só ele ajusta o estoque no painel.",
@@ -119,6 +171,9 @@ const TOPICS: Topic[] = [
   {
     id: "vendas",
     title: "Vendas efetuadas",
+    pics: [
+      { after: 1, src: imgVendasEfetuadas, caption: "Vendas efetuadas: clique para ver os detalhes" },
+    ],
     steps: [
       "Aba Vendas efetuadas: lista as vendas do Turno atual (desde o último fechamento) ou de Hoje (todos os turnos).",
       "Clique numa venda para ver os itens e as formas de pagamento.",
@@ -128,6 +183,9 @@ const TOPICS: Topic[] = [
   {
     id: "dinheiro",
     title: "Aporte e retirada de dinheiro",
+    pics: [
+      { after: 0, src: imgAporteRetirada, caption: "Aportes e retiradas do turno" },
+    ],
     steps: [
       "Na aba Fechar Caixa, em Aportes e retiradas do turno.",
       "Aporte: entrou dinheiro na gaveta que não é venda (ex.: troco que o gerente trouxe). Informe o valor e de onde veio.",
@@ -138,6 +196,9 @@ const TOPICS: Topic[] = [
   {
     id: "fechar",
     title: "Fechar o caixa",
+    pics: [
+      { after: 0, src: imgFecharCaixa, caption: "Fechar caixa: conte e digite cada valor" },
+    ],
     steps: [
       "Aba Fechar Caixa. Conte o dinheiro da gaveta e digite o valor. Faça o mesmo com o total de cada forma (Pix, cartões) conforme a maquininha.",
       "Conte antes de ver o esperado: é a conferência às cegas.",
@@ -148,6 +209,9 @@ const TOPICS: Topic[] = [
   {
     id: "avisos",
     title: "Faixas de aviso no topo da tela",
+    pics: [
+      { after: 1, src: imgAvisoSync, caption: "Faixa vermelha: vendas ainda não enviadas" },
+    ],
     steps: [
       "Faixa amarela (atualização): saiu uma versão nova do caixa. Clique para atualizar quando não houver cliente esperando; o caixa reinicia sozinho.",
       "Faixa vermelha (vendas não enviadas): o caixa está sem conseguir mandar as vendas para a nuvem. Confira a internet. As vendas NÃO se perdem: vão assim que a conexão voltar. Se continuar por muito tempo, avise o gerente.",
@@ -157,7 +221,7 @@ const TOPICS: Topic[] = [
     id: "problemas",
     title: "Problemas comuns",
     steps: [
-      "Não consigo entrar: confira usuário e senha (letras maiúsculas fazem diferença). Usuário novo só aparece no caixa depois que ele recebe os dados da nuvem; espere 1 minuto com internet.",
+      "Não consigo entrar: confira usuário e senha (na senha, letras maiúsculas fazem diferença; no usuário, não). Usuário novo só aparece no caixa depois que ele recebe os dados da nuvem; espere 1 minuto com internet.",
       "O leitor não lê: clique no campo de busca e bipe de novo; ou digite o código.",
       "Lancei o item errado: clique no X da linha (venda) ou ajuste a quantidade (comanda).",
       "Finalizei uma venda errada: avise o gerente.",
@@ -169,6 +233,7 @@ const TOPICS: Topic[] = [
 export function HelpScreen() {
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState<string | null>("vender");
+  const [zoom, setZoom] = useState<Pic | null>(null);
 
   const shown = useMemo(() => {
     const q = norm(query.trim());
@@ -229,15 +294,18 @@ export function HelpScreen() {
                 )}
                 {t.steps && (
                   <ol style={{ margin: 0, paddingLeft: 22, lineHeight: 1.55 }}>
-                    {t.steps.map((s, i) =>
-                      s.startsWith("• ") ? (
-                        <li key={i} style={{ listStyle: "none", marginLeft: 6 }}>
+                    {t.steps.map((s, i) => {
+                      const shots = (t.pics ?? []).filter((p) => p.after === i);
+                      const bullet = s.startsWith("• ");
+                      return (
+                        <li key={i} style={bullet ? { listStyle: "none", marginLeft: 6 } : undefined}>
                           {s}
+                          {shots.map((p) => (
+                            <Shot key={p.src + p.caption} pic={p} onZoom={() => setZoom(p)} />
+                          ))}
                         </li>
-                      ) : (
-                        <li key={i}>{s}</li>
-                      ),
-                    )}
+                      );
+                    })}
                   </ol>
                 )}
                 {t.tips?.map((tip, i) => (
@@ -250,7 +318,57 @@ export function HelpScreen() {
           </div>
         );
       })}
+
+      {zoom && (
+        <div
+          role="dialog"
+          aria-label={zoom.caption}
+          onClick={() => setZoom(null)}
+          onKeyDown={(e) => e.key === "Escape" && setZoom(null)}
+          tabIndex={-1}
+          ref={(el) => el?.focus()}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.75)",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 10,
+            padding: 24,
+            zIndex: 1000,
+            cursor: "zoom-out",
+          }}
+        >
+          <img src={zoom.src} alt={zoom.caption} style={{ maxWidth: "100%", maxHeight: "85vh", borderRadius: 8, background: "#fff" }} />
+          <span style={{ color: "#fff" }}>{zoom.caption} — clique para fechar</span>
+        </div>
+      )}
     </div>
+  );
+}
+
+function Shot({ pic, onZoom }: { pic: Pic; onZoom: () => void }) {
+  return (
+    <figure style={{ margin: "8px 0 12px" }}>
+      <img
+        src={pic.src}
+        alt={pic.caption}
+        onClick={onZoom}
+        title="Clique para ampliar"
+        style={{
+          display: "block",
+          maxWidth: "100%",
+          maxHeight: 320,
+          borderRadius: 8,
+          border: "1px solid var(--border, #ddd)",
+          boxShadow: "0 1px 4px rgba(0,0,0,0.12)",
+          cursor: "zoom-in",
+        }}
+      />
+      <figcaption style={{ fontSize: "0.85rem", color: "var(--text-muted)", marginTop: 4 }}>{pic.caption}</figcaption>
+    </figure>
   );
 }
 

@@ -44,7 +44,7 @@ pub fn login_password(state: State<AppState>, login: String, password: String) -
     let conn = state.db.lock().map_err(|e| e.to_string())?;
 
     let result = conn.query_row(
-        "SELECT id, name, password_hash, role_name, must_change_password FROM app_user WHERE active = 1 AND login = ?1",
+        "SELECT id, name, password_hash, role_name, must_change_password FROM app_user WHERE active = 1 AND lower(trim(login)) = lower(trim(?1)) LIMIT 1",
         rusqlite::params![login],
         |row| {
             Ok((
@@ -59,7 +59,9 @@ pub fn login_password(state: State<AppState>, login: String, password: String) -
 
     let (id, name, password_hash, role_name, must_change_password) = match result {
         Ok(row) => row,
-        Err(rusqlite::Error::QueryReturnedNoRows) => return Err("Usuário ou senha inválidos".to_string()),
+        Err(rusqlite::Error::QueryReturnedNoRows) => {
+            return Err("Usuário não encontrado neste caixa. Confira o usuário; se foi cadastrado agora, espere 1 minuto com internet e tente de novo.".to_string())
+        }
         Err(e) => return Err(e.to_string()),
     };
 
@@ -69,7 +71,7 @@ pub fn login_password(state: State<AppState>, login: String, password: String) -
         .unwrap_or(false);
 
     if !matches {
-        return Err("Usuário ou senha inválidos".to_string());
+        return Err("Senha errada. Primeiro acesso? Use a senha provisória que o gerente cadastrou (ex.: mudar123).".to_string());
     }
 
     Ok(UserSession { id, name, role_name, must_change_password })

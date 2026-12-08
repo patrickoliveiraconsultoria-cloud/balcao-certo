@@ -1,11 +1,11 @@
 {
-  "version": "1.0.10",
-  "notes": "Copão e combo: escolher sabor do gelo e energético na hora da venda; gerente/dono pode excluir venda finalizada do turno; dá para trocar a forma de pagamento se clicou errado",
-  "pub_date": "2026-12-08T17:58:52.708Z",
+  "version": "1.0.11",
+  "notes": "Troco aparece na tela ao fechar comanda em dinheiro; login ignora maiúsculas e espaços no usuário; manual de Ajuda com fotos das telas",
+  "pub_date": "2026-12-08T18:38:40.899Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSOFR1TWFjK1k2OEluajFQUVJKTlhjNmxQdCt0VUFmbXh1RUZDT0ZnejYra0F4aGNURUExS0tMeVZKK1ZwWmtDb1RhM3I1dGlFeWU4MWlZNDR5T205Qllsc0VBYmNtWWc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NzUyNzMxCWZpbGU6QmFsY2FvIENlcnRvIFBEVl8xLjAuMTBfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjEuMC4xMApkcjBPeW5abDEwa3VyZ3VFQllBTmRhSXNoTFp1Z1hxb1RNTG83MGdqdHUrc1BrdER2NTNWb0RoWW9vNStid3FoOGg2WFdwS3hUTG1ONEFLUVNRTmZBdz09Cg==",
-      "url": "https://balcao-certo-web-two.vercel.app/pdv/Balcao-Certo-PDV_1.0.10_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSOFR1TWFjK1k2OEZNYVIzVjV0YjJkMHoxUVJXYnV1QWtFRVJjM1hnUHZHejd6bHlrRDNaanJNTW5QbGZmV0prNkxaNVBhbjFiZE00RWFtYy9zVm0xWWJzTnpZa1UrMFFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NzU1MTE5CWZpbGU6QmFsY2FvIENlcnRvIFBEVl8xLjAuMTFfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjEuMC4xMQpNUElaMWZNM282R3grRWFxanFNdkRDaCtJaUxxbDZvWHZEeTZuRGVFeGxqT2lKbzYxSVpGNnZkUTR1a2VmMVJ0K2IvejNZdzZEMGJ6VzhGK0dTSFhEQT09Cg==",
+      "url": "https://balcao-certo-web-two.vercel.app/pdv/Balcao-Certo-PDV_1.0.11_x64-setup.exe"
     }
   }
 }
