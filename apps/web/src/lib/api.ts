@@ -3,7 +3,10 @@ import type {
   AccountTransaction,
   Acquirer,
   AcquirerFeeRule,
+  AcquirerMatchCandidate,
   AcquirerSettlementImportResult,
+  AcquirerSettlementLine,
+  ResolveAcquirerLineInput,
   BankImportResult,
   ChartOfAccount,
   CnpjLookupResult,
@@ -547,6 +550,18 @@ export function listAcquirerImports(): Promise<AcquirerImportHistoryItem[]> {
 
 export function getAcquirerImport(id: string): Promise<AcquirerSettlementImportResult> {
   return authedFetch(`/acquirer-reconciliation/imports/${id}`);
+}
+
+export function getAcquirerLineCandidates(lineId: string): Promise<AcquirerMatchCandidate[]> {
+  return authedFetch(`/acquirer-reconciliation/lines/${lineId}/candidates`);
+}
+
+export function resolveAcquirerLine(lineId: string, input: ResolveAcquirerLineInput): Promise<AcquirerSettlementLine> {
+  return authedFetch(`/acquirer-reconciliation/lines/${lineId}/resolve`, { method: "POST", body: JSON.stringify(input) });
+}
+
+export function undoAcquirerLine(lineId: string): Promise<AcquirerSettlementLine> {
+  return authedFetch(`/acquirer-reconciliation/lines/${lineId}/undo`, { method: "POST" });
 }
 
 export async function importAcquirerSettlement(file: File): Promise<AcquirerSettlementImportResult> {

@@ -140,17 +140,57 @@ export const AcquirerSettlementLineSchema = z.object({
   netAmount: z.number(),
   depositDate: z.string().nullable(),
   settlementDays: z.number().nullable(),
-  status: z.enum(["matched", "unmatched"]),
+  status: z.enum(["matched", "unmatched", "resolved"]),
   matchedSalePaymentId: z.string().uuid().nullable(),
+  /** Taxa que a maquininha cobrou nesta venda (bruto − líquido do arquivo). */
+  feeCharged: z.number(),
+  /** Taxa que o sistema calculou na venda pelas taxas cadastradas (null se não ligada a venda). */
+  feeExpected: z.number().nullable(),
+  /** Forma em que a venda ligada foi lançada no caixa (pode diferir, se ligada à mão). */
+  systemMethod: z.string().nullable(),
+  resolutionNote: z.string().nullable(),
 });
 
 export type AcquirerSettlementLine = z.infer<typeof AcquirerSettlementLineSchema>;
+
+/** Pagamento em cartão/Pix lançado no caixa que não apareceu no arquivo da maquininha. */
+export const UnmatchedSalePaymentSchema = z.object({
+  salePaymentId: z.string().uuid(),
+  saleId: z.string().uuid(),
+  closedAt: z.string(),
+  method: z.string(),
+  cardBrand: z.string().nullable(),
+  amount: z.number(),
+  employeeName: z.string().nullable(),
+  itemsLabel: z.string().nullable(),
+});
+
+export type UnmatchedSalePayment = z.infer<typeof UnmatchedSalePaymentSchema>;
 
 export const AcquirerSettlementImportResultSchema = z.object({
   importId: z.string().uuid(),
   fileName: z.string().nullable(),
   matchedCount: z.number(),
+  /** Vendas do arquivo que já tinham sido importadas e conferidas antes (não duplicam). */
+  skippedCount: z.number(),
   lines: z.array(AcquirerSettlementLineSchema),
+  /** No caixa como cartão/Pix, no mesmo período do arquivo, mas não na maquininha. */
+  unmatchedSalePayments: z.array(UnmatchedSalePaymentSchema),
 });
+
+/** Venda do caixa que pode ser a linha da maquininha que não bateu. */
+export const AcquirerMatchCandidateSchema = UnmatchedSalePaymentSchema.extend({
+  sameAmount: z.boolean(),
+});
+
+export type AcquirerMatchCandidate = z.infer<typeof AcquirerMatchCandidateSchema>;
+
+export const ResolveAcquirerLineSchema = z.object({
+  /** Liga a esta venda do caixa; sem ela, marca como conferida sem venda. */
+  salePaymentId: z.string().uuid().optional(),
+  note: z.string().trim().max(500).optional(),
+});
+
+export type ResolveAcquirerLineInput = z.infer<typeof ResolveAcquirerLineSchema>;
 
 export type AcquirerSettlementImportResult = z.infer<typeof AcquirerSettlementImportResultSchema>;
