@@ -28,4 +28,15 @@ describe('pickReceipt', () => {
   it('não inventa: entrada que não bate com nada fica sem origem', () => {
     expect(pickReceipt('2026-12-08', 33.33, [p('a', '2026-12-08', 10), p('b', '2026-12-08', 20)])).toBeNull();
   });
+
+  it('InfinitePay: um depósito com o total do débito e outro com o do crédito', () => {
+    const pending = [
+      p('d1', '2026-12-09', 400),
+      p('d2', '2026-12-09', 244.9),
+      p('c1', '2026-12-09', 251.3, 'credit'),
+      p('x1', '2026-12-08', 25.25, 'pix'),
+    ];
+    expect(pickReceipt('2026-12-09', 644.9, pending)?.sort()).toEqual(['d1', 'd2']);
+    expect(pickReceipt('2026-12-09', 251.3, pending)).toEqual(['c1']);
+  });
 });

@@ -22,10 +22,9 @@ export interface PendingReceipt {
 
 /**
  * Escolhe quais vendas da maquininha uma entrada do banco paga. Primeiro uma
- * venda só com o mesmo líquido (depósito por venda, como na conta
- * InfinitePay); senão o total de um período que termina no dia do extrato
- * (depósito do dia ou do fim de semana inteiro) — com tudo, só cartões ou só
- * Pix, porque o Pix às vezes cai separado.
+ * venda só com o mesmo líquido (Pix cai um por um na conta InfinitePay);
+ * senão o total de um período que termina no dia do extrato (depósito do dia
+ * ou do fim de semana) — só débito, só crédito, só cartões, tudo ou só Pix.
  */
 export function pickReceipt(postedAt: string, amount: number, pending: PendingReceipt[]): string[] | null {
   const day = (offset: number) => {
@@ -40,7 +39,15 @@ export function pickReceipt(postedAt: string, amount: number, pending: PendingRe
     .sort((a, b) => distance(a.expected) - distance(b.expected));
   if (singles[0]) return [singles[0].id];
 
-  const variants: Array<(p: PendingReceipt) => boolean> = [() => true, (p) => p.paymentType !== 'pix', (p) => p.paymentType === 'pix'];
+  // InfinitePay deposita no dia seguinte um total para o débito e outro para o
+  // crédito; outras adquirentes juntam tudo. Tenta cada recorte.
+  const variants: Array<(p: PendingReceipt) => boolean> = [
+    (p) => p.paymentType === 'debit',
+    (p) => p.paymentType === 'credit',
+    (p) => p.paymentType !== 'pix',
+    () => true,
+    (p) => p.paymentType === 'pix',
+  ];
   for (let back = 0; back <= LOOKBACK_DAYS; back++) {
     const from = day(-back);
     const to = day(0);

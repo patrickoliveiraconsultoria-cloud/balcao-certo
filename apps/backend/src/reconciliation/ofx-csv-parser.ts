@@ -35,7 +35,7 @@ export function parseOfx(text: string): ParsedBankLine[] {
 
     lines.push({
       postedAt: `${year}-${month}-${day}`,
-      description: get('NAME') ?? get('MEMO'),
+      description: [get('NAME'), get('MEMO')].filter(Boolean).join(' · ') || null,
       amount: Number(trnAmt),
       fitId: get('FITID'),
     });
@@ -52,6 +52,9 @@ const CSV_HEADER_ALIASES: Record<string, 'date' | 'description' | 'amount'> = {
   description: 'description',
   memo: 'description',
   lancamento: 'description',
+  nome: 'description',
+  detalhe: 'description',
+  'tipo de transacao': 'description',
   valor: 'amount',
   amount: 'amount',
 };
@@ -110,7 +113,9 @@ function rowsToLines(raw: Record<string, unknown>[]): ParsedBankLine[] {
           date = normalizeDate(value);
         }
       } else if (field === 'description') {
-        description = value != null ? String(value) : null;
+        // Extrato InfinitePay: "Tipo de transação", "Nome" e "Detalhe" juntos.
+        const part = value != null ? String(value).trim() : '';
+        if (part) description = description ? `${description} · ${part}` : part;
       } else if (field === 'amount') {
         amount = toAmount(value);
       }

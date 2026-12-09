@@ -9,6 +9,7 @@ import type {
 import type { Pool, PoolClient } from 'pg';
 import { AuditService } from '../audit/audit.service.js';
 import { PG_POOL, STORE_TIME_ZONE } from '../database/database.module.js';
+import { matchAcquirerReceipt } from './acquirer-receipts.js';
 import { parseAcquirerSettlementCsv, type ParsedSettlementLine } from './acquirer-settlement-parser.js';
 
 const MATCH_WINDOW_DAYS = 1;
@@ -224,6 +225,8 @@ export class AcquirerReconciliationService {
       client.release();
     }
 
+    await this.rematchBankReceipts(storeId, parsed);
+
     await this.audit.log({
       storeId,
       userId,
@@ -235,6 +238,37 @@ export class AcquirerReconciliationService {
 
     const result = await this.getImport(storeId, importId, parsed);
     return { ...result, skippedCount };
+  }
+
+  /**
+   * Extrato do banco importado antes do relatório da maquininha: as entradas
+   * que ficaram sem origem são conferidas de novo agora que as vendas existem.
+   */
+  private async rematchBankReceipts(storeId: string, parsed: ParsedSettlementLine[]) {
+    const dates = parsed.map((p) => p.depositDate ?? p.saleDate).sort();
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query<{ id: string; posted_at: Date; amount: string }>(
+        `SELECT b.id, b.posted_at, b.amount FROM bank_statement_line b
+         JOIN bank_statement_import i ON i.id = b.import_id
+         WHERE i.store_id = $1 AND b.status = 'unmatched' AND b.amount > 0
+           AND b.posted_at BETWEEN $2::date - 1 AND $3::date + 6
+         ORDER BY b.posted_at, b.amount DESC
+         FOR UPDATE OF b`,
+        [storeId, dates[0], dates[dates.length - 1]],
+      );
+      for (const r of rows) {
+        const covered = await matchAcquirerReceipt(client, storeId, r.id, r.posted_at.toISOString().slice(0, 10), Number(r.amount));
+        if (covered > 0) await client.query(`UPDATE bank_statement_line SET status = 'matched', match_kind = 'acquirer' WHERE id = $1`, [r.id]);
+      }
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 
   async listImports(storeId: string) {
