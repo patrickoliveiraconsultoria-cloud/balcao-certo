@@ -28,6 +28,7 @@ interface SettlementLineRow {
   status: 'matched' | 'unmatched' | 'resolved';
   matched_sale_payment_id: string | null;
   resolution_note: string | null;
+  received_on: Date | null;
   sp_method: string | null;
   sp_gross: string | null;
   sp_net: string | null;
@@ -68,6 +69,7 @@ function toLineDto(row: SettlementLineRow): AcquirerSettlementLine {
     feeExpected,
     systemMethod: row.sp_method,
     resolutionNote: row.resolution_note,
+    receivedOn: row.received_on?.toISOString().slice(0, 10) ?? null,
   };
 }
 
@@ -145,12 +147,13 @@ export class AcquirerReconciliationService {
       importId = importRows[0].id;
 
       for (const p of parsed) {
+        let carriedReceipt: { bank_line_id: string | null; received_on: Date | null } | null = null;
         // Reimportar o mesmo período não duplica: venda já conferida antes é
         // pulada; a que ficou sem par antes é tentada de novo (pode ter sido
         // corrigida no caixa) e sai da importação antiga.
         if (p.externalId) {
-          const { rows: existing } = await client.query<{ id: string; status: string }>(
-            `SELECT l.id, l.status FROM acquirer_settlement_line l
+          const { rows: existing } = await client.query<{ id: string; status: string; bank_line_id: string | null; received_on: Date | null }>(
+            `SELECT l.id, l.status, l.bank_line_id, l.received_on FROM acquirer_settlement_line l
              JOIN acquirer_settlement_import i ON i.id = l.import_id
              WHERE i.store_id = $1 AND l.external_id = $2 AND i.id <> $3`,
             [storeId, p.externalId, importId],
@@ -160,6 +163,8 @@ export class AcquirerReconciliationService {
             continue;
           }
           if (existing.length > 0) {
+            // Já conferida no extrato do banco: o recebimento continua valendo na linha nova.
+            carriedReceipt = existing.find((e) => e.bank_line_id) ?? null;
             await client.query(`DELETE FROM acquirer_settlement_line WHERE id = ANY($1::uuid[])`, [existing.map((e) => e.id)]);
           }
         }
@@ -190,8 +195,8 @@ export class AcquirerReconciliationService {
 
         await client.query(
           `INSERT INTO acquirer_settlement_line
-             (import_id, external_id, sale_date, sale_time, card_brand, payment_type, gross_amount, net_amount, deposit_date, settlement_days, matched_sale_payment_id, status)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+             (import_id, external_id, sale_date, sale_time, card_brand, payment_type, gross_amount, net_amount, deposit_date, settlement_days, matched_sale_payment_id, status, bank_line_id, received_on)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
           [
             importId,
             p.externalId,
@@ -205,6 +210,8 @@ export class AcquirerReconciliationService {
             p.settlementDays,
             matchedSalePaymentId,
             matchedSalePaymentId ? 'matched' : 'unmatched',
+            carriedReceipt?.bank_line_id ?? null,
+            carriedReceipt?.received_on ?? null,
           ],
         );
       }

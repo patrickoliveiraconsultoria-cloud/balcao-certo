@@ -3,6 +3,7 @@ import type { BankImportResult, CreateExpenseFromLineInput } from '@pata-beer/sh
 import type { Pool } from 'pg';
 import { AuditService } from '../audit/audit.service.js';
 import { PG_POOL } from '../database/database.module.js';
+import { EXPECTED_DATE_SQL, matchAcquirerReceipt } from './acquirer-receipts.js';
 import { parseCsvText, parseOfx, parseXlsx, type ParsedBankLine } from './ofx-csv-parser.js';
 
 const MATCH_WINDOW_DAYS = 3;
@@ -16,6 +17,14 @@ export class ReconciliationService {
 
   async import(storeId: string, fileName: string, buffer: Buffer, userId?: string): Promise<BankImportResult> {
     const extension = fileName.split('.').pop()?.toLowerCase();
+    // O OFX/CSV que o app da InfinitePay exporta é o relatório de VENDAS (valor
+    // bruto de cada venda), não o extrato da conta — importado aqui, cada venda
+    // "pagaria" a si mesma e a conferência ficaria falsa.
+    if (extension !== 'xlsx' && extension !== 'xls' && /Tipo - Origem|Meio - Bandeira/i.test(buffer.toString('utf-8').slice(0, 20000))) {
+      throw new BadRequestException(
+        'Esse arquivo é o relatório de vendas da maquininha, não o extrato da conta. Importe-o em Cartão/Pix (adquirente). Aqui vai o extrato da conta onde o dinheiro cai (no app do banco/InfinitePay: Extrato > exportar).',
+      );
+    }
     const parsed: ParsedBankLine[] =
       extension === 'ofx' ? parseOfx(buffer.toString('utf-8')) : extension === 'csv' ? parseCsvText(buffer.toString('utf-8')) : parseXlsx(buffer);
     if (parsed.length === 0) {
@@ -37,13 +46,32 @@ export class ReconciliationService {
       const importId = importRows[0].id;
 
       let matchedCount = 0;
-      const lines: BankImportResult['lines'] = [];
+      let skippedCount = 0;
 
       for (const p of parsed) {
-        let matchedTransactionId: string | null = null;
+        // Reimportar o mesmo extrato (OFX traz FITID) não duplica nem deixa a
+        // mesma entrada "sem origem" por já ter sido conferida antes.
+        if (p.fitId) {
+          const { rows: dup } = await client.query(
+            `SELECT 1 FROM bank_statement_line b JOIN bank_statement_import i ON i.id = b.import_id
+             WHERE i.store_id = $1 AND i.id <> $2 AND b.fit_id = $3 AND b.posted_at = $4 AND b.amount = $5 LIMIT 1`,
+            [storeId, importId, p.fitId, p.postedAt, p.amount],
+          );
+          if (dup.length) {
+            skippedCount++;
+            continue;
+          }
+        }
+        const { rows: lineRows } = await client.query<{ id: string }>(
+          `INSERT INTO bank_statement_line (import_id, posted_at, description, amount, fit_id, status)
+           VALUES ($1, $2, $3, $4, $5, 'unmatched')
+           RETURNING id`,
+          [importId, p.postedAt, p.description, p.amount, p.fitId],
+        );
+        const lineId = lineRows[0].id;
 
-        // Só casa saída (pagamento) — entrada no extrato não corresponde a conta a pagar.
         if (p.amount < 0) {
+          // Saída: casa com pagamento já registrado no financeiro.
           const absAmount = Math.abs(p.amount);
           const { rows: candidates } = await client.query<{ id: string }>(
             `SELECT ft.id FROM financial_transaction ft
@@ -55,35 +83,24 @@ export class ReconciliationService {
             [storeId, absAmount, p.postedAt],
           );
           if (candidates[0]) {
-            matchedTransactionId = candidates[0].id;
-            await client.query(`UPDATE financial_transaction SET reconciled_at = now() WHERE id = $1`, [matchedTransactionId]);
+            await client.query(`UPDATE financial_transaction SET reconciled_at = now() WHERE id = $1`, [candidates[0].id]);
+            await client.query(`UPDATE bank_statement_line SET status = 'matched', match_kind = 'payment', matched_transaction_id = $2 WHERE id = $1`, [
+              lineId,
+              candidates[0].id,
+            ]);
+            matchedCount++;
+          }
+        } else if (p.amount > 0) {
+          // Entrada: confere com o líquido das vendas da maquininha (por venda ou o total do dia).
+          const covered = await matchAcquirerReceipt(client, storeId, lineId, p.postedAt, p.amount);
+          if (covered > 0) {
+            await client.query(`UPDATE bank_statement_line SET status = 'matched', match_kind = 'acquirer' WHERE id = $1`, [lineId]);
             matchedCount++;
           }
         }
-
-        const { rows: lineRows } = await client.query<{ id: string }>(
-          `INSERT INTO bank_statement_line (import_id, posted_at, description, amount, fit_id, matched_transaction_id, status)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)
-           RETURNING id`,
-          [importId, p.postedAt, p.description, p.amount, p.fitId, matchedTransactionId, matchedTransactionId ? 'matched' : 'unmatched'],
-        );
-
-        lines.push({
-          id: lineRows[0].id,
-          postedAt: p.postedAt,
-          description: p.description,
-          amount: p.amount,
-          status: matchedTransactionId ? 'matched' : 'unmatched',
-          matchedTransactionId,
-        });
       }
 
       await client.query('COMMIT');
-
-      const unmatchedSystemPayments = await this.findUnmatchedSystemPayments(
-        storeId,
-        parsed.map((p) => p.postedAt),
-      );
 
       await this.audit.log({
         storeId,
@@ -91,10 +108,10 @@ export class ReconciliationService {
         entityType: 'bank_statement_import',
         entityId: importId,
         action: 'create',
-        after: { fileName, lineCount: lines.length, matchedCount },
+        after: { fileName, lineCount: parsed.length, matchedCount },
       });
 
-      return { importId, fileName, matchedCount, lines, unmatchedSystemPayments };
+      return { ...(await this.getImport(storeId, importId)), skippedCount };
     } catch (err) {
       await client.query('ROLLBACK');
       throw err;
@@ -117,9 +134,14 @@ export class ReconciliationService {
       amount: string;
       status: string;
       matched_transaction_id: string | null;
+      match_kind: 'payment' | 'acquirer' | null;
+      acquirer_sales: string;
+      acquirer_amount: string | null;
     }>(
-      `SELECT id, posted_at, description, amount, status, matched_transaction_id
-       FROM bank_statement_line WHERE import_id = $1 ORDER BY posted_at`,
+      `SELECT b.id, b.posted_at, b.description, b.amount, b.status, b.matched_transaction_id, b.match_kind,
+              (SELECT COUNT(*) FROM acquirer_settlement_line l WHERE l.bank_line_id = b.id) AS acquirer_sales,
+              (SELECT SUM(l.net_amount) FROM acquirer_settlement_line l WHERE l.bank_line_id = b.id) AS acquirer_amount
+       FROM bank_statement_line b WHERE b.import_id = $1 ORDER BY b.posted_at`,
       [importId],
     );
 
@@ -130,12 +152,22 @@ export class ReconciliationService {
       amount: Number(r.amount),
       status: r.status as 'matched' | 'unmatched' | 'ignored',
       matchedTransactionId: r.matched_transaction_id,
+      matchKind: r.match_kind,
+      acquirerSaleCount: Number(r.acquirer_sales),
     }));
 
-    const unmatchedSystemPayments = await this.findUnmatchedSystemPayments(storeId, lines.map((l) => l.postedAt));
+    const dates = lines.map((l) => l.postedAt);
+    const unmatchedSystemPayments = await this.findUnmatchedSystemPayments(storeId, dates);
     const matchedCount = lines.filter((l) => l.status === 'matched').length;
+    const acquirerRows = lineRows.filter((r) => r.match_kind === 'acquirer');
+    const acquirerReceipts = {
+      bankLines: acquirerRows.length,
+      sales: acquirerRows.reduce((n, r) => n + Number(r.acquirer_sales), 0),
+      amount: Math.round(acquirerRows.reduce((n, r) => n + Number(r.amount), 0) * 100) / 100,
+    };
+    const acquirerPending = await this.findAcquirerPending(storeId, dates);
 
-    return { importId, fileName: importRows[0].file_name, matchedCount, lines, unmatchedSystemPayments };
+    return { importId, fileName: importRows[0].file_name, matchedCount, lines, unmatchedSystemPayments, acquirerReceipts, acquirerPending };
   }
 
   async listImports(storeId: string) {
@@ -162,6 +194,41 @@ export class ReconciliationService {
       importedAt: r.imported_at.toISOString(),
       lineCount: Number(r.line_count),
       matchedCount: Number(r.matched_count),
+    }));
+  }
+
+  /** Vendas da maquininha que deviam ter caído dentro do período do extrato e não apareceram. */
+  private async findAcquirerPending(storeId: string, dates: string[]) {
+    if (dates.length === 0) return [];
+    const minDate = dates.reduce((a, b) => (a < b ? a : b));
+    const maxDate = dates.reduce((a, b) => (a > b ? a : b));
+    const { rows } = await this.pool.query<{
+      id: string;
+      sale_date: Date;
+      sale_time: string | null;
+      payment_type: string;
+      card_brand: string | null;
+      gross_amount: string;
+      net_amount: string;
+      expected: Date;
+    }>(
+      `SELECT l.id, l.sale_date, l.sale_time, l.payment_type, l.card_brand, l.gross_amount, l.net_amount, ${EXPECTED_DATE_SQL} AS expected
+       FROM acquirer_settlement_line l
+       JOIN acquirer_settlement_import i ON i.id = l.import_id
+       WHERE i.store_id = $1 AND l.bank_line_id IS NULL
+         AND ${EXPECTED_DATE_SQL} BETWEEN $2::date AND $3::date
+       ORDER BY l.sale_date, l.sale_time`,
+      [storeId, minDate, maxDate],
+    );
+    return rows.map((r) => ({
+      lineId: r.id,
+      saleDate: r.sale_date.toISOString().slice(0, 10),
+      saleTime: r.sale_time,
+      paymentType: r.payment_type,
+      cardBrand: r.card_brand,
+      grossAmount: Number(r.gross_amount),
+      netAmount: Number(r.net_amount),
+      expectedDate: r.expected.toISOString().slice(0, 10),
     }));
   }
 
@@ -241,7 +308,7 @@ export class ReconciliationService {
         [accountRows[0].id, amount, postedAt, dto.method ?? null],
       );
 
-      await client.query(`UPDATE bank_statement_line SET matched_transaction_id = $1, status = 'matched' WHERE id = $2`, [
+      await client.query(`UPDATE bank_statement_line SET matched_transaction_id = $1, status = 'matched', match_kind = 'payment' WHERE id = $2`, [
         txRows[0].id,
         lineId,
       ]);

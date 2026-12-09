@@ -296,7 +296,7 @@ export function AcquirerReconciliationSection() {
                   <th className="px-3 py-2">Líquido</th>
                   <th className="px-3 py-2">Taxa cobrada</th>
                   <th className="px-3 py-2">Taxa esperada</th>
-                  <th className="px-3 py-2">Depósito</th>
+                  <th className="px-3 py-2">Recebido no banco</th>
                   <th className="px-3 py-2">Status</th>
                 </tr>
               </thead>
@@ -316,7 +316,9 @@ export function AcquirerReconciliationSection() {
                       <td className="px-3 py-2 text-zinc-500">{brl(l.netAmount)}</td>
                       <td className={`px-3 py-2 ${feeOff ? "font-medium text-red-700" : "text-zinc-500"}`}>{brl(l.feeCharged)}</td>
                       <td className="px-3 py-2 text-zinc-500">{l.feeExpected !== null ? brl(l.feeExpected) : "—"}</td>
-                      <td className="px-3 py-2 text-zinc-500">{l.depositDate ? formatDateOnly(l.depositDate) : "—"}</td>
+                      <td className={`px-3 py-2 ${l.receivedOn ? "text-green-700" : "text-zinc-400"}`}>
+                        {l.receivedOn ? formatDateOnly(l.receivedOn) : "aguardando extrato"}
+                      </td>
                       <td className="px-3 py-2">
                         {l.status === "matched" ? (
                           <span className="flex items-center gap-1 text-xs text-green-700">

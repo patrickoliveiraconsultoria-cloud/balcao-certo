@@ -31,6 +31,10 @@ export const BankStatementLineSchema = z.object({
   amount: z.number(),
   status: z.enum(["matched", "unmatched", "ignored"]),
   matchedTransactionId: z.string().uuid().nullable(),
+  /** payment = conta paga do financeiro; acquirer = dinheiro das vendas da maquininha. */
+  matchKind: z.enum(["payment", "acquirer"]).nullable(),
+  /** Quantas vendas da maquininha esta entrada cobre (depósito por venda = 1; do dia = várias). */
+  acquirerSaleCount: z.number(),
 });
 
 export type BankStatementLine = z.infer<typeof BankStatementLineSchema>;
@@ -46,12 +50,31 @@ export const UnmatchedSystemPaymentSchema = z.object({
 
 export type UnmatchedSystemPayment = z.infer<typeof UnmatchedSystemPaymentSchema>;
 
+/** Venda da maquininha que já devia ter caído na conta no período do extrato e não apareceu. */
+export const AcquirerPendingReceiptSchema = z.object({
+  lineId: z.string().uuid(),
+  saleDate: z.string(),
+  saleTime: z.string().nullable(),
+  paymentType: z.string(),
+  cardBrand: z.string().nullable(),
+  grossAmount: z.number(),
+  netAmount: z.number(),
+  expectedDate: z.string(),
+});
+
+export type AcquirerPendingReceipt = z.infer<typeof AcquirerPendingReceiptSchema>;
+
 export const BankImportResultSchema = z.object({
   importId: z.string().uuid(),
   fileName: z.string().nullable(),
   matchedCount: z.number(),
   lines: z.array(BankStatementLineSchema),
   unmatchedSystemPayments: z.array(UnmatchedSystemPaymentSchema),
+  /** Entradas do extrato conferidas com vendas da maquininha. */
+  acquirerReceipts: z.object({ bankLines: z.number(), sales: z.number(), amount: z.number() }),
+  acquirerPending: z.array(AcquirerPendingReceiptSchema),
+  /** Linhas já importadas antes (mesmo FITID) e puladas nesta importação. */
+  skippedCount: z.number().optional(),
 });
 
 export type BankImportResult = z.infer<typeof BankImportResultSchema>;
@@ -149,6 +172,8 @@ export const AcquirerSettlementLineSchema = z.object({
   /** Forma em que a venda ligada foi lançada no caixa (pode diferir, se ligada à mão). */
   systemMethod: z.string().nullable(),
   resolutionNote: z.string().nullable(),
+  /** Data em que o dinheiro desta venda apareceu no extrato do banco (conciliação bancária). */
+  receivedOn: z.string().nullable(),
 });
 
 export type AcquirerSettlementLine = z.infer<typeof AcquirerSettlementLineSchema>;

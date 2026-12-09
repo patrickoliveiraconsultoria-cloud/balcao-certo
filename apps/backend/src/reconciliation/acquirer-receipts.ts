@@ -1,0 +1,87 @@
+import type { PoolClient } from 'pg';
+
+/**
+ * Data em que o dinheiro de uma venda da maquininha deve cair: a data de
+ * depósito do arquivo, quando vem; senão Pix no mesmo dia e cartão no dia
+ * seguinte (InfinitePay "1 dia útil" — fim de semana fica para segunda, por
+ * isso a busca olha alguns dias para trás).
+ */
+export const EXPECTED_DATE_SQL = `COALESCE(l.deposit_date, l.sale_date + CASE WHEN l.payment_type = 'pix' THEN 0 ELSE 1 END)`;
+
+/** Quantos dias antes da data do extrato uma venda ainda pode estar caindo (fim de semana + feriado). */
+const LOOKBACK_DAYS = 5;
+const SINGLE_TOLERANCE = 0.01;
+const BATCH_TOLERANCE = 0.05;
+
+export interface PendingReceipt {
+  id: string;
+  expected: string; // yyyy-mm-dd
+  net: number;
+  paymentType: string;
+}
+
+/**
+ * Escolhe quais vendas da maquininha uma entrada do banco paga. Primeiro uma
+ * venda só com o mesmo líquido (depósito por venda, como na conta
+ * InfinitePay); senão o total de um período que termina no dia do extrato
+ * (depósito do dia ou do fim de semana inteiro) — com tudo, só cartões ou só
+ * Pix, porque o Pix às vezes cai separado.
+ */
+export function pickReceipt(postedAt: string, amount: number, pending: PendingReceipt[]): string[] | null {
+  const day = (offset: number) => {
+    const d = new Date(`${postedAt}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + offset);
+    return d.toISOString().slice(0, 10);
+  };
+  const distance = (iso: string) => Math.abs((new Date(`${iso}T00:00:00Z`).getTime() - new Date(`${postedAt}T00:00:00Z`).getTime()) / 86_400_000);
+
+  const singles = pending
+    .filter((p) => Math.abs(p.net - amount) < SINGLE_TOLERANCE && p.expected >= day(-LOOKBACK_DAYS) && p.expected <= day(1))
+    .sort((a, b) => distance(a.expected) - distance(b.expected));
+  if (singles[0]) return [singles[0].id];
+
+  const variants: Array<(p: PendingReceipt) => boolean> = [() => true, (p) => p.paymentType !== 'pix', (p) => p.paymentType === 'pix'];
+  for (let back = 0; back <= LOOKBACK_DAYS; back++) {
+    const from = day(-back);
+    const to = day(0);
+    for (const keep of variants) {
+      const group = pending.filter((p) => keep(p) && p.expected >= from && p.expected <= to);
+      if (group.length < 2) continue;
+      const sum = group.reduce((s, p) => s + p.net, 0);
+      if (Math.abs(sum - amount) <= BATCH_TOLERANCE) return group.map((p) => p.id);
+    }
+  }
+  return null;
+}
+
+/** Confere uma entrada do banco com vendas da maquininha ainda não recebidas. Devolve quantas vendas cobriu. */
+export async function matchAcquirerReceipt(
+  client: PoolClient,
+  storeId: string,
+  bankLineId: string,
+  postedAt: string,
+  amount: number,
+): Promise<number> {
+  const { rows } = await client.query<{ id: string; expected: Date; net: string; payment_type: string }>(
+    `SELECT l.id, ${EXPECTED_DATE_SQL} AS expected, l.net_amount AS net, l.payment_type
+     FROM acquirer_settlement_line l
+     JOIN acquirer_settlement_import i ON i.id = l.import_id
+     WHERE i.store_id = $1 AND l.bank_line_id IS NULL
+       AND ${EXPECTED_DATE_SQL} BETWEEN $2::date - ${LOOKBACK_DAYS} AND $2::date + 1`,
+    [storeId, postedAt],
+  );
+  const pending = rows.map((r) => ({
+    id: r.id,
+    expected: r.expected.toISOString().slice(0, 10),
+    net: Number(r.net),
+    paymentType: r.payment_type,
+  }));
+  const ids = pickReceipt(postedAt, amount, pending);
+  if (!ids) return 0;
+  await client.query(`UPDATE acquirer_settlement_line SET bank_line_id = $1, received_on = $2 WHERE id = ANY($3::uuid[])`, [
+    bankLineId,
+    postedAt,
+    ids,
+  ]);
+  return ids.length;
+}
