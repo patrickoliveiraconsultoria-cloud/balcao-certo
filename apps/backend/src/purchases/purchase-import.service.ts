@@ -133,7 +133,12 @@ export class PurchaseImportService {
     totalValue: number | null;
     rows: ExtractedRow[];
   }> {
-    const apiKey = this.config.get<string>('ANTHROPIC_API_KEY')?.trim();
+    // Tolera variável colada com sujeira: espaço/quebra de linha ou outra
+    // variável grudada na mesma linha ("sk-ant-... ANTHROPIC_MODEL=...").
+    const apiKey = this.config
+      .get<string>('ANTHROPIC_API_KEY')
+      ?.replace(/\s+[A-Z][A-Z0-9_]*=[\s\S]*$/, '')
+      .replace(/\s+/g, '');
     if (!apiKey) {
       throw new BadRequestException(
         'Importação de nota por foto/PDF precisa de ANTHROPIC_API_KEY configurada no .env do backend.',
@@ -221,7 +226,13 @@ export class PurchaseImportService {
     const status = (err as { status?: number })?.status;
     const cause = (err as { cause?: unknown })?.cause;
     const causeMsg = cause instanceof Error ? `${cause.name}: ${cause.message}` : cause ? String(cause) : '';
-    const detail = [err instanceof Error ? `${err.name}: ${err.message}` : String(err), causeMsg].filter(Boolean).join(' | ');
+    // Nunca deixar a chave aparecer em mensagem ou log (o erro do fetch repete o valor do cabeçalho).
+    const detail = [err instanceof Error ? `${err.name}: ${err.message}` : String(err), causeMsg]
+      .filter(Boolean)
+      .join(' | ')
+      .replace(/sk-ant-[\w-]+/g, 'sk-ant-***')
+      .replace(/ANTHROPIC_[A-Z_]+=\S*/g, '***');
+    const headerProblem = /header/i.test(causeMsg);
     this.logger.error(`Leitura de nota falhou (status ${status ?? '-'}, ${Math.round(bytes / 1024)} KB): ${detail}`);
     const lower = detail.toLowerCase();
     if (lower.includes('credit balance') || lower.includes('billing')) {
@@ -236,10 +247,13 @@ export class PurchaseImportService {
     if (status === 413 || lower.includes('image') || lower.includes('too large') || lower.includes('exceeds')) {
       return new BadRequestException('A foto não pôde ser lida (grande demais ou formato diferente). Tire outra foto ou envie em JPG/PDF.');
     }
-    if (!status) {
+    if (!status && headerProblem) {
       return new ServiceUnavailableException(
-        `Não foi possível falar com a IA que lê as notas. Tente de novo em 1 minuto; se repetir, mande ao suporte este detalhe: ${detail.slice(0, 180)}`,
+        'A chave da IA que lê as notas está mal configurada no servidor (variável ANTHROPIC_API_KEY com texto a mais). Avise o suporte.',
       );
+    }
+    if (!status) {
+      return new ServiceUnavailableException('Não foi possível falar com a IA que lê as notas. Tente de novo em 1 minuto; se repetir, avise o suporte.');
     }
     return new BadRequestException(`Não foi possível ler a nota (erro ${status}). Tente outra foto; se continuar, avise o suporte.`);
   }
