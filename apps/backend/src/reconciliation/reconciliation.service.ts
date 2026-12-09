@@ -19,7 +19,11 @@ export class ReconciliationService {
     const parsed: ParsedBankLine[] =
       extension === 'ofx' ? parseOfx(buffer.toString('utf-8')) : extension === 'csv' ? parseCsvText(buffer.toString('utf-8')) : parseXlsx(buffer);
     if (parsed.length === 0) {
-      throw new BadRequestException('Não foi possível reconhecer nenhuma transação nesse arquivo.');
+      const head = buffer.toString('utf-8').slice(0, 300).toLowerCase();
+      if (extension === 'csv' && head.includes('bandeira')) {
+        throw new BadRequestException('Esse é o relatório da maquininha: importe no botão Cartão/Pix (adquirente), não no Extrato bancário.');
+      }
+      throw new BadRequestException('Não foi possível reconhecer nenhuma transação nesse arquivo. Envie o extrato do banco em OFX, CSV ou Excel.');
     }
 
     const client = await this.pool.connect();

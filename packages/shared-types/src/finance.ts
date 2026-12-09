@@ -135,7 +135,7 @@ export const AcquirerSettlementLineSchema = z.object({
   saleDate: z.string(),
   saleTime: z.string().nullable(),
   cardBrand: z.string().nullable(),
-  paymentType: z.enum(["debit", "credit"]),
+  paymentType: z.enum(["debit", "credit", "pix"]),
   grossAmount: z.number(),
   netAmount: z.number(),
   depositDate: z.string().nullable(),

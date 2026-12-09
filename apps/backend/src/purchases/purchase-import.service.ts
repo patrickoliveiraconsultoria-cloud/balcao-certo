@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { ImportedPurchaseRow, PurchaseImportPreview } from '@pata-beer/shared-types';
 import type { Pool } from 'pg';
@@ -116,6 +116,8 @@ const normalizeBarcode = (v: string | null | undefined) => {
  */
 @Injectable()
 export class PurchaseImportService {
+  private readonly logger = new Logger(PurchaseImportService.name);
+
   constructor(
     @Inject(PG_POOL) private readonly pool: Pool,
     private readonly config: ConfigService,
@@ -140,7 +142,7 @@ export class PurchaseImportService {
 
     const extension = fileName.split('.').pop()?.toLowerCase() ?? '';
     const client = new Anthropic({ apiKey });
-    const model = this.config.get<string>('ANTHROPIC_MODEL') ?? 'claude-sonnet-5-5';
+    const model = this.config.get<string>('ANTHROPIC_MODEL')?.trim() || 'claude-sonnet-5-5';
 
     // PDF input needs the beta document block (BetaBase64PDFBlock) + the
     // pdfs-2024-09-25 beta header; plain photos use the stable image block
@@ -173,7 +175,12 @@ export class PurchaseImportService {
         },
       ],
     };
-    const response = await client.beta.messages.create(request as unknown as Parameters<typeof client.beta.messages.create>[0]);
+    let response: unknown;
+    try {
+      response = await client.beta.messages.create(request as unknown as Parameters<typeof client.beta.messages.create>[0]);
+    } catch (err) {
+      throw this.friendlyAiError(err, buffer.length);
+    }
     const message = response as unknown as { stop_reason: string; content: Array<{ type: string; text?: string }> };
 
     if (message.stop_reason === 'refusal') {
@@ -204,6 +211,33 @@ export class PurchaseImportService {
         .filter((i) => i.rawDescription?.trim() && i.quantity > 0)
         .map((i) => ({ ...i, barcode: normalizeBarcode(i.barcode) })),
     };
+  }
+
+  /**
+   * Erro da IA vira mensagem que o lojista entende (antes chegava como
+   * "Internal server error"). O detalhe técnico vai para o log do servidor.
+   */
+  private friendlyAiError(err: unknown, bytes: number): Error {
+    const status = (err as { status?: number })?.status;
+    const detail = err instanceof Error ? err.message : String(err);
+    this.logger.error(`Leitura de nota falhou (status ${status ?? '-'}, ${Math.round(bytes / 1024)} KB): ${detail}`);
+    const lower = detail.toLowerCase();
+    if (lower.includes('credit balance') || lower.includes('billing')) {
+      return new ServiceUnavailableException('Os créditos da IA que lê as notas acabaram. Avise o suporte para recarregar.');
+    }
+    if (status === 401 || status === 403) {
+      return new ServiceUnavailableException('A chave da IA que lê as notas está inválida no servidor. Avise o suporte.');
+    }
+    if (status === 429 || status === 529 || (status ?? 0) >= 500) {
+      return new ServiceUnavailableException('A IA que lê as notas está ocupada agora. Tente de novo em 1 minuto.');
+    }
+    if (status === 413 || lower.includes('image') || lower.includes('too large') || lower.includes('exceeds')) {
+      return new BadRequestException('A foto não pôde ser lida (grande demais ou formato diferente). Tire outra foto ou envie em JPG/PDF.');
+    }
+    if (!status) {
+      return new ServiceUnavailableException('Não foi possível falar com a IA que lê as notas (internet do servidor). Tente de novo em 1 minuto.');
+    }
+    return new BadRequestException(`Não foi possível ler a nota (erro ${status}). Tente outra foto; se continuar, avise o suporte.`);
   }
 
   async matchSupplier(storeId: string, nameGuess: string | null, documentGuess?: string | null): Promise<string | null> {

@@ -47,9 +47,21 @@ export class AcquirerReconciliationService {
   ) {}
 
   async import(storeId: string, fileName: string, buffer: Buffer, userId?: string): Promise<AcquirerSettlementImportResult> {
-    const parsed: ParsedSettlementLine[] = parseAcquirerSettlementCsv(buffer.toString('utf-8'));
+    const extension = fileName.split('.').pop()?.toLowerCase();
+    const text = buffer.toString('utf-8');
+    if (extension === 'ofx' || /^\s*OFXHEADER|<OFX>/i.test(text.slice(0, 500))) {
+      throw new BadRequestException(
+        'Aqui use o arquivo CSV da maquininha: o OFX não traz a bandeira nem se foi débito, crédito ou Pix. (O OFX serve na Conciliação bancária.)',
+      );
+    }
+    if (extension === 'xlsx' || extension === 'xls' || extension === 'pdf') {
+      throw new BadRequestException('Envie o relatório da maquininha em CSV (no app da InfinitePay: exportar relatório > CSV).');
+    }
+    const parsed: ParsedSettlementLine[] = parseAcquirerSettlementCsv(text);
     if (parsed.length === 0) {
-      throw new BadRequestException('Não foi possível reconhecer nenhuma venda nesse arquivo.');
+      throw new BadRequestException(
+        'Não encontrei vendas nesse arquivo. Confira se é o relatório de vendas da maquininha em CSV, com as colunas de data, forma (Pix/Débito/Crédito) e valor.',
+      );
     }
 
     const client = await this.pool.connect();

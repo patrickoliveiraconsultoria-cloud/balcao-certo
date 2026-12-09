@@ -156,7 +156,7 @@ export default function PurchasesPage() {
         <p className="text-sm text-zinc-500">
           Cupom fiscal, nota em sulfite do fornecedor ou PDF — a IA extrai os itens e você confere antes de confirmar.
         </p>
-        <input ref={fileInputRef} type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" onChange={handleFileSelected} disabled={importing} />
+        <input ref={fileInputRef} type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,image/*" onChange={handleFileSelected} disabled={importing} />
         {importing && <p className="text-sm text-zinc-500">Lendo nota...</p>}
       </div>
 

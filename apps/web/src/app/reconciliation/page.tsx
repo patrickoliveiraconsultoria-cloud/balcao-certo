@@ -319,8 +319,9 @@ function AcquirerReconciliationSection() {
       <div className="card space-y-3 p-5">
         <h2 className="font-medium">Importar extrato da maquininha</h2>
         <p className="text-sm text-zinc-500">
-          Envie o CSV de vendas/recebimentos (hoje, InfinitePay) — o sistema casa cada linha com a venda em cartão já registrada
-          (por valor, data e bandeira) e mostra em quantos dias o dinheiro realmente caiu.
+          Envie o relatório de vendas da maquininha em <strong>CSV</strong> (InfinitePay: Pix, débito e crédito) — o sistema casa
+          cada linha com a venda já registrada no caixa (por valor, data, forma e bandeira) e mostra o que não bateu. O arquivo
+          OFX da maquininha não serve aqui (não traz bandeira nem forma).
         </p>
         <input ref={fileInputRef} type="file" accept=".csv" onChange={handleFileSelected} disabled={importing} />
         {importing && <p className="text-sm text-zinc-500">Processando extrato...</p>}
@@ -365,7 +366,7 @@ function AcquirerReconciliationSection() {
                           {formatDateOnly(l.saleDate)} {l.saleTime}
                         </td>
                         <td className="px-3 py-2 text-zinc-500">{l.cardBrand ?? "—"}</td>
-                        <td className="px-3 py-2 text-zinc-500">{l.paymentType === "credit" ? "Crédito" : "Débito"}</td>
+                        <td className="px-3 py-2 text-zinc-500">{l.paymentType === "credit" ? "Crédito" : l.paymentType === "pix" ? "Pix" : "Débito"}</td>
                         <td className="px-3 py-2 font-medium">{brl(l.grossAmount)}</td>
                       </tr>
                     ))}
@@ -427,7 +428,7 @@ function AcquirerReconciliationSection() {
                       {formatDateOnly(l.saleDate)} {l.saleTime}
                     </td>
                     <td className="px-3 py-2 text-zinc-500">{l.cardBrand ?? "—"}</td>
-                    <td className="px-3 py-2 text-zinc-500">{l.paymentType === "credit" ? "Crédito" : "Débito"}</td>
+                    <td className="px-3 py-2 text-zinc-500">{l.paymentType === "credit" ? "Crédito" : l.paymentType === "pix" ? "Pix" : "Débito"}</td>
                     <td className="px-3 py-2">{brl(l.grossAmount)}</td>
                     <td className="px-3 py-2 text-zinc-500">{brl(l.netAmount)}</td>
                     <td className="px-3 py-2 text-zinc-500">{l.depositDate ? formatDateOnly(l.depositDate) : "—"}</td>

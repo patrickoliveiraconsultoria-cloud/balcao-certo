@@ -309,8 +309,41 @@ export function createPurchase(input: CreatePurchaseInput): Promise<ConfirmPurch
   return authedFetch("/purchases", { method: "POST", body: JSON.stringify(input) });
 }
 
-export async function importPurchaseFile(file: File): Promise<PurchaseImportPreview> {
+/**
+ * Foto de celular costuma ter 4–12 MB, acima do que a IA aceita por imagem.
+ * Reduz para no máximo 2000 px no lado maior e salva em JPG — continua
+ * legível para a nota e fica com poucas centenas de KB. PDF passa direto.
+ */
+async function shrinkPhoto(file: File): Promise<File> {
+  if (!file.type.startsWith("image/") && !/\.(jpe?g|png|webp|heic|heif)$/i.test(file.name)) return file;
+  try {
+    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const MAX = 2000;
+    const scale = Math.min(1, MAX / Math.max(bitmap.width, bitmap.height));
+    if (scale === 1 && file.size < 3 * 1024 * 1024 && /\.(jpe?g|png|webp)$/i.test(file.name)) {
+      bitmap.close();
+      return file;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+    if (!blob) return file;
+    return new File([blob], file.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
+  } catch {
+    return file;
+  }
+}
+
+export async function importPurchaseFile(original: File): Promise<PurchaseImportPreview> {
   const token = typeof window !== "undefined" ? localStorage.getItem("accessToken") : null;
+  const file = await shrinkPhoto(original);
   const formData = new FormData();
   formData.append("file", file);
 
@@ -322,7 +355,12 @@ export async function importPurchaseFile(file: File): Promise<PurchaseImportPrev
 
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    throw new Error(body?.message ?? `Erro ao importar nota (${res.status})`);
+    const msg = Array.isArray(body?.message) ? body.message.join(" ") : body?.message;
+    throw new Error(
+      res.status >= 500 && (!msg || /internal server error/i.test(msg))
+        ? "O servidor não conseguiu ler essa nota agora. Tente de novo; se continuar, avise o suporte."
+        : (msg ?? `Erro ao importar nota (${res.status})`),
+    );
   }
 
   return res.json();
