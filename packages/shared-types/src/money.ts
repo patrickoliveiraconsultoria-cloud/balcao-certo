@@ -5,7 +5,7 @@ import { z } from "zod";
  * banco, "Dinheiro com o dono"...). Ver
  * docs/superpowers/specs/2026-11-18-controle-de-especie-design.md.
  */
-export const MoneyAccountKindSchema = z.enum(["drawer", "safe", "bank", "owner", "other"]);
+export const MoneyAccountKindSchema = z.enum(["drawer", "safe", "bank", "owner", "credit_card", "other"]);
 export type MoneyAccountKind = z.infer<typeof MoneyAccountKindSchema>;
 
 export const MoneyMovementKindSchema = z.enum([

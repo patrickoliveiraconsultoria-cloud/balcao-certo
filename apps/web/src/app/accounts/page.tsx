@@ -1,4 +1,5 @@
 "use client";
+import { MoneyAccountSelect } from "@/components/money/MoneyAccountSelect";
 import { ErrorState } from "@/components/ui/States";
 import { brl } from "@/lib/format";
 
@@ -92,6 +93,10 @@ export default function AccountsPage() {
   const [payNote, setPayNote] = useState("");
   const [payMoneyAccountId, setPayMoneyAccountId] = useState("");
   const [moneyAccounts, setMoneyAccounts] = useState<MoneyAccount[]>([]);
+  const reloadMoneyAccounts = () =>
+    listMoneyAccounts()
+      .then((list) => setMoneyAccounts(list.filter((m) => m.active)))
+      .catch(() => {});
   const [paying, setPaying] = useState(false);
 
   const [expandedAccountId, setExpandedAccountId] = useState<string | null>(null);
@@ -468,19 +473,14 @@ export default function AccountsPage() {
               </label>
               {newPaidNow && (
                 <>
-                  <select
+                  <MoneyAccountSelect
+                    accounts={moneyAccounts}
                     value={newPaidAccountId}
-                    onChange={(e) => setNewPaidAccountId(e.target.value)}
+                    onChange={setNewPaidAccountId}
+                    onCreated={reloadMoneyAccounts}
+                    placeholder={newType === "receivable" ? "Entrou em qual conta..." : "Saiu de qual conta..."}
                     className="btn-secondary btn-sm"
-                    required
-                  >
-                    <option value="">{newType === "receivable" ? "Entrou em qual conta..." : "Saiu de qual conta..."}</option>
-                    {moneyAccounts.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name}
-                      </option>
-                    ))}
-                  </select>
+                  />
                   <select value={newPaidMethod} onChange={(e) => setNewPaidMethod(e.target.value)} className="btn-secondary btn-sm">
                     {PAYMENT_METHOD_OPTIONS.map((m) => (
                       <option key={m.value} value={m.value}>
@@ -809,24 +809,13 @@ export default function AccountsPage() {
             </label>
             <label className="flex flex-col gap-1 text-xs text-zinc-500">
               {payingAccount.type === "receivable" ? "Entrou em qual conta" : "Saiu de qual conta"} *
-              <select
+              <MoneyAccountSelect
+                accounts={moneyAccounts}
                 value={payMoneyAccountId}
-                onChange={(e) => setPayMoneyAccountId(e.target.value)}
-                className="rounded border px-3 py-2 text-sm"
-                required
-              >
-                <option value="">Escolha a conta...</option>
-                {moneyAccounts.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name} (saldo {brl(m.balance)})
-                  </option>
-                ))}
-              </select>
-              {moneyAccounts.length === 0 && (
-                <span className="text-zinc-400">
-                  Cadastre suas contas (cofre, bancos) em Contas e saldos.
-                </span>
-              )}
+                onChange={setPayMoneyAccountId}
+                onCreated={reloadMoneyAccounts}
+                showBalance
+              />
             </label>
             <label className="flex flex-col gap-1 text-xs text-zinc-500">
               Observação (opcional)

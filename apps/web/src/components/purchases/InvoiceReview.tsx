@@ -1,4 +1,5 @@
 "use client";
+import { MoneyAccountSelect } from "@/components/money/MoneyAccountSelect";
 
 import type { ConfirmPurchaseResult, MoneyAccount, Product, PurchaseImportPreview, Supplier } from "@pata-beer/shared-types";
 import { AlertTriangle, Check, CheckCircle2, Circle, Trash2, X } from "lucide-react";
@@ -32,6 +33,7 @@ const ATO_METHODS = [
   { value: "dinheiro", label: "Dinheiro" },
   { value: "pix", label: "Pix" },
   { value: "debit", label: "Cartão de débito" },
+  { value: "credit", label: "Cartão de crédito" },
   { value: "transferencia", label: "Transferência" },
 ];
 const PRAZO_METHODS = [
@@ -66,7 +68,12 @@ function guessPayment(hint: string | null | undefined): { mode: PayMode; method:
 
 function defaultAccountFor(method: string, accounts: MoneyAccount[]): string {
   const active = accounts.filter((a) => a.active);
-  const pick = method === "dinheiro" ? active.find((a) => a.kind === "drawer") ?? active.find((a) => a.kind === "safe") : active.find((a) => a.kind === "bank");
+  const pick =
+    method === "dinheiro"
+      ? (active.find((a) => a.kind === "drawer") ?? active.find((a) => a.kind === "safe"))
+      : method === "credit"
+        ? active.find((a) => a.kind === "credit_card")
+        : active.find((a) => a.kind === "bank");
   return pick?.id ?? "";
 }
 
@@ -83,6 +90,7 @@ export function InvoiceReview({
   suppliers,
   moneyAccounts,
   onSupplierCreated,
+  onMoneyAccountCreated,
   onDone,
   onCancel,
 }: {
@@ -91,6 +99,7 @@ export function InvoiceReview({
   suppliers: Supplier[];
   moneyAccounts: MoneyAccount[];
   onSupplierCreated: (s: Supplier) => void;
+  onMoneyAccountCreated: () => void | Promise<void>;
   onDone: (result: ConfirmPurchaseResult) => void;
   onCancel: () => void;
 }) {
@@ -383,16 +392,15 @@ export function InvoiceReview({
               {payMode === "ato" ? (
                 <label className="block text-xs text-muted">
                   Saiu de
-                  <select value={moneyAccountId} onChange={(e) => setMoneyAccountId(e.target.value)} className="mt-1 w-full rounded border px-3 py-2 text-sm text-zinc-900">
-                    <option value="">Escolha a conta...</option>
-                    {moneyAccounts
-                      .filter((a) => a.active)
-                      .map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.name} (saldo {brl(a.balance)})
-                        </option>
-                      ))}
-                  </select>
+                  <MoneyAccountSelect
+                    accounts={moneyAccounts}
+                    value={moneyAccountId}
+                    onChange={setMoneyAccountId}
+                    onCreated={onMoneyAccountCreated}
+                    showBalance
+                    suggestKind={method === "credit" ? "credit_card" : "bank"}
+                    className="mt-1 w-full rounded border px-3 py-2 text-sm text-zinc-900"
+                  />
                   {lowBalance && (
                     <span className="mt-1 flex items-center gap-1 font-medium" style={{ color: "var(--warning)" }}>
                       <AlertTriangle size={13} aria-hidden /> Saldo de {brl(account!.balance)} não cobre a compra: confira de onde saiu.

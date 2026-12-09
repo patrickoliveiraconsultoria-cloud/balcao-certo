@@ -1,4 +1,5 @@
 "use client";
+import { MoneyAccountSelect } from "@/components/money/MoneyAccountSelect";
 import { ErrorState } from "@/components/ui/States";
 import { brl, pct } from "@/lib/format";
 
@@ -167,6 +168,7 @@ export default function PurchasesPage() {
           suppliers={suppliers}
           moneyAccounts={moneyAccounts}
           onSupplierCreated={(sup) => setSuppliers((prev) => [...prev, sup].sort((a, b) => a.name.localeCompare(b.name)))}
+          onMoneyAccountCreated={() => listMoneyAccounts().then(setMoneyAccounts).catch(() => {})}
           onCancel={() => setImportPreview(null)}
           onDone={async (result) => {
             setImportPreview(null);
@@ -211,16 +213,13 @@ export default function PurchasesPage() {
           {payNow && (
             <label className="flex flex-col gap-1 text-xs text-zinc-500">
               Saiu de
-              <select value={moneyAccountId} onChange={(e) => setMoneyAccountId(e.target.value)} className="rounded border px-3 py-2 text-sm" required>
-                <option value="">Escolha a conta...</option>
-                {moneyAccounts
-                  .filter((a) => a.active)
-                  .map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
-                    </option>
-                  ))}
-              </select>
+              <MoneyAccountSelect
+                accounts={moneyAccounts}
+                value={moneyAccountId}
+                onChange={setMoneyAccountId}
+                onCreated={() => listMoneyAccounts().then(setMoneyAccounts).catch(() => {})}
+                suggestKind={paymentMethod === "credit" ? "credit_card" : "bank"}
+              />
             </label>
           )}
           {payNow ? (

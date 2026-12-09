@@ -520,7 +520,7 @@ export class SyncService {
     // na troca de turno, aporte e retirada. Snapshot completo, como acquirers.
     const { rows: moneyAccounts } = await this.pool.query(
       `SELECT id, name, kind FROM money_account
-       WHERE store_id = $1 AND active AND kind <> 'drawer'
+       WHERE store_id = $1 AND active AND kind NOT IN ('drawer', 'credit_card')
        ORDER BY array_position(ARRAY['owner','safe','bank','other'], kind), name`,
       [storeId],
     );

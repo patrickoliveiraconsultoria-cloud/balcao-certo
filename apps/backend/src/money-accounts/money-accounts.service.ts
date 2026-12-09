@@ -76,7 +76,7 @@ export class MoneyAccountsService {
   async list(storeId: string): Promise<MoneyAccount[]> {
     const { rows } = await this.pool.query<AccountRow>(
       `${ACCOUNT_SELECT} WHERE a.store_id = $1
-       ORDER BY a.active DESC, array_position(ARRAY['drawer','owner','safe','bank','other'], a.kind), a.name`,
+       ORDER BY a.active DESC, array_position(ARRAY['drawer','owner','safe','bank','credit_card','other'], a.kind), a.name`,
       [storeId],
     );
     return rows.map(toAccount);

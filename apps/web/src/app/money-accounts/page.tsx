@@ -13,6 +13,7 @@ const KIND_LABEL: Record<MoneyAccountKind, string> = {
   owner: "Com o dono",
   safe: "Cofre",
   bank: "Banco",
+  credit_card: "Cartão de crédito",
   other: "Outra",
 };
 
@@ -214,6 +215,7 @@ export default function MoneyAccountsPage() {
           <select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as typeof form.kind })} className="rounded border px-3 py-2 text-sm">
             <option value="safe">Cofre</option>
             <option value="bank">Banco</option>
+            <option value="credit_card">Cartão de crédito</option>
             <option value="owner">Com o dono / sócio</option>
             <option value="other">Outra</option>
           </select>
