@@ -133,7 +133,7 @@ export class PurchaseImportService {
     totalValue: number | null;
     rows: ExtractedRow[];
   }> {
-    const apiKey = this.config.get<string>('ANTHROPIC_API_KEY');
+    const apiKey = this.config.get<string>('ANTHROPIC_API_KEY')?.trim();
     if (!apiKey) {
       throw new BadRequestException(
         'Importação de nota por foto/PDF precisa de ANTHROPIC_API_KEY configurada no .env do backend.',
@@ -219,7 +219,9 @@ export class PurchaseImportService {
    */
   private friendlyAiError(err: unknown, bytes: number): Error {
     const status = (err as { status?: number })?.status;
-    const detail = err instanceof Error ? err.message : String(err);
+    const cause = (err as { cause?: unknown })?.cause;
+    const causeMsg = cause instanceof Error ? `${cause.name}: ${cause.message}` : cause ? String(cause) : '';
+    const detail = [err instanceof Error ? `${err.name}: ${err.message}` : String(err), causeMsg].filter(Boolean).join(' | ');
     this.logger.error(`Leitura de nota falhou (status ${status ?? '-'}, ${Math.round(bytes / 1024)} KB): ${detail}`);
     const lower = detail.toLowerCase();
     if (lower.includes('credit balance') || lower.includes('billing')) {
@@ -235,7 +237,9 @@ export class PurchaseImportService {
       return new BadRequestException('A foto não pôde ser lida (grande demais ou formato diferente). Tire outra foto ou envie em JPG/PDF.');
     }
     if (!status) {
-      return new ServiceUnavailableException('Não foi possível falar com a IA que lê as notas (internet do servidor). Tente de novo em 1 minuto.');
+      return new ServiceUnavailableException(
+        `Não foi possível falar com a IA que lê as notas. Tente de novo em 1 minuto; se repetir, mande ao suporte este detalhe: ${detail.slice(0, 180)}`,
+      );
     }
     return new BadRequestException(`Não foi possível ler a nota (erro ${status}). Tente outra foto; se continuar, avise o suporte.`);
   }
