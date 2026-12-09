@@ -249,9 +249,27 @@ export class ReportsService {
        WHERE store_id = $1 AND kind = 'owner_draw' AND reversed_at IS NULL AND occurred_at BETWEEN $2 AND $3`,
       [storeId, from, to],
     );
-    const ownerDraws = Number(drawRows[0].total);
+    // Retirada lançada pela conciliação bancária (pró-labore pago pela conta) soma aqui também.
+    const ownerDraws = Number(drawRows[0].total) + (byGroup.get('owner_draw') ?? 0);
+    // Fora do resultado: mexem no caixa, mas não são receita nem despesa.
+    const loanPayments = byGroup.get('loan_payment') ?? 0;
+    const loanReceived = byGroup.get('loan_received') ?? 0;
+    const ownerContributions = byGroup.get('owner_contribution') ?? 0;
 
-    return { month: resolvedMonth, revenue, cogs, grossProfit, fixedExpense, variableExpense, acquirerFee, netProfit, ownerDraws };
+    return {
+      month: resolvedMonth,
+      revenue,
+      cogs,
+      grossProfit,
+      fixedExpense,
+      variableExpense,
+      acquirerFee,
+      netProfit,
+      ownerDraws,
+      loanPayments,
+      loanReceived,
+      ownerContributions,
+    };
   }
 
   /** Quanto foi pago no período, agrupado por conta do plano de contas. */

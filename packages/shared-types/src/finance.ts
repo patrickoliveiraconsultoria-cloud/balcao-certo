@@ -31,8 +31,14 @@ export const BankStatementLineSchema = z.object({
   amount: z.number(),
   status: z.enum(["matched", "unmatched", "ignored"]),
   matchedTransactionId: z.string().uuid().nullable(),
-  /** payment = conta paga do financeiro; acquirer = dinheiro das vendas da maquininha. */
-  matchKind: z.enum(["payment", "acquirer"]).nullable(),
+  /**
+   * payment = conta do financeiro paga/recebida; acquirer = dinheiro das vendas
+   * da maquininha; created = lançado a partir da linha (à mão ou por regra);
+   * transfer = entre contas próprias (não entra no financeiro).
+   */
+  matchKind: z.enum(["payment", "acquirer", "created", "transfer"]).nullable(),
+  /** Como a linha foi classificada (nome da conta do plano de contas ou descrição da conta paga). */
+  classificationLabel: z.string().nullable(),
   /** Quantas vendas da maquininha esta entrada cobre (depósito por venda = 1; do dia = várias). */
   acquirerSaleCount: z.number(),
 });
@@ -88,9 +94,45 @@ export const CreateExpenseFromLineSchema = z.object({
 
 export type CreateExpenseFromLineInput = z.infer<typeof CreateExpenseFromLineSchema>;
 
+/** Lança uma linha do extrato sem par: numa conta do plano de contas, ou como transferência entre contas próprias. */
+export const ClassifyBankLineSchema = z
+  .object({
+    chartOfAccountId: z.string().uuid().optional(),
+    transfer: z.boolean().optional(),
+    description: z.string().trim().max(300).optional(),
+    /** Lembrar: linhas futuras com esse trecho na descrição são classificadas sozinhas. */
+    rememberPattern: z.string().trim().min(3).max(120).optional(),
+  })
+  .refine((v) => v.transfer || v.chartOfAccountId, { message: "Escolha a categoria ou marque como transferência." });
+
+export type ClassifyBankLineInput = z.infer<typeof ClassifyBankLineSchema>;
+
+export const BankClassificationRuleSchema = z.object({
+  id: z.string().uuid(),
+  pattern: z.string(),
+  direction: z.enum(["in", "out"]),
+  chartOfAccountId: z.string().uuid().nullable(),
+  chartOfAccountName: z.string().nullable(),
+});
+
+export type BankClassificationRule = z.infer<typeof BankClassificationRuleSchema>;
+
 // ---- Plano de contas (cadastro de categorias financeiras) ----
 
-export const DRE_GROUPS = ["revenue", "cogs", "fixed_expense", "variable_expense", "acquirer_fee"] as const;
+export const DRE_GROUPS = [
+  "revenue",
+  "cogs",
+  "fixed_expense",
+  "variable_expense",
+  "acquirer_fee",
+  // Fora do resultado (aparecem no DRE abaixo do lucro):
+  "owner_draw",
+  "loan_payment",
+  "owner_contribution",
+  "loan_received",
+] as const;
+
+export type DreGroup = (typeof DRE_GROUPS)[number];
 
 export const ChartOfAccountSchema = z.object({
   id: z.string().uuid(),

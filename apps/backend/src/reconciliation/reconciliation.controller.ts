@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Post,
@@ -11,16 +12,20 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { CreateExpenseFromLineSchema } from '@pata-beer/shared-types';
+import { ClassifyBankLineSchema, CreateExpenseFromLineSchema } from '@pata-beer/shared-types';
 import type { AuthenticatedUser } from '../auth/auth.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { BankLedgerService } from './bank-ledger.service.js';
 import { ReconciliationService } from './reconciliation.service.js';
 
 @Controller('reconciliation')
 @UseGuards(JwtAuthGuard)
 export class ReconciliationController {
-  constructor(private readonly reconciliation: ReconciliationService) {}
+  constructor(
+    private readonly reconciliation: ReconciliationService,
+    private readonly ledger: BankLedgerService,
+  ) {}
 
   @Get('imports')
   listImports(@CurrentUser() user: AuthenticatedUser) {
@@ -44,5 +49,30 @@ export class ReconciliationController {
     const parsed = CreateExpenseFromLineSchema.safeParse(body);
     if (!parsed.success) throw new UnprocessableEntityException(parsed.error.flatten());
     return this.reconciliation.createExpenseFromLine(user.storeId, id, parsed.data, user.sub);
+  }
+
+  @Post('lines/:id/classify')
+  async classify(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Body() body: unknown) {
+    const parsed = ClassifyBankLineSchema.safeParse(body);
+    if (!parsed.success) throw new UnprocessableEntityException(parsed.error.flatten());
+    await this.ledger.classify(user.storeId, id, parsed.data, user.sub);
+    return { ok: true };
+  }
+
+  @Post('lines/:id/unclassify')
+  async unclassify(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    await this.ledger.unclassify(user.storeId, id, user.sub);
+    return { ok: true };
+  }
+
+  @Get('rules')
+  listRules(@CurrentUser() user: AuthenticatedUser) {
+    return this.ledger.listRules(user.storeId);
+  }
+
+  @Delete('rules/:id')
+  async deleteRule(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    await this.ledger.deleteRule(user.storeId, id, user.sub);
+    return { ok: true };
   }
 }

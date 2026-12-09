@@ -1,6 +1,6 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { CreateAccountInput, PayAccountInput } from '@pata-beer/shared-types';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { AuditService } from '../audit/audit.service.js';
 import { PG_POOL } from '../database/database.module.js';
 import { MoneyAccountsService } from '../money-accounts/money-accounts.service.js';
@@ -185,36 +185,7 @@ export class AccountsService {
       // Despesa recorrente: ao ficar totalmente paga, já gera a ocorrência
       // do mês seguinte — assim não depende de nenhum job agendado, só do
       // fluxo natural de "pagou esse mês" -> "aparece o próximo".
-      if (newStatus === 'paid' && accountRows[0].recurring_expense_id) {
-        const { rows: templateRows } = await client.query<{
-          id: string;
-          counterparty_type: string;
-          counterparty_id: string | null;
-          amount: string;
-          due_day: number;
-          dre_category: string;
-        }>(`SELECT id, counterparty_type, counterparty_id, amount, due_day, dre_category FROM recurring_expense WHERE id = $1 AND active = true`, [
-          accountRows[0].recurring_expense_id,
-        ]);
-        const template = templateRows[0];
-        if (template) {
-          const currentDue = accountRows[0].due_date;
-          const nextDue = new Date(currentDue.getFullYear(), currentDue.getMonth() + 1, template.due_day);
-          const nextDueStr = nextDue.toISOString().slice(0, 10);
-
-          const { rows: existing } = await client.query(
-            `SELECT id FROM account_payable_receivable WHERE recurring_expense_id = $1 AND due_date = $2`,
-            [template.id, nextDueStr],
-          );
-          if (!existing[0]) {
-            await client.query(
-              `INSERT INTO account_payable_receivable (store_id, type, counterparty_type, counterparty_id, due_date, amount, dre_category, origin_reference, recurring_expense_id)
-               VALUES ($1, 'payable', $2, $3, $4, $5, $6, $7, $8)`,
-              [storeId, template.counterparty_type, template.counterparty_id, nextDueStr, template.amount, template.dre_category, `recurring:${template.id}`, template.id],
-            );
-          }
-        }
-      }
+      if (newStatus === 'paid') await this.createNextRecurrence(client, storeId, accountRows[0]);
 
       await client.query('COMMIT');
       const dtoResult = toAccountDto(updated[0]);
@@ -233,6 +204,47 @@ export class AccountsService {
       throw err;
     } finally {
       client.release();
+    }
+  }
+
+  /**
+   * Despesa recorrente: ao ficar totalmente paga, já gera a ocorrência do mês
+   * seguinte — assim não depende de nenhum job agendado, só do fluxo natural
+   * de "pagou esse mês" -> "aparece o próximo". Usado também pela baixa
+   * automática da conciliação bancária.
+   */
+  async createNextRecurrence(
+    client: Pick<PoolClient, 'query'>,
+    storeId: string,
+    account: { recurring_expense_id?: string | null; due_date: Date },
+  ): Promise<void> {
+    if (!account.recurring_expense_id) return;
+    const { rows: templateRows } = await client.query<{
+      id: string;
+      counterparty_type: string;
+      counterparty_id: string | null;
+      amount: string;
+      due_day: number;
+      dre_category: string;
+    }>(`SELECT id, counterparty_type, counterparty_id, amount, due_day, dre_category FROM recurring_expense WHERE id = $1 AND active = true`, [
+      account.recurring_expense_id,
+    ]);
+    const template = templateRows[0];
+    if (!template) return;
+    const currentDue = account.due_date;
+    const nextDue = new Date(currentDue.getFullYear(), currentDue.getMonth() + 1, template.due_day);
+    const nextDueStr = nextDue.toISOString().slice(0, 10);
+
+    const { rows: existing } = await client.query(`SELECT id FROM account_payable_receivable WHERE recurring_expense_id = $1 AND due_date = $2`, [
+      template.id,
+      nextDueStr,
+    ]);
+    if (!existing[0]) {
+      await client.query(
+        `INSERT INTO account_payable_receivable (store_id, type, counterparty_type, counterparty_id, due_date, amount, dre_category, origin_reference, recurring_expense_id)
+         VALUES ($1, 'payable', $2, $3, $4, $5, $6, $7, $8)`,
+        [storeId, template.counterparty_type, template.counterparty_id, nextDueStr, template.amount, template.dre_category, `recurring:${template.id}`, template.id],
+      );
     }
   }
 

@@ -1,0 +1,499 @@
+"use client";
+import { ErrorState } from "@/components/ui/States";
+import { brl } from "@/lib/format";
+import type { BankClassificationRule, BankImportResult, BankStatementLine, ChartOfAccount } from "@pata-beer/shared-types";
+import { motion } from "framer-motion";
+import { AlertCircle, CheckCircle2, HelpCircle, Trash2, Upload } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  classifyBankLine,
+  deleteBankRule,
+  formatDateOnly,
+  getBankImport,
+  importBankStatement,
+  listBankImports,
+  listBankRules,
+  listChartOfAccounts,
+  unclassifyBankLine,
+  type BankImportHistoryItem,
+} from "@/lib/api";
+
+const TRANSFER = "__transfer";
+const OUT_GROUPS: [string, string][] = [
+  ["fixed_expense", "Despesa fixa (aluguel, luz, internet...)"],
+  ["variable_expense", "Despesa variável"],
+  ["cogs", "Mercadoria / fornecedor"],
+  ["acquirer_fee", "Taxas"],
+  ["owner_draw", "Pró-labore / gasto pessoal do dono"],
+  ["loan_payment", "Empréstimo"],
+];
+const IN_GROUPS: [string, string][] = [
+  ["revenue", "Receita"],
+  ["owner_contribution", "Aporte do dono"],
+  ["loan_received", "Empréstimo"],
+];
+const methodLabel = (m: string) => ({ debit: "Débito", credit: "Crédito", pix: "Pix" })[m] ?? m;
+
+/** Trecho que identifica a linha nas próximas importações: o nome antes de " · ". */
+function defaultPattern(description: string | null) {
+  return (description ?? "").split(" · ")[0].trim().slice(0, 60);
+}
+
+/** Entrada que tem cara de venda (Pix de cliente, depósito da maquininha): espera o relatório da maquininha. */
+function looksLikeSale(line: BankStatementLine) {
+  const d = (line.description ?? "").toLowerCase();
+  return line.amount > 0 && (d.includes("recebido") || d.includes("depósito") || d.includes("deposito") || d.startsWith("vendas"));
+}
+
+/** Sugestão de categoria pelo texto do extrato. */
+function suggestChart(line: BankStatementLine, charts: ChartOfAccount[]) {
+  const d = (line.description ?? "").toLowerCase();
+  const byGroup = (g: string) => charts.find((c) => c.dreGroup === g)?.id;
+  if (line.amount < 0 && d.includes("empr")) return byGroup("loan_payment") ?? "";
+  return "";
+}
+
+export function BankReconciliationSection() {
+  const [result, setResult] = useState<BankImportResult | null>(null);
+  const [history, setHistory] = useState<BankImportHistoryItem[]>([]);
+  const [charts, setCharts] = useState<ChartOfAccount[]>([]);
+  const [rules, setRules] = useState<BankClassificationRule[]>([]);
+  const [importing, setImporting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [showSales, setShowSales] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    listBankImports()
+      .then(setHistory)
+      .catch(() => {});
+    listChartOfAccounts()
+      .then((list) => setCharts(list.filter((c) => c.active)))
+      .catch(() => {});
+    listBankRules()
+      .then(setRules)
+      .catch(() => {});
+  }, []);
+
+  async function refresh(importId?: string) {
+    const id = importId ?? result?.importId;
+    if (id) {
+      const fresh = await getBankImport(id);
+      setResult((prev) => ({ ...fresh, skippedCount: prev?.importId === id ? prev.skippedCount : undefined }));
+    }
+    setHistory(await listBankImports());
+    setRules(await listBankRules());
+  }
+
+  async function handleFileSelected(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImporting(true);
+    setError(null);
+    try {
+      setResult(await importBankStatement(file));
+      setHistory(await listBankImports());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao importar extrato");
+    } finally {
+      setImporting(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+
+  async function handleOpenHistory(id: string) {
+    try {
+      setResult(await getBankImport(id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao abrir importação");
+    }
+  }
+
+  async function handleUndo(line: BankStatementLine) {
+    if (!confirm("Desfazer este lançamento? A conta criada a partir da linha é apagada e a linha volta para pendente.")) return;
+    try {
+      await unclassifyBankLine(line.id);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao desfazer");
+    }
+  }
+
+  async function handleDeleteRule(rule: BankClassificationRule) {
+    if (!confirm(`Apagar a regra "${rule.pattern}"? O que já foi lançado continua.`)) return;
+    try {
+      await deleteBankRule(rule.id);
+      setRules(await listBankRules());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao apagar regra");
+    }
+  }
+
+  const lines = result?.lines ?? [];
+  const pending = lines.filter((l) => l.status === "unmatched");
+  const pendingSales = pending.filter(looksLikeSale);
+  const toLaunch = pending.filter((l) => !looksLikeSale(l));
+  const launched = lines.filter((l) => l.matchKind === "created" || l.matchKind === "transfer");
+  const settled = lines.filter((l) => l.matchKind === "payment");
+
+  return (
+    <div className="space-y-6">
+      <div className="card space-y-3 p-5">
+        <h2 className="font-medium">Importar extrato</h2>
+        <p className="text-sm text-zinc-500">
+          Envie o extrato da conta onde o dinheiro cai e de onde saem os pagamentos (de preferência o <strong>OFX</strong> do app da
+          InfinitePay — reimportar não duplica). O sistema confere sozinho: entradas com as vendas da maquininha, saídas com
+          contas já pagas e <strong>dá baixa nas contas a pagar em aberto</strong> do mesmo valor. O que sobrar você lança com um
+          clique — e pode pedir para o sistema lembrar.
+        </p>
+        <input ref={fileInputRef} type="file" accept=".ofx,.csv,.xlsx,.xls" onChange={handleFileSelected} disabled={importing} />
+        {importing && <p className="text-sm text-zinc-500">Processando extrato...</p>}
+      </div>
+
+      {error && <ErrorState message={error} compact />}
+
+      {result && (
+        <>
+          <motion.div className="card space-y-2 p-5" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
+            <h2 className="font-medium">Resultado — {result.fileName ?? "extrato"}</h2>
+            <p className="flex items-center gap-1.5 text-sm text-green-700">
+              <CheckCircle2 size={15} /> {lines.length - pending.length} de {lines.length} linhas conferidas.
+            </p>
+            {result.acquirerReceipts.bankLines > 0 && (
+              <p className="flex items-center gap-1.5 text-sm text-green-700">
+                <CheckCircle2 size={15} /> Recebimentos da maquininha: {brl(result.acquirerReceipts.amount)} em{" "}
+                {result.acquirerReceipts.bankLines} entrada(s), cobrindo {result.acquirerReceipts.sales} venda(s).
+              </p>
+            )}
+            {settled.length > 0 && (
+              <p className="flex items-center gap-1.5 text-sm text-green-700">
+                <CheckCircle2 size={15} /> {settled.length} conta(s) do financeiro conferidas/baixadas pelo extrato.
+              </p>
+            )}
+            {launched.length > 0 && (
+              <p className="flex items-center gap-1.5 text-sm text-green-700">
+                <CheckCircle2 size={15} /> {launched.length} lançada(s) a partir do extrato (à mão ou por regra).
+              </p>
+            )}
+            {(result.skippedCount ?? 0) > 0 && (
+              <p className="text-sm text-zinc-500">{result.skippedCount} linha(s) já tinham sido importadas antes e foram puladas.</p>
+            )}
+            {pending.length > 0 ? (
+              <p className="text-sm text-amber-700">
+                {toLaunch.length > 0 && <>Faltam {toLaunch.length} linha(s) para lançar (abaixo). </>}
+                {pendingSales.length > 0 && (
+                  <>
+                    {pendingSales.length} entrada(s) de venda esperando o relatório da maquininha ({brl(pendingSales.reduce((t, l) => t + l.amount, 0))}).
+                  </>
+                )}
+              </p>
+            ) : (
+              <p className="text-sm font-medium text-green-700">Extrato 100% conciliado.</p>
+            )}
+          </motion.div>
+
+          {toLaunch.length > 0 && (
+            <motion.div className="card space-y-3 p-5" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
+              <h3 className="flex items-center gap-1.5 text-sm font-semibold text-amber-700">
+                <AlertCircle size={15} /> No extrato, sem nada no sistema — lance cada uma
+              </h3>
+              <ul className="list-disc space-y-0.5 pl-5 text-sm text-zinc-500">
+                <li>
+                  <strong>Saída</strong>: fornecedor, conta (luz, aluguel), empréstimo, gasto pessoal (vira <em>pró-labore</em>, fora do
+                  lucro no DRE) ou transferência para outra conta sua.
+                </li>
+                <li>
+                  <strong>Entrada</strong> que não é venda: aporte seu, empréstimo recebido, outra receita ou transferência.
+                </li>
+                <li>
+                  Marque <strong>Lembrar</strong> para o que se repete (ex.: Empréstimo Inteligente, TotalPass): da próxima vez entra
+                  sozinho.
+                </li>
+              </ul>
+              <div className="space-y-2">
+                {toLaunch.map((l) => (
+                  <PendingLine key={l.id} line={l} charts={charts} onDone={() => refresh()} />
+                ))}
+              </div>
+            </motion.div>
+          )}
+
+          {pendingSales.length > 0 && (
+            <div className="card space-y-3 p-5">
+              <h3 className="flex items-center gap-1.5 text-sm font-semibold text-zinc-600">
+                <HelpCircle size={15} /> Entradas de venda esperando o relatório da maquininha ({pendingSales.length})
+              </h3>
+              <p className="text-sm text-zinc-500">
+                Pix de clientes e &quot;Depósito de vendas&quot; ainda sem venda correspondente. Importe o relatório da maquininha
+                desses dias em <strong>Cartão/Pix (adquirente)</strong> — elas são conferidas sozinhas. Só lance aqui se não for venda
+                (ex.: Pix que você mesmo mandou de outra conta).
+              </p>
+              <button onClick={() => setShowSales((v) => !v)} className="text-xs text-blue-700 hover:underline">
+                {showSales ? "esconder" : "mostrar as entradas"}
+              </button>
+              {showSales && (
+                <div className="space-y-2">
+                  {pendingSales.map((l) => (
+                    <PendingLine key={l.id} line={l} charts={charts} onDone={() => refresh()} />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {result.acquirerPending.length > 0 && (
+            <motion.div className="card space-y-3 p-5" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
+              <h3 className="flex items-center gap-1.5 text-sm font-semibold text-amber-700">
+                <AlertCircle size={15} /> Vendas da maquininha que já deviam ter caído e não aparecem no extrato
+              </h3>
+              <p className="text-sm text-zinc-500">
+                Total pendente: <strong>{brl(result.acquirerPending.reduce((t, p) => t + p.netAmount, 0))}</strong> (líquido). Confira
+                no app da InfinitePay se o repasse está agendado ou bloqueado; se a previsão for de outro dia, importe o extrato desse
+                dia também.
+              </p>
+              <div className="overflow-x-auto rounded-lg border">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b bg-zinc-50 text-left">
+                      <th className="px-3 py-2">Venda</th>
+                      <th className="px-3 py-2">Forma</th>
+                      <th className="px-3 py-2">Bruto</th>
+                      <th className="px-3 py-2">Líquido</th>
+                      <th className="px-3 py-2">Previsto para</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {result.acquirerPending.map((p) => (
+                      <tr key={p.lineId} className="border-b last:border-0 bg-amber-50">
+                        <td className="px-3 py-2 whitespace-nowrap">
+                          {formatDateOnly(p.saleDate)} {p.saleTime}
+                        </td>
+                        <td className="px-3 py-2 text-zinc-500">
+                          {methodLabel(p.paymentType)}
+                          {p.cardBrand ? ` · ${p.cardBrand}` : ""}
+                        </td>
+                        <td className="px-3 py-2">{brl(p.grossAmount)}</td>
+                        <td className="px-3 py-2 font-medium">{brl(p.netAmount)}</td>
+                        <td className="px-3 py-2 text-zinc-500">{formatDateOnly(p.expectedDate)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </motion.div>
+          )}
+
+          {launched.length > 0 && (
+            <div className="card space-y-3 p-5">
+              <h3 className="text-sm font-semibold">Lançadas a partir do extrato</h3>
+              <div className="overflow-x-auto rounded-lg border">
+                <table className="w-full text-sm">
+                  <tbody>
+                    {launched.map((l) => (
+                      <tr key={l.id} className="border-b last:border-0">
+                        <td className="px-3 py-2 whitespace-nowrap">{formatDateOnly(l.postedAt)}</td>
+                        <td className="px-3 py-2 text-zinc-500">{l.description ?? "—"}</td>
+                        <td className={`px-3 py-2 whitespace-nowrap font-medium ${l.amount < 0 ? "text-red-700" : "text-green-800"}`}>{brl(l.amount)}</td>
+                        <td className="px-3 py-2">{l.matchKind === "transfer" ? "Transferência entre contas" : (l.classificationLabel ?? "—")}</td>
+                        <td className="px-3 py-2 text-right">
+                          <button onClick={() => handleUndo(l)} className="text-xs text-blue-700 hover:underline">
+                            desfazer
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {result.unmatchedSystemPayments.length > 0 && (
+            <motion.div className="card space-y-3 p-5" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
+              <h3 className="flex items-center gap-1.5 text-sm font-semibold text-zinc-600">
+                <HelpCircle size={15} /> Pagos no sistema, mas não aparecem no extrato
+              </h3>
+              <p className="text-sm text-zinc-500">
+                Pagos em dinheiro do caixa/cofre (normal, não passam pelo banco) ou por outra conta. Se deviam ter saído desta conta,
+                confira a data e o valor.
+              </p>
+              <div className="overflow-hidden rounded-lg border">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b bg-zinc-50 text-left">
+                      <th className="px-3 py-2">Data</th>
+                      <th className="px-3 py-2">Contraparte</th>
+                      <th className="px-3 py-2">Valor</th>
+                      <th className="px-3 py-2">Método</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {result.unmatchedSystemPayments.map((p) => (
+                      <tr key={p.transactionId} className="border-b last:border-0">
+                        <td className="px-3 py-2">{new Date(p.paidAt).toLocaleDateString("pt-BR")}</td>
+                        <td className="px-3 py-2">{p.counterpartyName ?? "—"}</td>
+                        <td className="px-3 py-2 font-medium">{brl(p.amount)}</td>
+                        <td className="px-3 py-2 text-zinc-500">{p.method ?? "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </motion.div>
+          )}
+        </>
+      )}
+
+      {rules.length > 0 && (
+        <div className="card space-y-3 p-5">
+          <h3 className="text-sm font-semibold">Regras lembradas (lançam sozinhas nas próximas importações)</h3>
+          <div className="overflow-x-auto rounded-lg border">
+            <table className="w-full text-sm">
+              <tbody>
+                {rules.map((r) => (
+                  <tr key={r.id} className="border-b last:border-0">
+                    <td className="px-3 py-2">
+                      {r.direction === "out" ? "Saída" : "Entrada"} com &quot;<strong>{r.pattern}</strong>&quot;
+                    </td>
+                    <td className="px-3 py-2 text-zinc-600">→ {r.chartOfAccountName ?? "Transferência entre contas"}</td>
+                    <td className="px-3 py-2 text-right">
+                      <button onClick={() => handleDeleteRule(r)} className="text-zinc-400 hover:text-red-700" title="Apagar regra">
+                        <Trash2 size={14} />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <div className="card overflow-hidden p-0">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b bg-zinc-50 text-left">
+              <th className="px-3 py-2">Arquivo</th>
+              <th className="px-3 py-2">Importado em</th>
+              <th className="px-3 py-2">Conferidas</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {history.map((h) => (
+              <tr key={h.id} className="border-b last:border-0">
+                <td className="px-3 py-2 flex items-center gap-1.5">
+                  <Upload size={13} className="text-zinc-400" /> {h.fileName ?? "—"}
+                </td>
+                <td className="px-3 py-2 text-zinc-500">{new Date(h.importedAt).toLocaleString("pt-BR")}</td>
+                <td className={`px-3 py-2 ${h.matchedCount < h.lineCount ? "text-amber-700" : "text-zinc-500"}`}>
+                  {h.matchedCount} / {h.lineCount}
+                </td>
+                <td className="px-3 py-2">
+                  <button onClick={() => handleOpenHistory(h.id)} className="text-xs text-blue-700 hover:underline">
+                    ver
+                  </button>
+                </td>
+              </tr>
+            ))}
+            {history.length === 0 && (
+              <tr>
+                <td colSpan={4} className="px-3 py-6 text-center text-zinc-400">
+                  Nenhuma importação ainda.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function PendingLine({ line, charts, onDone }: { line: BankStatementLine; charts: ChartOfAccount[]; onDone: () => Promise<void> }) {
+  const isOut = line.amount < 0;
+  const [choice, setChoice] = useState(() => suggestChart(line, charts));
+  const [description, setDescription] = useState(line.description ?? "");
+  const [remember, setRemember] = useState(isOut && !(line.description ?? "").toLowerCase().startsWith("pix "));
+  const [pattern, setPattern] = useState(defaultPattern(line.description));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const groups = isOut ? OUT_GROUPS : IN_GROUPS;
+  const current = choice || suggestChart(line, charts);
+
+  async function submit() {
+    if (!current) {
+      setError("Escolha o que é esta linha.");
+      return;
+    }
+    if (remember && pattern.trim().length < 3) {
+      setError("Para lembrar, informe um trecho da descrição com pelo menos 3 letras.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await classifyBankLine(line.id, {
+        chartOfAccountId: current === TRANSFER ? undefined : current,
+        transfer: current === TRANSFER,
+        description: description.trim() || undefined,
+        rememberPattern: remember ? pattern.trim() : undefined,
+      });
+      await onDone();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao lançar");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className={`space-y-2 rounded-lg border p-3 text-sm ${isOut ? "bg-red-50/40" : "bg-green-50/40"}`}>
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="whitespace-nowrap font-medium">{formatDateOnly(line.postedAt)}</span>
+        <span className="flex-1 text-zinc-600">{line.description ?? "Sem descrição"}</span>
+        <span className={`font-semibold ${isOut ? "text-red-700" : "text-green-800"}`}>{brl(line.amount)}</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <select value={current} onChange={(e) => setChoice(e.target.value)} className="rounded border px-2 py-1.5 text-sm">
+          <option value="">{isOut ? "O que foi esta saída?" : "O que foi esta entrada?"}</option>
+          {groups.map(([g, label]) => {
+            const opts = charts.filter((c) => c.dreGroup === g);
+            if (opts.length === 0) return null;
+            return (
+              <optgroup key={g} label={label}>
+                {opts.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </optgroup>
+            );
+          })}
+          <option value={TRANSFER}>Transferência entre minhas contas (não lança)</option>
+        </select>
+        <input
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="Descrição"
+          className="min-w-[200px] flex-1 rounded border px-2 py-1.5 text-sm"
+        />
+        <button disabled={busy} onClick={submit} className="btn-brand text-xs">
+          {busy ? "Lançando..." : "Lançar"}
+        </button>
+      </div>
+      <label className="flex flex-wrap items-center gap-2 text-xs text-zinc-600">
+        <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+        Lembrar: sempre que {isOut ? "sair" : "entrar"} algo com
+        <input
+          value={pattern}
+          onChange={(e) => setPattern(e.target.value)}
+          disabled={!remember}
+          className="w-56 rounded border px-2 py-1 text-xs disabled:bg-zinc-100"
+        />
+        lançar igual.
+      </label>
+      {error && <p className="text-xs text-red-700">{error}</p>}
+    </div>
+  );
+}

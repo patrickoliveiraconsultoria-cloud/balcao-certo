@@ -6,6 +6,8 @@ import type {
   AcquirerMatchCandidate,
   AcquirerSettlementImportResult,
   AcquirerSettlementLine,
+  BankClassificationRule,
+  ClassifyBankLineInput,
   ResolveAcquirerLineInput,
   BankImportResult,
   ChartOfAccount,
@@ -536,6 +538,22 @@ export function createExpenseFromBankLine(
   return authedFetch(`/reconciliation/lines/${lineId}/create-expense`, { method: "POST", body: JSON.stringify(input) });
 }
 
+export function classifyBankLine(lineId: string, input: ClassifyBankLineInput): Promise<{ ok: true }> {
+  return authedFetch(`/reconciliation/lines/${lineId}/classify`, { method: "POST", body: JSON.stringify(input) });
+}
+
+export function unclassifyBankLine(lineId: string): Promise<{ ok: true }> {
+  return authedFetch(`/reconciliation/lines/${lineId}/unclassify`, { method: "POST" });
+}
+
+export function listBankRules(): Promise<BankClassificationRule[]> {
+  return authedFetch("/reconciliation/rules");
+}
+
+export function deleteBankRule(id: string): Promise<{ ok: true }> {
+  return authedFetch(`/reconciliation/rules/${id}`, { method: "DELETE" });
+}
+
 export interface AcquirerImportHistoryItem {
   id: string;
   fileName: string | null;
@@ -620,8 +638,12 @@ export interface DreResult {
   variableExpense: number;
   acquirerFee: number;
   netProfit: number;
-  /** Uso pessoal do dono no mês — não é despesa, aparece abaixo do lucro. */
+  /** Uso pessoal do dono / pró-labore no mês — não é despesa, aparece abaixo do lucro. */
   ownerDraws: number;
+  /** Parcelas de empréstimo pagas (ex.: retenção do Empréstimo Inteligente). */
+  loanPayments: number;
+  loanReceived: number;
+  ownerContributions: number;
 }
 
 export function getDre(month?: string): Promise<DreResult> {

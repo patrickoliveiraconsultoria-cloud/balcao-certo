@@ -21,6 +21,10 @@ const DRE_GROUP_LABEL: Record<string, string> = {
   fixed_expense: "Despesa fixa",
   variable_expense: "Despesa variável",
   acquirer_fee: "Taxa de adquirente",
+  owner_draw: "Pró-labore / retirada do dono",
+  loan_payment: "Pagamento de empréstimo",
+  owner_contribution: "Aporte do dono",
+  loan_received: "Empréstimo recebido",
 };
 
 const PAYMENT_METHOD_LABEL: Record<string, string> = {

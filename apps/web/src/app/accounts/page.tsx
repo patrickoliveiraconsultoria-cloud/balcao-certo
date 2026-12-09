@@ -2,7 +2,7 @@
 import { ErrorState } from "@/components/ui/States";
 import { brl } from "@/lib/format";
 
-import type { AccountPayableReceivable, AccountTransaction, ChartOfAccount, Customer, MoneyAccount, RecurringExpense, Supplier } from "@pata-beer/shared-types";
+import type { AccountPayableReceivable, AccountTransaction, ChartOfAccount, Customer, DreGroup, MoneyAccount, RecurringExpense, Supplier } from "@pata-beer/shared-types";
 import { motion } from "framer-motion";
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, FileSpreadsheet, Repeat, Trash2, Undo2 } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
@@ -80,7 +80,7 @@ export default function AccountsPage() {
   // "+" nova categoria do plano de contas sem sair da tela.
   const [showNewChart, setShowNewChart] = useState(false);
   const [newChartName, setNewChartName] = useState("");
-  const [newChartGroup, setNewChartGroup] = useState<"fixed_expense" | "variable_expense" | "cogs" | "revenue">("variable_expense");
+  const [newChartGroup, setNewChartGroup] = useState<DreGroup>("variable_expense");
   const [textSearch, setTextSearch] = useState("");
   const [reversing, setReversing] = useState<{ accountId: string; tx: AccountTransaction } | null>(null);
   const [reversingBusy, setReversingBusy] = useState(false);
@@ -431,6 +431,10 @@ export default function AccountsPage() {
                   <option value="variable_expense">Despesa variável</option>
                   <option value="cogs">Custo de mercadoria</option>
                   <option value="revenue">Receita</option>
+                  <option value="owner_draw">Pró-labore / retirada do dono (fora do resultado)</option>
+                  <option value="loan_payment">Pagamento de empréstimo (fora do resultado)</option>
+                  <option value="owner_contribution">Aporte do dono (fora do resultado)</option>
+                  <option value="loan_received">Empréstimo recebido (fora do resultado)</option>
                 </select>
                 <button type="button" onClick={handleCreateChart} className="btn-brand btn-sm">
                   Criar categoria

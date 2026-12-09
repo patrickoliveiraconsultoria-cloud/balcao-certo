@@ -4,6 +4,7 @@ import type { Pool } from 'pg';
 import { AuditService } from '../audit/audit.service.js';
 import { PG_POOL } from '../database/database.module.js';
 import { EXPECTED_DATE_SQL, matchAcquirerReceipt } from './acquirer-receipts.js';
+import { BankLedgerService } from './bank-ledger.service.js';
 import { parseCsvText, parseOfx, parseXlsx, type ParsedBankLine } from './ofx-csv-parser.js';
 
 const MATCH_WINDOW_DAYS = 3;
@@ -13,6 +14,7 @@ export class ReconciliationService {
   constructor(
     @Inject(PG_POOL) private readonly pool: Pool,
     private readonly audit: AuditService,
+    private readonly ledger: BankLedgerService,
   ) {}
 
   async import(storeId: string, fileName: string, buffer: Buffer, userId?: string): Promise<BankImportResult> {
@@ -89,6 +91,7 @@ export class ReconciliationService {
               candidates[0].id,
             ]);
             matchedCount++;
+            continue;
           }
         } else if (p.amount > 0) {
           // Entrada: confere com o líquido das vendas da maquininha (por venda ou o total do dia).
@@ -96,7 +99,29 @@ export class ReconciliationService {
           if (covered > 0) {
             await client.query(`UPDATE bank_statement_line SET status = 'matched', match_kind = 'acquirer' WHERE id = $1`, [lineId]);
             matchedCount++;
+            continue;
           }
+        } else {
+          continue;
+        }
+
+        // Conta a pagar/receber em aberto com esse valor e vencimento perto: dá baixa sozinha.
+        const line = { id: lineId, postedAt: p.postedAt, amount: p.amount, description: p.description };
+        const settledId = await this.ledger.settleOpenAccount(client, storeId, line);
+        if (settledId) {
+          await client.query(`UPDATE bank_statement_line SET status = 'matched', match_kind = 'payment', matched_transaction_id = $2 WHERE id = $1`, [
+            lineId,
+            settledId,
+          ]);
+          matchedCount++;
+          continue;
+        }
+
+        // Regra lembrada ("Empréstimo Inteligente" -> Pagamento de empréstimo...).
+        const rule = await this.ledger.findRule(client, storeId, p.description, p.amount);
+        if (rule) {
+          await this.ledger.applyRule(client, storeId, line, rule);
+          matchedCount++;
         }
       }
 
@@ -134,11 +159,16 @@ export class ReconciliationService {
       amount: string;
       status: string;
       matched_transaction_id: string | null;
-      match_kind: 'payment' | 'acquirer' | null;
+      match_kind: 'payment' | 'acquirer' | 'created' | 'transfer' | null;
+      classification_label: string | null;
       acquirer_sales: string;
       acquirer_amount: string | null;
     }>(
       `SELECT b.id, b.posted_at, b.description, b.amount, b.status, b.matched_transaction_id, b.match_kind,
+              (SELECT COALESCE(c.name, a.description) FROM financial_transaction ft
+                 JOIN account_payable_receivable a ON a.id = ft.account_id
+                 LEFT JOIN chart_of_account c ON c.id = a.chart_of_account_id
+               WHERE ft.id = b.matched_transaction_id) AS classification_label,
               (SELECT COUNT(*) FROM acquirer_settlement_line l WHERE l.bank_line_id = b.id) AS acquirer_sales,
               (SELECT SUM(l.net_amount) FROM acquirer_settlement_line l WHERE l.bank_line_id = b.id) AS acquirer_amount
        FROM bank_statement_line b WHERE b.import_id = $1 ORDER BY b.posted_at`,
@@ -153,6 +183,7 @@ export class ReconciliationService {
       status: r.status as 'matched' | 'unmatched' | 'ignored',
       matchedTransactionId: r.matched_transaction_id,
       matchKind: r.match_kind,
+      classificationLabel: r.classification_label,
       acquirerSaleCount: Number(r.acquirer_sales),
     }));
 
