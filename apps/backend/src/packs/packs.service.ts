@@ -264,6 +264,62 @@ export class PacksService {
   }
 
   /**
+   * Rendimento dos maços/pacotes (soltos por unidade, não garrafa): ao abrir
+   * um novo, o que o sistema ainda achava que tinha solto vira "diferença".
+   * Sobra = soltos que saíram sem venda lançada neste item (vendido como outro
+   * produto, dado, perdido); falta = vendeu mais soltos do que tinha (maço
+   * aberto na prateleira sem apertar "Abrir"). Também mostra quanto foi
+   * vendido desde a última abertura: solto parado na quantidade da abertura
+   * quase sempre é venda de solto lançada em outro produto.
+   */
+  async packReport(storeId: string, days = 30) {
+    const { rows } = await this.pool.query<{
+      looseId: string;
+      looseName: string;
+      packName: string;
+      packStock: number;
+      unitsPerPack: number;
+      looseStock: number;
+      openings: number;
+      diff: number;
+      sold: number;
+      lastOpenedAt: string | null;
+      soldSinceLastOpen: number;
+      lastSaleAt: string | null;
+    }>(
+      `WITH packs AS (
+         SELECT b.pack_child_product_id AS loose_id, string_agg(b.name, ' / ' ORDER BY b.name) AS names,
+                sum(b.stock_qty_cached)::float8 AS stock, max(b.pack_child_qty)::float8 AS per_pack
+         FROM product b
+         WHERE b.store_id = $1 AND b.deleted_at IS NULL AND b.active AND b.pack_child_product_id IS NOT NULL
+         GROUP BY b.pack_child_product_id
+       )
+       SELECT c.id AS "looseId", c.name AS "looseName", pk.names AS "packName", pk.stock AS "packStock",
+              pk.per_pack AS "unitsPerPack", c.stock_qty_cached::float8 AS "looseStock",
+              count(m.*) FILTER (WHERE m.type = 'OPEN_IN')::int AS openings,
+              COALESCE(-sum(m.quantity) FILTER (WHERE m.type = 'OPEN_DIFF'), 0)::float8 AS diff,
+              COALESCE(-sum(m.quantity) FILTER (WHERE m.type IN ('SALE_OUT', 'COMBO_COMPONENT_OUT')), 0)::float8 AS sold,
+              lo.at AS "lastOpenedAt",
+              COALESCE((SELECT -sum(s.quantity) FROM stock_movement s
+                         WHERE s.product_id = c.id AND s.type IN ('SALE_OUT', 'COMBO_COMPONENT_OUT') AND s.created_at_client >= lo.at), 0)::float8
+                AS "soldSinceLastOpen",
+              (SELECT max(s.created_at_client) FROM stock_movement s WHERE s.product_id = c.id AND s.type IN ('SALE_OUT', 'COMBO_COMPONENT_OUT'))
+                AS "lastSaleAt"
+       FROM packs pk
+       JOIN product c ON c.id = pk.loose_id AND NOT (c.pdv_hidden AND c.unit = 'ml')
+       LEFT JOIN stock_movement m ON m.product_id = c.id AND m.created_at_client >= now() - ($2::int || ' days')::interval
+       LEFT JOIN LATERAL (
+         SELECT o.created_at_client AS at FROM stock_movement o
+         WHERE o.product_id = c.id AND o.type = 'OPEN_IN' ORDER BY o.created_at_client DESC LIMIT 1
+       ) lo ON true
+       GROUP BY c.id, pk.names, pk.stock, pk.per_pack, lo.at
+       ORDER BY abs(COALESCE(-sum(m.quantity) FILTER (WHERE m.type = 'OPEN_DIFF'), 0)) DESC, c.name`,
+      [storeId, days],
+    );
+    return rows;
+  }
+
+  /**
    * Conferências feitas no caixa ("ainda tenho aberto"): o operador viu na
    * prateleira um número diferente do sistema. Junto vai a análise: quanto foi
    * vendido desde a última abertura daquele solto/garrafa, pra ajudar a achar

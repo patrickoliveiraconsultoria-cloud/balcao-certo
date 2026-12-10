@@ -42,6 +42,12 @@ export class PacksController {
     return this.packs.checks(user.storeId, Number.isFinite(d) && d > 0 ? Math.min(d, 365) : 30);
   }
 
+  @Get('pack-report')
+  packReport(@CurrentUser() user: AuthenticatedUser, @Query('days') days?: string) {
+    const d = Number(days);
+    return this.packs.packReport(user.storeId, Number.isFinite(d) && d > 0 ? Math.min(d, 365) : 30);
+  }
+
   @Get('bottle-report')
   bottleReport(@CurrentUser() user: AuthenticatedUser, @Query('from') from?: string, @Query('to') to?: string) {
     return this.packs.bottleReport(user.storeId, from, to);

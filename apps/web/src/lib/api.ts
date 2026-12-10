@@ -809,6 +809,61 @@ export interface BottleReportRow {
   currentMl: number;
 }
 
+export interface PackReportRow {
+  looseId: string;
+  looseName: string;
+  packName: string;
+  packStock: number;
+  unitsPerPack: number;
+  looseStock: number;
+  openings: number;
+  diff: number;
+  sold: number;
+  lastOpenedAt: string | null;
+  soldSinceLastOpen: number;
+  lastSaleAt: string | null;
+}
+
+export function getPackReport(days = 30): Promise<PackReportRow[]> {
+  return authedFetch(`/packs/pack-report?days=${days}`);
+}
+
+export interface SurchargeSaleRow {
+  saleId: string;
+  closedAt: string;
+  employeeName: string;
+  terminalLabel: string | null;
+  cigaretteQty: number;
+  cigaretteNames: string | null;
+  surchargeQty: number;
+  total: number;
+  methods: string[];
+}
+
+export interface SurchargeCheck {
+  surchargeProduct: { id: string; name: string; price: number } | null;
+  surchargeCandidates: { id: string; name: string }[];
+  categories: { id: string; name: string }[];
+  selectedCategoryIds: string[];
+  totals: {
+    expectedSales: number;
+    chargedSales: number;
+    missingSales: number;
+    missingValue: number;
+    unexpectedSales: number;
+  } | null;
+  byEmployee: { employeeName: string; expected: number; missing: number }[];
+  missing: SurchargeSaleRow[];
+  unexpected: SurchargeSaleRow[];
+}
+
+export function getSurchargeCheck(params: { from: string; to: string; productId?: string; categoryIds?: string[] }): Promise<SurchargeCheck> {
+  const qs = new URLSearchParams({ from: params.from, to: params.to });
+  if (params.productId) qs.set("productId", params.productId);
+  if (params.categoryIds?.length) qs.set("categoryIds", params.categoryIds.join(","));
+  return authedFetch(`/reports/surcharge-check?${qs.toString()}`);
+}
+
 export interface PackCheck {
   id: string;
   productId: string;

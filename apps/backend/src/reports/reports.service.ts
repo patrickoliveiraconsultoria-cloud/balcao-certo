@@ -87,6 +87,111 @@ export class ReportsService {
     return rows.map((r) => ({ name: r.name, total: Number(r.total), saleCount: Number(r.sale_count) }));
   }
 
+  /**
+   * Conferência do acréscimo de cartão/Pix (ex.: "ACRESCIMO CIGARRO CARTAO/PIX"):
+   * toda venda com cigarro paga no cartão ou Pix deveria ter o item de
+   * acréscimo. Lista as que não têm (acréscimo esquecido) e as que têm sem
+   * precisar (pago só em dinheiro ou sem cigarro), por funcionário.
+   */
+  async surchargeCheck(storeId: string, period: Period, surchargeProductId?: string, categoryIds?: string[]) {
+    const { from, to } = resolveRange(period);
+    const { rows: candidates } = await this.pool.query<{ id: string; name: string; price_sale: string }>(
+      `SELECT id, name, price_sale FROM product
+       WHERE store_id = $1 AND deleted_at IS NULL AND (lower(name) LIKE '%acr_scimo%' OR lower(name) LIKE '%acresc%' OR lower(name) LIKE '%taxa%cart%')
+       ORDER BY name`,
+      [storeId],
+    );
+    const { rows: categories } = await this.pool.query<{ id: string; name: string }>(
+      `SELECT id, name FROM product_category WHERE store_id = $1 ORDER BY name`,
+      [storeId],
+    );
+    const surcharge = candidates.find((c) => c.id === surchargeProductId) ?? candidates[0] ?? null;
+    const selectedCategoryIds =
+      categoryIds && categoryIds.length > 0 ? categoryIds : categories.filter((c) => /cigar|tabac/i.test(c.name)).map((c) => c.id);
+    const base = {
+      surchargeProduct: surcharge ? { id: surcharge.id, name: surcharge.name, price: Number(surcharge.price_sale) } : null,
+      surchargeCandidates: candidates.map((c) => ({ id: c.id, name: c.name })),
+      categories,
+      selectedCategoryIds,
+    };
+    if (!surcharge || selectedCategoryIds.length === 0) {
+      return { ...base, totals: null, byEmployee: [], missing: [], unexpected: [] };
+    }
+
+    const { rows } = await this.pool.query<{
+      id: string;
+      closed_at: Date;
+      employee: string | null;
+      terminal: string | null;
+      cig_qty: string;
+      cig_names: string | null;
+      sur_qty: string;
+      total: string;
+      electronic: boolean;
+      methods: string | null;
+    }>(
+      `WITH items AS (
+         SELECT s.id, s.closed_at, s.employee_id, s.terminal_id,
+                COALESCE(sum(si.quantity) FILTER (WHERE p.category_id = ANY($4::uuid[]) AND p.id <> $5), 0) AS cig_qty,
+                string_agg(DISTINCT p.name, ', ') FILTER (WHERE p.category_id = ANY($4::uuid[]) AND p.id <> $5) AS cig_names,
+                COALESCE(sum(si.quantity) FILTER (WHERE si.product_id = $5), 0) AS sur_qty,
+                sum(si.total) AS total
+         FROM sale s JOIN sale_item si ON si.sale_id = s.id JOIN product p ON p.id = si.product_id
+         WHERE s.store_id = $1 AND s.status = 'closed' AND s.closed_at BETWEEN $2 AND $3
+         GROUP BY s.id
+       )
+       SELECT i.id, i.closed_at, u.name AS employee, t.label AS terminal, i.cig_qty, i.cig_names, i.sur_qty, i.total,
+              COALESCE(bool_or(sp.method IN ('debit', 'credit', 'pix')), false) AS electronic,
+              string_agg(DISTINCT sp.method, ',') AS methods
+       FROM items i
+       LEFT JOIN sale_payment sp ON sp.sale_id = i.id
+       LEFT JOIN app_user u ON u.id = i.employee_id
+       LEFT JOIN terminal t ON t.id = i.terminal_id
+       WHERE i.cig_qty > 0 OR i.sur_qty > 0
+       GROUP BY i.id, i.closed_at, i.cig_qty, i.cig_names, i.sur_qty, i.total, u.name, t.label
+       ORDER BY i.closed_at DESC`,
+      [storeId, from, to, selectedCategoryIds, surcharge.id],
+    );
+
+    const toRow = (r: (typeof rows)[number]) => ({
+      saleId: r.id,
+      closedAt: r.closed_at.toISOString(),
+      employeeName: r.employee ?? 'Sem funcionário',
+      terminalLabel: r.terminal,
+      cigaretteQty: Number(r.cig_qty),
+      cigaretteNames: r.cig_names,
+      surchargeQty: Number(r.sur_qty),
+      total: Number(r.total),
+      methods: (r.methods ?? '').split(',').filter(Boolean),
+    });
+    const expected = rows.filter((r) => r.electronic && Number(r.cig_qty) > 0);
+    const missing = expected.filter((r) => Number(r.sur_qty) <= 0).map(toRow);
+    const unexpected = rows.filter((r) => Number(r.sur_qty) > 0 && (!r.electronic || Number(r.cig_qty) <= 0)).map(toRow);
+
+    const byEmp = new Map<string, { employeeName: string; expected: number; missing: number }>();
+    for (const r of expected) {
+      const k = r.employee ?? 'Sem funcionário';
+      const e = byEmp.get(k) ?? { employeeName: k, expected: 0, missing: 0 };
+      e.expected++;
+      if (Number(r.sur_qty) <= 0) e.missing++;
+      byEmp.set(k, e);
+    }
+
+    return {
+      ...base,
+      totals: {
+        expectedSales: expected.length,
+        chargedSales: expected.length - missing.length,
+        missingSales: missing.length,
+        missingValue: Math.round(missing.length * Number(surcharge.price_sale) * 100) / 100,
+        unexpectedSales: unexpected.length,
+      },
+      byEmployee: [...byEmp.values()].sort((a, b) => b.missing - a.missing),
+      missing,
+      unexpected,
+    };
+  }
+
   /** Faturamento por hora do dia (0-23) — identifica os horários de pico e os mais fracos. */
   async salesByHour(storeId: string, period: Period) {
     const { from, to } = resolveRange(period);

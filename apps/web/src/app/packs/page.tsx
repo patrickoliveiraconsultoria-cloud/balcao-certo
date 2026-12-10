@@ -7,9 +7,11 @@ import {
   adjustStock,
   applyPacks,
   getBottleReport,
+  getPackReport,
   getPackSetup,
   openPack,
   type BottleReportRow,
+  type PackReportRow,
   type PackSetup,
 } from "@/lib/api";
 
@@ -28,6 +30,7 @@ function n(v: string) {
 export default function PacksPage() {
   const [setup, setSetup] = useState<PackSetup | null>(null);
   const [report, setReport] = useState<BottleReportRow[] | null>(null);
+  const [packReport, setPackReport] = useState<PackReportRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -78,6 +81,9 @@ export default function PacksPage() {
     getBottleReport()
       .then(setReport)
       .catch(() => setReport([]));
+    getPackReport()
+      .then(setPackReport)
+      .catch(() => setPackReport([]));
   }, [fill]);
   useEffect(load, [load]);
 
@@ -90,6 +96,7 @@ export default function PacksPage() {
       if (s) fill(s);
       if (ok) setNotice(ok);
       getBottleReport().then(setReport).catch(() => undefined);
+      getPackReport().then(setPackReport).catch(() => undefined);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Não foi possível salvar");
     } finally {
@@ -432,6 +439,75 @@ export default function PacksPage() {
                             >
                               Salvar
                             </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          {/* 3a. Rendimento dos maços */}
+          {packReport && packReport.length > 0 && (
+            <section className="card space-y-3 p-5">
+              <h2 className="section-title">Os maços estão rendendo?</h2>
+              <p className="text-sm text-zinc-600">
+                Quando um maço novo é aberto, o sistema confere quantos soltos ainda deveriam ter sobrado do anterior.{" "}
+                <strong>Sobrou</strong> = saíram soltos sem venda lançada neste produto (vendeu o maço ou outro cigarro no
+                lugar, deu, perdeu). <strong>Faltou</strong> = vendeu mais soltos do que tinha (maço aberto sem apertar
+                &quot;Abrir&quot;). Se o solto está parado no número da última abertura e quase não vende, é sinal de que
+                os soltos estão sendo lançados em outro produto.
+              </p>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-xs text-muted">
+                      <th className="py-2 pr-3 font-medium">Solto</th>
+                      <th className="py-2 pr-3 text-right font-medium">Aberturas (30 dias)</th>
+                      <th className="py-2 pr-3 text-right font-medium">Soltos vendidos</th>
+                      <th className="py-2 pr-3 text-right font-medium">Diferença nas aberturas</th>
+                      <th className="py-2 pr-3 text-right font-medium">Desde a última abertura</th>
+                      <th className="py-2 text-right font-medium">Sistema diz agora</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {packReport.map((r) => {
+                      const stuck = r.lastOpenedAt !== null && r.soldSinceLastOpen === 0 && r.looseStock >= r.unitsPerPack;
+                      return (
+                        <tr key={r.looseId} className="border-t align-top">
+                          <td className="py-2 pr-3">
+                            {r.looseName}
+                            <span className="block text-xs text-zinc-500">
+                              abre de: {r.packName} ({r.unitsPerPack} un) · {r.packStock.toLocaleString("pt-BR")} fechado(s)
+                            </span>
+                          </td>
+                          <td className="py-2 pr-3 text-right tabular-nums">{r.openings}</td>
+                          <td className="py-2 pr-3 text-right tabular-nums">{r.sold.toLocaleString("pt-BR")}</td>
+                          <td
+                            className="py-2 pr-3 text-right font-medium tabular-nums"
+                            style={{ color: Math.abs(r.diff) >= 1 ? "var(--danger, #d03b3b)" : undefined }}
+                          >
+                            {Math.abs(r.diff) < 1 ? "ok" : `${r.diff > 0 ? "sobrou" : "faltou"} ${Math.abs(r.diff).toLocaleString("pt-BR")}`}
+                          </td>
+                          <td className="py-2 pr-3 text-right tabular-nums">
+                            {r.lastOpenedAt ? (
+                              <>
+                                vendeu {r.soldSinceLastOpen.toLocaleString("pt-BR")}
+                                <span className="block text-xs text-zinc-500">
+                                  aberto em {new Date(r.lastOpenedAt).toLocaleDateString("pt-BR")}
+                                </span>
+                              </>
+                            ) : (
+                              <span className="text-zinc-400">nunca aberto pelo sistema</span>
+                            )}
+                          </td>
+                          <td className="py-2 text-right tabular-nums">
+                            {r.looseStock.toLocaleString("pt-BR")} un
+                            {stuck && (
+                              <span className="block text-xs text-amber-700">parado: confira se os soltos estão sendo lançados</span>
+                            )}
                           </td>
                         </tr>
                       );
