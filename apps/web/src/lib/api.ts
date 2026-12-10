@@ -200,6 +200,9 @@ export interface Terminal {
   lastPullAt?: string | null;
   lastPushAt?: string | null;
   lastPushError?: string | null;
+  lastSaleAt?: string | null;
+  lastClosingAt?: string | null;
+  closings7d?: number;
   lastPushFailed?: number;
 }
 

@@ -11,8 +11,11 @@ export class TerminalsService {
     const { rows } = await this.pool.query(
       `SELECT id, label, app_version AS "appVersion", last_sync_at AS "lastSyncAt",
               last_pull_at AS "lastPullAt", last_push_at AS "lastPushAt",
-              last_push_error AS "lastPushError", last_push_failed AS "lastPushFailed"
-       FROM terminal WHERE store_id = $1 ORDER BY label`,
+              last_push_error AS "lastPushError", last_push_failed AS "lastPushFailed",
+              (SELECT max(s.closed_at) FROM sale s WHERE s.terminal_id = t.id AND s.status = 'closed') AS "lastSaleAt",
+              (SELECT max(c.created_at) FROM cash_closing c WHERE c.terminal_id = t.id) AS "lastClosingAt",
+              (SELECT count(*)::int FROM cash_closing c WHERE c.terminal_id = t.id AND c.created_at > now() - interval '7 days') AS "closings7d"
+       FROM terminal t WHERE store_id = $1 ORDER BY label`,
       [storeId],
     );
     return rows;

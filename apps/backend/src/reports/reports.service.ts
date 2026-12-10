@@ -8,12 +8,28 @@ interface Period {
   to?: string;
 }
 
-/** Default window when no range is given: last 30 days up to now. */
+/**
+ * Período dos relatórios. Dias inteiros no horário da loja (não em UTC: antes o
+ * dia "acabava" às 21h e fechamento/venda da noite caía no dia seguinte).
+ * Sem período: últimos 30 dias até agora.
+ */
 function resolveRange({ from, to }: Period): { from: string; to: string } {
+  const isDay = (d?: string) => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d);
   return {
-    from: from ?? new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
-    to: to ? `${to}T23:59:59.999Z` : new Date().toISOString(),
+    from: isDay(from)
+      ? `${from}T00:00:00${storeOffset(from!)}`
+      : (from ?? new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()),
+    to: isDay(to) ? `${to}T23:59:59.999${storeOffset(to!)}` : (to ?? new Date().toISOString()),
   };
+}
+
+/** Fuso da loja naquele dia, no formato "-03:00". */
+function storeOffset(day: string): string {
+  const name = new Intl.DateTimeFormat('en-US', { timeZone: STORE_TIME_ZONE, timeZoneName: 'longOffset' })
+    .formatToParts(new Date(`${day}T12:00:00Z`))
+    .find((p) => p.type === 'timeZoneName')?.value;
+  const m = /GMT([+-]\d{2}:\d{2})/.exec(name ?? '');
+  return m ? m[1] : 'Z';
 }
 
 function pctChange(current: number, previous: number): number | null {

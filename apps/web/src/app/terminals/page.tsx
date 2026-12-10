@@ -77,6 +77,7 @@ export default function TerminalsPage() {
               <th className="px-3 py-2">Última venda aceita</th>
               <th className="px-3 py-2">Último contato</th>
               <th className="px-3 py-2">Envio</th>
+              <th className="px-3 py-2">O que chegou no painel</th>
             </tr>
           </thead>
           <tbody>
@@ -104,6 +105,27 @@ export default function TerminalsPage() {
                   ) : (
                     "—"
                   )}
+                </td>
+                <td className="px-3 py-2 text-sm">
+                  <div>
+                    Última venda: {t.lastSaleAt ? new Date(t.lastSaleAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "nenhuma"}
+                  </div>
+                  <div>
+                    Último fechamento:{" "}
+                    {t.lastClosingAt
+                      ? `${new Date(t.lastClosingAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })} (${t.closings7d ?? 0} em 7 dias)`
+                      : "nenhum"}
+                  </div>
+                  {(() => {
+                    const contact = Math.max(t.lastPullAt ? Date.parse(t.lastPullAt) : 0, t.lastPushAt ? Date.parse(t.lastPushAt) : 0);
+                    const hours = contact ? (Date.now() - contact) / 3600000 : Infinity;
+                    return hours > 1 ? (
+                      <div className="mt-1 text-xs font-medium text-red-700">
+                        Este caixa não fala com o painel {contact ? `há ${hours < 48 ? `${Math.round(hours)} h` : `${Math.round(hours / 24)} dias`}` : "desde que foi cadastrado"}. Se o PDV
+                        está ligado, confira a internet e, no PDV, o endereço do servidor em Configurações.
+                      </div>
+                    ) : null;
+                  })()}
                 </td>
               </tr>
             ))}
