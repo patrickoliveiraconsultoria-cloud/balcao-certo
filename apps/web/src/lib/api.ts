@@ -314,7 +314,11 @@ export function createPurchase(input: CreatePurchaseInput): Promise<ConfirmPurch
   return authedFetch("/purchases", { method: "POST", body: JSON.stringify(input) });
 }
 
-/** Retiradas do caixa (PDV) perto da data, que podem ter pago a compra. */
+export function closeCashWithdrawal(id: string): Promise<{ ok: true }> {
+  return authedFetch(`/purchases/cash-withdrawals/${id}/close`, { method: "POST" });
+}
+
+/** Retiradas do caixa (PDV) com saldo para compras (as mais perto da data primeiro). */
 export function listCashWithdrawals(date: string): Promise<import("@pata-beer/shared-types").CashWithdrawalOption[]> {
   return authedFetch(`/purchases/cash-withdrawals?date=${encodeURIComponent(date)}`);
 }

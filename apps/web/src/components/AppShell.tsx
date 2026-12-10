@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useBranding } from "./BrandingProvider";
 import { Sidebar } from "./Sidebar";
+import { UpdateBanner } from "./UpdateBanner";
 
 const COLLAPSE_KEY = "sidebar-collapsed";
 
@@ -83,6 +84,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         <main className="min-w-0 flex-1">{children}</main>
+        <UpdateBanner />
       </div>
     </div>
   );

@@ -3,11 +3,22 @@ import { MoneyAccountSelect } from "@/components/money/MoneyAccountSelect";
 import { ErrorState } from "@/components/ui/States";
 import { brl, pct } from "@/lib/format";
 
-import type { MoneyAccount, Product, PurchaseImportPreview, Supplier } from "@pata-beer/shared-types";
+import type { CashWithdrawalOption, MoneyAccount, Product, PurchaseImportPreview, Supplier } from "@pata-beer/shared-types";
 import { FileSpreadsheet, Plus, Trash2, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { InvoiceReview } from "@/components/purchases/InvoiceReview";
-import { createPurchase, formatDateOnly, importPurchaseFile, listMoneyAccounts, listProducts, listPurchases, listSuppliers, type Purchase } from "@/lib/api";
+import {
+  createPurchase,
+  formatDateOnly,
+  closeCashWithdrawal,
+  importPurchaseFile,
+  listCashWithdrawals,
+  listMoneyAccounts,
+  listProducts,
+  listPurchases,
+  listSuppliers,
+  type Purchase,
+} from "@/lib/api";
 import { exportRowsToExcel } from "@/lib/exportExcel";
 import { localISODate } from "@/lib/dates";
 
@@ -33,6 +44,8 @@ export default function PurchasesPage() {
   const [paymentMethod, setPaymentMethod] = useState("dinheiro");
   const [moneyAccountId, setMoneyAccountId] = useState("");
   const [moneyAccounts, setMoneyAccounts] = useState<MoneyAccount[]>([]);
+  const [withdrawals, setWithdrawals] = useState<CashWithdrawalOption[]>([]);
+  const [cashMovementId, setCashMovementId] = useState("");
   const [items, setItems] = useState<DraftItem[]>([{ productId: "", quantity: "1", unitCost: "" }]);
   const [saving, setSaving] = useState(false);
 
@@ -41,6 +54,9 @@ export default function PurchasesPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   async function refresh() {
+    listCashWithdrawals(localISODate())
+      .then(setWithdrawals)
+      .catch(() => setWithdrawals([]));
     try {
       setPurchases(await listPurchases());
     } catch (err) {
@@ -98,8 +114,9 @@ export default function PurchasesPage() {
         purchaseDate,
         dueDate: payNow ? null : dueDate || null,
         payNow,
-        paymentMethod: payNow ? paymentMethod : null,
-        moneyAccountId: payNow ? moneyAccountId || null : null,
+        paymentMethod: payNow ? (paymentMethod === "retirada" ? "dinheiro" : paymentMethod) : null,
+        moneyAccountId: payNow && paymentMethod !== "retirada" ? moneyAccountId || null : null,
+        cashMovementId: payNow && paymentMethod === "retirada" ? cashMovementId || null : null,
         source: fromImport ? "ocr_photo" : "manual",
         items: validItems.map((it) => ({
           productId: it.productId,
@@ -123,6 +140,7 @@ export default function PurchasesPage() {
       setPayNow(false);
       setPaymentMethod("dinheiro");
       setMoneyAccountId("");
+      setCashMovementId("");
       setItems([{ productId: "", quantity: "1", unitCost: "" }]);
       await refresh();
     } catch (err) {
@@ -160,6 +178,62 @@ export default function PurchasesPage() {
         <input ref={fileInputRef} type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,image/*" onChange={handleFileSelected} disabled={importing} />
         {importing && <p className="text-sm text-zinc-500">Lendo nota...</p>}
       </div>
+
+      {withdrawals.length > 0 && !importPreview && (
+        <div className="card space-y-2 p-5">
+          <h2 className="font-medium">Retiradas do caixa com saldo para compras</h2>
+          <p className="text-sm text-zinc-500">
+            Dinheiro tirado do caixa no PDV que ainda não foi usado em nenhuma nota. Ao lançar a compra, escolha a forma de pagamento
+            &quot;Retirada do caixa (PDV)&quot; e o valor é abatido daqui. Total em aberto:{" "}
+            <strong>{brl(withdrawals.reduce((t, w) => t + w.remaining, 0))}</strong>.
+          </p>
+          <div className="overflow-x-auto rounded-lg border">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b bg-zinc-50 text-left">
+                  <th className="px-3 py-2">Data</th>
+                  <th className="px-3 py-2">Descrição</th>
+                  <th className="px-3 py-2">Caixa</th>
+                  <th className="px-3 py-2 text-right">Retirado</th>
+                  <th className="px-3 py-2 text-right">Saldo</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {withdrawals.map((w) => (
+                  <tr key={w.id} className="border-b last:border-0">
+                    <td className="px-3 py-2 whitespace-nowrap">{new Date(w.createdAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</td>
+                    <td className="px-3 py-2 text-zinc-600">{w.description ?? "—"}</td>
+                    <td className="px-3 py-2 text-zinc-500">
+                      {w.terminalLabel ?? "—"}
+                      {w.employeeName ? ` · ${w.employeeName}` : ""}
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums">{brl(w.amount)}</td>
+                    <td className="px-3 py-2 text-right font-medium tabular-nums">{brl(w.remaining)}</td>
+                    <td className="px-3 py-2 text-right">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!confirm("Essa retirada não foi para compra de mercadoria? Ela sai desta lista (continua registrada no caixa).")) return;
+                          try {
+                            await closeCashWithdrawal(w.id);
+                            await refresh();
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : "Erro ao atualizar a retirada");
+                          }
+                        }}
+                        className="text-xs text-zinc-500 hover:underline"
+                      >
+                        não é para compra
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {importPreview && (
         <InvoiceReview
@@ -211,7 +285,21 @@ export default function PurchasesPage() {
             Data da compra
             <input type="date" value={purchaseDate} onChange={(e) => setPurchaseDate(e.target.value)} className="rounded border px-3 py-2 text-sm" required />
           </label>
-          {payNow && (
+          {payNow && paymentMethod === "retirada" && (
+            <label className="flex flex-col gap-1 text-xs text-zinc-500">
+              Qual retirada
+              <select value={cashMovementId} onChange={(e) => setCashMovementId(e.target.value)} className="rounded border px-3 py-2 text-sm" required>
+                <option value="">{withdrawals.length ? "Escolha a retirada..." : "Nenhuma retirada com saldo"}</option>
+                {withdrawals.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {new Date(w.createdAt).toLocaleDateString("pt-BR")} · saldo {brl(w.remaining)}
+                    {w.description ? ` · ${w.description}` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {payNow && paymentMethod !== "retirada" && (
             <label className="flex flex-col gap-1 text-xs text-zinc-500">
               Saiu de
               <MoneyAccountSelect
@@ -231,6 +319,7 @@ export default function PurchasesPage() {
                 <option value="pix">Pix</option>
                 <option value="debit">Cartão débito</option>
                 <option value="credit">Cartão crédito</option>
+                <option value="retirada">Retirada do caixa (PDV)</option>
                 <option value="transferencia">Transferência</option>
               </select>
             </label>

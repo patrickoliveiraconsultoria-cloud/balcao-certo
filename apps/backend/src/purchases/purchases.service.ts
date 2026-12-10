@@ -84,14 +84,16 @@ export class PurchasesService {
   }
 
   /**
-   * Retiradas do caixa (PDV) perto da data da compra, ainda não ligadas a
-   * nenhuma compra — para escolher "foi paga com esta retirada".
+   * Retiradas do caixa (PDV) que ainda têm saldo para pagar compras — sem
+   * limite de data: a retirada vira um "saldo para compras" que vai sendo
+   * abatido a cada nota lançada com ela. As mais perto da data vêm primeiro.
    */
   async cashWithdrawals(storeId: string, date: string): Promise<CashWithdrawalOption[]> {
     const { rows } = await this.pool.query<{
       id: string;
       created_at: Date;
       amount: string;
+      used: string;
       description: string | null;
       terminal_label: string | null;
       employee_name: string | null;
@@ -99,18 +101,19 @@ export class PurchasesService {
       account_name: string | null;
     }>(
       `SELECT cm.id, cm.created_at, cm.amount, cm.description, t.label AS terminal_label, u.name AS employee_name,
-              CASE WHEN cm.account_payable_receivable_id IS NOT NULL THEN 'expense' ELSE 'transfer' END AS kind,
-              (SELECT ma.name FROM money_movement mm JOIN money_account ma ON ma.id = mm.account_id
-                WHERE mm.reversed_at IS NULL AND (
-                  (cm.account_payable_receivable_id IS NULL AND mm.reference_type = 'cash_movement' AND mm.reference_id = cm.id AND mm.amount > 0)
-                  OR (cm.account_payable_receivable_id IS NOT NULL AND mm.reference_type = 'financial_transaction' AND mm.reference_id IN
-                      (SELECT ft.id FROM financial_transaction ft WHERE ft.account_id = cm.account_payable_receivable_id)))
-                LIMIT 1) AS account_name
+              COALESCE((SELECT SUM(l.amount) FROM cash_movement_purchase l WHERE l.cash_movement_id = cm.id), 0) AS used,
+              COALESCE(cm.purpose, CASE WHEN cm.account_payable_receivable_id IS NOT NULL THEN 'expense' ELSE 'transfer' END) AS kind,
+              CASE WHEN COALESCE(cm.purpose, CASE WHEN cm.account_payable_receivable_id IS NOT NULL THEN 'expense' ELSE 'transfer' END) = 'expense'
+                THEN (SELECT ma.name FROM money_account ma WHERE ma.terminal_id = cm.terminal_id AND ma.kind = 'drawer' LIMIT 1)
+                ELSE (SELECT ma.name FROM money_movement mm JOIN money_account ma ON ma.id = mm.account_id
+                      WHERE mm.reference_type = 'cash_movement' AND mm.reference_id = cm.id AND mm.amount > 0 AND mm.reversed_at IS NULL LIMIT 1)
+              END AS account_name
        FROM cash_movement cm
        LEFT JOIN terminal t ON t.id = cm.terminal_id
        LEFT JOIN app_user u ON u.id = cm.employee_id
-       WHERE cm.store_id = $1 AND cm.type = 'withdrawal' AND cm.purchase_id IS NULL
-         AND (cm.created_at AT TIME ZONE $3)::date BETWEEN $2::date - 3 AND $2::date + 1
+       WHERE cm.store_id = $1 AND cm.type = 'withdrawal' AND cm.purchase_balance_closed_at IS NULL
+         AND cm.created_at > now() - interval '90 days'
+         AND cm.amount - COALESCE((SELECT SUM(l.amount) FROM cash_movement_purchase l WHERE l.cash_movement_id = cm.id), 0) > 0.009
        ORDER BY abs(extract(epoch FROM (cm.created_at AT TIME ZONE $3) - $2::date)), cm.created_at`,
       [storeId, date, STORE_TIME_ZONE],
     );
@@ -118,6 +121,7 @@ export class PurchasesService {
       id: r.id,
       createdAt: r.created_at.toISOString(),
       amount: Number(r.amount),
+      remaining: Math.round((Number(r.amount) - Number(r.used)) * 100) / 100,
       description: r.description,
       terminalLabel: r.terminal_label,
       employeeName: r.employee_name,
@@ -126,31 +130,50 @@ export class PurchasesService {
     }));
   }
 
-  /** Trava a retirada e descobre de qual conta a compra deve sair. */
-  private async lockWithdrawal(client: PoolClient, storeId: string, cashMovementId: string, totalValue: number) {
-    const { rows } = await client.query<{ id: string; amount: string; type: string; purchase_id: string | null; account_payable_receivable_id: string | null }>(
-      `SELECT id, amount, type, purchase_id, account_payable_receivable_id FROM cash_movement WHERE id = $1 AND store_id = $2 FOR UPDATE`,
+  /** "Não é para compra": a retirada sai da lista de saldo (continua como despesa/transferência). */
+  async closeWithdrawalBalance(storeId: string, cashMovementId: string, userId: string) {
+    const { rowCount } = await this.pool.query(
+      `UPDATE cash_movement SET purchase_balance_closed_at = now() WHERE id = $1 AND store_id = $2 AND type = 'withdrawal'`,
       [cashMovementId, storeId],
     );
+    if (!rowCount) throw new NotFoundException('Retirada não encontrada');
+    await this.audit.log({ storeId, userId, entityType: 'cash_movement', entityId: cashMovementId, action: 'update', after: { purchaseBalanceClosed: true } });
+  }
+
+  /** Trava a retirada e descobre de qual conta a compra deve sair. */
+  private async lockWithdrawal(client: PoolClient, storeId: string, cashMovementId: string, totalValue: number) {
+    const { rows } = await client.query<{
+      id: string;
+      amount: string;
+      type: string;
+      terminal_id: string;
+      purpose: string | null;
+      account_payable_receivable_id: string | null;
+    }>(`SELECT id, amount, type, terminal_id, purpose, account_payable_receivable_id FROM cash_movement WHERE id = $1 AND store_id = $2 FOR UPDATE`, [
+      cashMovementId,
+      storeId,
+    ]);
     const cm = rows[0];
     if (!cm || cm.type !== 'withdrawal') throw new BadRequestException('Retirada do caixa não encontrada.');
-    if (cm.purchase_id) throw new BadRequestException('Essa retirada já foi usada para pagar outra compra.');
-    const amount = Number(cm.amount);
-    if (amount + 0.009 < totalValue) {
+    const { rows: usedRows } = await client.query<{ used: string }>(
+      `SELECT COALESCE(SUM(amount), 0) AS used FROM cash_movement_purchase WHERE cash_movement_id = $1`,
+      [cm.id],
+    );
+    const remaining = Math.round((Number(cm.amount) - Number(usedRows[0].used)) * 100) / 100;
+    const brl = (v: number) => `R$ ${v.toFixed(2).replace('.', ',')}`;
+    if (remaining + 0.009 < totalValue) {
       throw new BadRequestException(
-        `A retirada (R$ ${amount.toFixed(2).replace('.', ',')}) é menor que a compra (R$ ${totalValue.toFixed(2).replace('.', ',')}). Confira os valores ou escolha a conta de onde saiu.`,
+        `Essa retirada só tem ${brl(remaining)} de saldo e a compra é de ${brl(totalValue)}. Confira os valores ou escolha a conta de onde saiu.`,
       );
     }
+    const purpose = cm.purpose ?? (cm.account_payable_receivable_id ? 'expense' : 'transfer');
     let accountId: string | null = null;
-    let expenseTxId: string | null = null;
-    if (cm.account_payable_receivable_id) {
+    if (purpose === 'expense') {
       // Virou despesa avulsa (saiu da gaveta): a compra sai da mesma gaveta.
-      const { rows: ft } = await client.query<{ id: string; money_account_id: string | null }>(
-        `SELECT id, money_account_id FROM financial_transaction WHERE account_id = $1 AND reversed_at IS NULL ORDER BY paid_at LIMIT 1`,
-        [cm.account_payable_receivable_id],
-      );
-      accountId = ft[0]?.money_account_id ?? null;
-      expenseTxId = ft[0]?.id ?? null;
+      const { rows: d } = await client.query<{ id: string }>(`SELECT id FROM money_account WHERE terminal_id = $1 AND kind = 'drawer' LIMIT 1`, [
+        cm.terminal_id,
+      ]);
+      accountId = d[0]?.id ?? null;
     } else {
       // Foi para outra conta (cofre, dono...): a compra sai de lá.
       const { rows: mm } = await client.query<{ account_id: string }>(
@@ -160,40 +183,48 @@ export class PurchasesService {
       accountId = mm[0]?.account_id ?? null;
     }
     if (!accountId) throw new BadRequestException('Não achei de qual conta saiu essa retirada. Escolha a conta à mão.');
-    return { id: cm.id, amount, accountId, expensePayableId: cm.account_payable_receivable_id, expenseTxId };
+    return { id: cm.id, accountId, purpose, expensePayableId: cm.account_payable_receivable_id };
   }
 
   /**
-   * A compra assume a retirada: a despesa avulsa criada pela retirada diminui
-   * no valor da compra (some se for igual) e o dinheiro da gaveta não sai duas vezes.
+   * A compra assume parte (ou tudo) da retirada: a despesa avulsa criada pela
+   * retirada diminui no valor da compra (some quando zera), e o dinheiro da
+   * gaveta não sai duas vezes.
    */
   private async absorbWithdrawal(
     client: PoolClient,
-    w: { id: string; amount: number; expensePayableId: string | null; expenseTxId: string | null },
+    w: { id: string; purpose: string; expensePayableId: string | null },
     totalValue: number,
     purchaseId: string,
-    purchasePayableId: string,
   ) {
-    if (w.expensePayableId && w.expenseTxId) {
-      const rest = Math.round((w.amount - totalValue) * 100) / 100;
+    if (w.purpose === 'expense' && w.expensePayableId) {
+      const { rows: acc } = await client.query<{ amount: string }>(`SELECT amount FROM account_payable_receivable WHERE id = $1`, [w.expensePayableId]);
+      const { rows: ft } = await client.query<{ id: string }>(
+        `SELECT id FROM financial_transaction WHERE account_id = $1 AND reversed_at IS NULL ORDER BY paid_at LIMIT 1`,
+        [w.expensePayableId],
+      );
+      const rest = Math.round((Number(acc[0]?.amount ?? 0) - totalValue) * 100) / 100;
       if (rest <= 0.009) {
-        await client.query(`UPDATE money_movement SET reversed_at = now() WHERE reference_type = 'financial_transaction' AND reference_id = $1 AND reversed_at IS NULL`, [
-          w.expenseTxId,
-        ]);
-        // A retirada passa a apontar para a conta da compra; a despesa avulsa é apagada.
-        await client.query(`UPDATE cash_movement SET account_payable_receivable_id = $2 WHERE id = $1`, [w.id, purchasePayableId]);
-        await client.query(`DELETE FROM financial_transaction WHERE id = $1`, [w.expenseTxId]);
+        if (ft[0]) {
+          await client.query(`UPDATE money_movement SET reversed_at = now() WHERE reference_type = 'financial_transaction' AND reference_id = $1 AND reversed_at IS NULL`, [
+            ft[0].id,
+          ]);
+          await client.query(`DELETE FROM financial_transaction WHERE id = $1`, [ft[0].id]);
+        }
+        await client.query(`UPDATE cash_movement SET account_payable_receivable_id = NULL WHERE id = $1`, [w.id]);
         await client.query(`DELETE FROM account_payable_receivable WHERE id = $1`, [w.expensePayableId]);
       } else {
-        await client.query(`UPDATE money_movement SET amount = $2 WHERE reference_type = 'financial_transaction' AND reference_id = $1 AND reversed_at IS NULL`, [
-          w.expenseTxId,
-          -rest,
-        ]);
-        await client.query(`UPDATE financial_transaction SET amount = $2 WHERE id = $1`, [w.expenseTxId, rest]);
+        if (ft[0]) {
+          await client.query(`UPDATE money_movement SET amount = $2 WHERE reference_type = 'financial_transaction' AND reference_id = $1 AND reversed_at IS NULL`, [
+            ft[0].id,
+            -rest,
+          ]);
+          await client.query(`UPDATE financial_transaction SET amount = $2 WHERE id = $1`, [ft[0].id, rest]);
+        }
         await client.query(`UPDATE account_payable_receivable SET amount = $2, paid_amount = $2 WHERE id = $1`, [w.expensePayableId, rest]);
       }
     }
-    await client.query(`UPDATE cash_movement SET purchase_id = $2 WHERE id = $1`, [w.id, purchaseId]);
+    await client.query(`INSERT INTO cash_movement_purchase (cash_movement_id, purchase_id, amount) VALUES ($1, $2, $3)`, [w.id, purchaseId, totalValue]);
   }
 
   /**
@@ -249,11 +280,13 @@ export class PurchasesService {
         );
 
         if (item.rawDescription) {
+          // Lembra produto e embalagem deste fornecedor: na próxima nota a linha já vem pronta.
           await client.query(
-            `INSERT INTO supplier_product_alias (supplier_id, raw_description, product_id)
-             VALUES ($1, $2, $3)
-             ON CONFLICT (supplier_id, raw_description) DO UPDATE SET product_id = EXCLUDED.product_id`,
-            [dto.supplierId, item.rawDescription, item.productId],
+            `INSERT INTO supplier_product_alias (supplier_id, raw_description, product_id, units_per_pack)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (supplier_id, raw_description)
+             DO UPDATE SET product_id = EXCLUDED.product_id, units_per_pack = COALESCE(EXCLUDED.units_per_pack, supplier_product_alias.units_per_pack)`,
+            [dto.supplierId, item.rawDescription, item.productId, item.unitsPerPack ?? null],
           );
         }
 
@@ -286,7 +319,7 @@ export class PurchasesService {
           description: `Compra ${supRows[0]?.name ?? ''}${dto.invoiceNumber ? ` · nota ${dto.invoiceNumber}` : ''}`.trim(),
           createdBy: userId,
         });
-        if (withdrawal) await this.absorbWithdrawal(client, withdrawal, totalValue, purchaseId, accountRows[0].id);
+        if (withdrawal) await this.absorbWithdrawal(client, withdrawal, totalValue, purchaseId);
       } else {
         await client.query(
           `INSERT INTO account_payable_receivable (store_id, type, counterparty_type, counterparty_id, due_date, amount, status, origin_reference, dre_category)

@@ -43,6 +43,8 @@ export const PurchaseItemInputSchema = z.object({
   quantity: z.number().positive(),
   unitCost: z.number().nonnegative(),
   rawDescription: z.string().nullable().optional(),
+  /** Unidades de venda em 1 unidade da nota — lembrado por fornecedor para a próxima nota. */
+  unitsPerPack: z.number().positive().nullable().optional(),
 });
 
 export type PurchaseItemInput = z.infer<typeof PurchaseItemInputSchema>;
@@ -75,6 +77,8 @@ export interface CashWithdrawalOption {
   id: string;
   createdAt: string;
   amount: number;
+  /** Quanto da retirada ainda não foi usado em compras. */
+  remaining: number;
   description: string | null;
   terminalLabel: string | null;
   employeeName: string | null;
@@ -122,6 +126,8 @@ export const ImportedPurchaseRowSchema = z.object({
   matchedProductId: z.string().uuid().nullable().optional(),
   matchedProductName: z.string().nullable().optional(),
   matchConfidence: z.number().min(0).max(1).nullable().optional(),
+  /** Já lançado antes deste fornecedor (lembrado): produto e embalagem vêm prontos. */
+  rememberedFromSupplier: z.boolean().optional(),
 });
 
 export type ImportedPurchaseRow = z.infer<typeof ImportedPurchaseRowSchema>;

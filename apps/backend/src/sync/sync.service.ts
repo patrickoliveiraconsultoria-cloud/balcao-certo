@@ -386,10 +386,21 @@ export class SyncService {
         }
 
         await client.query(
-          `INSERT INTO cash_movement (id, store_id, terminal_id, employee_id, type, amount, description, account_payable_receivable_id, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+          `INSERT INTO cash_movement (id, store_id, terminal_id, employee_id, type, amount, description, account_payable_receivable_id, created_at, purpose)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
            ON CONFLICT (id) DO NOTHING`,
-          [event.aggregateId, storeId, terminalId, p.employeeId, p.type, p.amount, p.description, accountId, p.createdAt],
+          [
+            event.aggregateId,
+            storeId,
+            terminalId,
+            p.employeeId,
+            p.type,
+            p.amount,
+            p.description,
+            accountId,
+            p.createdAt,
+            p.type === 'withdrawal' ? (accountId ? 'expense' : 'transfer') : null,
+          ],
         );
         return;
       }

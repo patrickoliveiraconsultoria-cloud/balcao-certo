@@ -27,9 +27,9 @@ interface ReviewRow {
   checked: boolean;
   catalogUnitCost: number | null;
   barcode: string | null;
+  /** Já lançado antes deste fornecedor: produto e embalagem vieram da última nota. */
+  remembered: boolean;
 }
-
-const formatDay = (iso: string) => (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : iso);
 
 /** Nome sugerido para cadastrar: a descrição da nota sem o texto de embalagem, com iniciais maiúsculas. */
 function suggestName(raw: string) {
@@ -146,6 +146,7 @@ export function InvoiceReview({
       checked: false,
       catalogUnitCost: r.catalogUnitCost ?? null,
       barcode: r.barcode ?? null,
+      remembered: !!r.rememberedFromSupplier,
     }));
   });
   const [creatingRow, setCreatingRow] = useState<number | null>(null);
@@ -170,7 +171,7 @@ export function InvoiceReview({
   const accountName = withdrawal ? `retirada do caixa (${withdrawal.accountName ?? "gaveta"})` : account?.name;
   // Não bloqueia (o saldo pode estar desatualizado), mas avisa: a gaveta não pode ficar negativa de verdade.
   const lowBalance = payMode === "ato" && !withdrawal && account != null && account.balance < sum;
-  const withdrawalShort = !!withdrawal && withdrawal.amount + 0.009 < sum;
+  const withdrawalShort = !!withdrawal && withdrawal.remaining + 0.009 < sum;
 
   // Retiradas do caixa perto da data da nota: a compra pode ter sido paga com uma delas.
   useEffect(() => {
@@ -198,7 +199,7 @@ export function InvoiceReview({
     setRows((prev) => {
       const r = prev[i];
       const half = r.noteQty >= 2 ? Math.floor(r.noteQty / 2) : 0;
-      const copy: ReviewRow = { ...r, noteQty: half, productId: "", doubt: null, checked: false, catalogUnitCost: null, barcode: null };
+      const copy: ReviewRow = { ...r, noteQty: half, productId: "", doubt: null, checked: false, catalogUnitCost: null, barcode: null, remembered: false };
       const next = [...prev];
       next[i] = { ...r, noteQty: r.noteQty - half };
       next.splice(i + 1, 0, copy);
@@ -279,6 +280,7 @@ export function InvoiceReview({
           quantity: Number((r.noteQty * r.pack).toFixed(3)),
           unitCost: Number((r.noteUnitCost / r.pack).toFixed(4)),
           rawDescription: r.rawDescription,
+          unitsPerPack: r.pack,
         })),
       });
       onDone(result);
@@ -413,6 +415,17 @@ export function InvoiceReview({
                       </label>
                     </div>
                     <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      {r.remembered && r.productId && (
+                        <span className="w-full font-medium" style={{ color: "var(--success)" }}>
+                          ✓ Lembrado das notas anteriores deste fornecedor (produto e embalagem)
+                        </span>
+                      )}
+                      {r.productId && r.catalogUnitCost && Math.abs(stockCost - r.catalogUnitCost) / r.catalogUnitCost > 0.01 && (
+                        <span className="w-full font-medium" style={{ color: "var(--warning)" }}>
+                          Custo mudou: era {brl(r.catalogUnitCost)}, agora {brl(stockCost)} ({stockCost > r.catalogUnitCost ? "+" : ""}
+                          {(((stockCost - r.catalogUnitCost) / r.catalogUnitCost) * 100).toFixed(1).replace(".", ",")}%)
+                        </span>
+                      )}
                       <span className="text-muted">
                         Entra no estoque: <b className="text-zinc-900">+{qty(stockQty)} un a {brl(stockCost)}</b>
                         {r.catalogUnitCost ? <> · cadastro hoje {brl(r.catalogUnitCost)}</> : null} · total {brl(r.noteQty * r.noteUnitCost)}
@@ -426,8 +439,8 @@ export function InvoiceReview({
                         </span>
                       )}
                       {r.productId && creatingRow !== i && (
-                        <button type="button" onClick={() => setCreatingRow(i)} className="text-xs text-blue-700 hover:underline">
-                          Não é esse? Cadastrar produto novo
+                        <button type="button" onClick={() => setCreatingRow(i)} className="btn-secondary btn-sm">
+                          <Plus size={13} aria-hidden /> Não é esse? Cadastrar novo
                         </button>
                       )}
                       {r.productId && r.doubt && (
@@ -489,8 +502,8 @@ export function InvoiceReview({
                 Qual retirada do caixa pagou esta compra?
                 {withdrawals.length === 0 && (
                   <span className="mt-1 block font-medium" style={{ color: "var(--warning)" }}>
-                    Nenhuma retirada do caixa encontrada entre 3 dias antes e 1 dia depois de {formatDay(purchaseDate)}. Confira a data da
-                    compra acima, se a retirada foi feita no PDV e se o caixa já sincronizou.
+                    Nenhuma retirada do caixa com saldo nos últimos 90 dias. Confira se a retirada foi feita no PDV (Caixa → Retirada) e se o
+                    caixa já sincronizou.
                   </span>
                 )}
                 <select
@@ -502,7 +515,9 @@ export function InvoiceReview({
                   <option value="">Escolha a retirada...</option>
                   {withdrawals.map((w) => (
                     <option key={w.id} value={w.id}>
-                      {new Date(w.createdAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · {brl(w.amount)}
+                      {new Date(w.createdAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · saldo{" "}
+                      {brl(w.remaining)}
+                      {w.remaining < w.amount ? ` de ${brl(w.amount)}` : ""}
                       {w.description ? ` · ${w.description}` : ""}
                       {w.terminalLabel ? ` · ${w.terminalLabel}` : ""}
                       {w.employeeName ? ` (${w.employeeName})` : ""}
@@ -511,16 +526,13 @@ export function InvoiceReview({
                 </select>
                 {withdrawal && !withdrawalShort && (
                   <span className="mt-1 block text-zinc-600">
-                    A compra fica ligada a essa retirada: o dinheiro sai {withdrawal.kind === "expense" ? "da gaveta" : `de ${withdrawal.accountName ?? "onde a retirada foi"}`} uma vez só
-                    {withdrawal.kind === "expense" && withdrawal.amount - sum > 0.009
-                      ? `, e a sobra de ${brl(withdrawal.amount - sum)} continua como despesa da retirada`
-                      : ""}
-                    .
+                    A compra é abatida dessa retirada: o dinheiro sai {withdrawal.kind === "expense" ? "da gaveta" : `de ${withdrawal.accountName ?? "onde a retirada foi"}`} uma vez só.
+                    {withdrawal.remaining - sum > 0.009 ? ` Sobra ${brl(withdrawal.remaining - sum)} de saldo para as próximas compras.` : " A retirada fica toda usada."}
                   </span>
                 )}
                 {withdrawalShort && (
                   <span className="mt-1 flex items-center gap-1 font-medium" style={{ color: "var(--warning)" }}>
-                    <AlertTriangle size={13} aria-hidden /> A retirada ({brl(withdrawal!.amount)}) é menor que a compra ({brl(sum)}).
+                    <AlertTriangle size={13} aria-hidden /> O saldo da retirada ({brl(withdrawal!.remaining)}) é menor que a compra ({brl(sum)}).
                   </span>
                 )}
               </label>

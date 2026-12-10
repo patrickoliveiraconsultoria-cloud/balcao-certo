@@ -316,6 +316,7 @@ export class PurchaseImportService {
 
     for (const row of rows) {
       let match: { id: string; name: string; confidence: number } | undefined;
+      let remembered: { units_per_pack: string | null } | undefined;
 
       // Código de barras na nota é a identificação mais segura (zeros à esquerda são só preenchimento).
       if (row.barcode) {
@@ -327,14 +328,24 @@ export class PurchaseImportService {
         if (byBarcode[0]) match = { ...byBarcode[0], confidence: 1 };
       }
 
-      if (!match && supplierId) {
-        const { rows: aliasRows } = await this.pool.query<{ id: string; name: string }>(
-          `SELECT p.id, p.name FROM supplier_product_alias a
-           JOIN product p ON p.id = a.product_id
-           WHERE a.supplier_id = $1 AND a.raw_description = $2`,
+      // Já lançado antes deste fornecedor: mesma descrição (ignorando maiúsculas/espaços)
+      // ou quase igual (a IA às vezes escreve um pouco diferente de uma nota para outra).
+      if (supplierId) {
+        const { rows: aliasRows } = await this.pool.query<{ id: string; name: string; units_per_pack: string | null; sim: number }>(
+          `SELECT p.id, p.name, a.units_per_pack,
+                  CASE WHEN regexp_replace(upper(a.raw_description), '[^[:alnum:]]', '', 'g') = regexp_replace(upper($2), '[^[:alnum:]]', '', 'g')
+                       THEN 1 ELSE similarity(upper(a.raw_description), upper($2)) END AS sim
+           FROM supplier_product_alias a
+           JOIN product p ON p.id = a.product_id AND p.deleted_at IS NULL
+           WHERE a.supplier_id = $1
+           ORDER BY sim DESC LIMIT 1`,
           [supplierId, row.rawDescription],
         );
-        if (aliasRows[0]) match = { ...aliasRows[0], confidence: 1 };
+        const a = aliasRows[0];
+        if (a && Number(a.sim) >= 0.9) {
+          if (!match) match = { id: a.id, name: a.name, confidence: 1 };
+          if (match.id === a.id) remembered = a;
+        }
       }
 
       if (!match) {
@@ -355,7 +366,9 @@ export class PurchaseImportService {
         const c = Number(costRows[0]?.cost_last);
         catalogUnitCost = c > 0 ? c : null;
       }
-      const unitsPerPack = row.unitsPerPack && row.unitsPerPack > 0 ? row.unitsPerPack : null;
+      // Embalagem: a que foi confirmada da última vez para este fornecedor vale mais que a lida agora.
+      const rememberedPack = Number(remembered?.units_per_pack);
+      const unitsPerPack = rememberedPack > 0 ? rememberedPack : row.unitsPerPack && row.unitsPerPack > 0 ? row.unitsPerPack : null;
 
       result.push({
         rawDescription: row.rawDescription,
@@ -368,6 +381,7 @@ export class PurchaseImportService {
         matchedProductId: match?.id ?? null,
         matchedProductName: match?.name ?? null,
         matchConfidence: match?.confidence ?? null,
+        rememberedFromSupplier: !!remembered,
       });
     }
 

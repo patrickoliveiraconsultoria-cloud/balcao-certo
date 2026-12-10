@@ -51,6 +51,12 @@ export class PurchasesController {
     return this.purchases.cashWithdrawals(user.storeId, day);
   }
 
+  @Post('cash-withdrawals/:id/close')
+  async closeWithdrawal(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    await this.purchases.closeWithdrawalBalance(user.storeId, id, user.sub);
+    return { ok: true };
+  }
+
   @Get(':id')
   findOne(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.purchases.findOne(user.storeId, id);
