@@ -29,6 +29,8 @@ interface ReviewRow {
   barcode: string | null;
 }
 
+const formatDay = (iso: string) => (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : iso);
+
 /** Nome sugerido para cadastrar: a descrição da nota sem o texto de embalagem, com iniciais maiúsculas. */
 function suggestName(raw: string) {
   const clean = raw
@@ -45,6 +47,7 @@ const ATO_METHODS = [
   { value: "pix", label: "Pix" },
   { value: "debit", label: "Cartão de débito" },
   { value: "credit", label: "Cartão de crédito" },
+  { value: "retirada", label: "Retirada do caixa (PDV)" },
   { value: "transferencia", label: "Transferência" },
 ];
 const PRAZO_METHODS = [
@@ -205,6 +208,8 @@ export function InvoiceReview({
 
   function changeMethod(m: string) {
     setMethod(m);
+    if (m !== "retirada") setCashMovementId("");
+    else if (!cashMovementId && withdrawals.length === 1) setCashMovementId(withdrawals[0].id);
     if (payMode === "ato") setMoneyAccountId(defaultAccountFor(m, moneyAccounts));
   }
 
@@ -237,11 +242,13 @@ export function InvoiceReview({
       label: !totalMismatch ? "Soma dos itens bate com o total da nota" : `Soma (${brl(sum)}) diferente do total da nota (${brl(preview.totalValue ?? 0)})`,
     },
     {
-      ok: payMode === "ato" ? (cashMovementId ? !withdrawalShort : !!moneyAccountId) : !!dueDate,
+      ok: payMode === "ato" ? (method === "retirada" ? !!cashMovementId && !withdrawalShort : !!moneyAccountId) : !!dueDate,
       label:
         payMode === "ato"
           ? withdrawalShort
             ? "A retirada escolhida é menor que a compra"
+            : method === "retirada" && !cashMovementId
+              ? "Escolha a retirada do caixa que pagou"
             : moneyAccountId || cashMovementId
               ? `Pago no ato: sai de ${accountName}`
               : "Diga de onde saiu o dinheiro"
@@ -263,9 +270,9 @@ export function InvoiceReview({
         purchaseDate,
         source: "ocr_photo",
         payNow: payMode === "ato",
-        paymentMethod: method,
-        moneyAccountId: payMode === "ato" && !cashMovementId ? moneyAccountId : null,
-        cashMovementId: payMode === "ato" && cashMovementId ? cashMovementId : null,
+        paymentMethod: method === "retirada" ? "dinheiro" : method,
+        moneyAccountId: payMode === "ato" && method !== "retirada" ? moneyAccountId : null,
+        cashMovementId: payMode === "ato" && method === "retirada" ? cashMovementId : null,
         dueDate: payMode === "prazo" ? dueDate : null,
         items: rows.map((r) => ({
           productId: r.productId,
@@ -471,18 +478,28 @@ export function InvoiceReview({
                 </button>
               ))}
             </div>
-            {payMode === "ato" && withdrawals.length > 0 && (
+            {payMode === "ato" && method === "dinheiro" && withdrawals.length > 0 && (
+              <p className="text-xs" style={{ color: "var(--warning)" }}>
+                Teve {withdrawals.length === 1 ? "1 retirada" : `${withdrawals.length} retiradas`} do caixa nesses dias. Se o dinheiro saiu de uma
+                delas, escolha &quot;Retirada do caixa (PDV)&quot; na forma de pagamento — senão a gaveta desconta duas vezes.
+              </p>
+            )}
+            {payMode === "ato" && method === "retirada" && (
               <label className="block text-xs text-muted">
-                Foi paga com uma retirada do caixa (PDV)?
+                Qual retirada do caixa pagou esta compra?
+                {withdrawals.length === 0 && (
+                  <span className="mt-1 block font-medium" style={{ color: "var(--warning)" }}>
+                    Nenhuma retirada do caixa encontrada entre 3 dias antes e 1 dia depois de {formatDay(purchaseDate)}. Confira a data da
+                    compra acima, se a retirada foi feita no PDV e se o caixa já sincronizou.
+                  </span>
+                )}
                 <select
                   value={cashMovementId}
-                  onChange={(e) => {
-                    setCashMovementId(e.target.value);
-                    if (e.target.value) setMethod("dinheiro");
-                  }}
+                  onChange={(e) => setCashMovementId(e.target.value)}
                   className="mt-1 w-full rounded border px-3 py-2 text-sm text-zinc-900"
+                  disabled={withdrawals.length === 0}
                 >
-                  <option value="">Não</option>
+                  <option value="">Escolha a retirada...</option>
                   {withdrawals.map((w) => (
                     <option key={w.id} value={w.id}>
                       {new Date(w.createdAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · {brl(w.amount)}
@@ -519,7 +536,7 @@ export function InvoiceReview({
                   ))}
                 </select>
               </label>
-              {payMode === "ato" && cashMovementId ? null : payMode === "ato" ? (
+              {payMode === "ato" && method === "retirada" ? null : payMode === "ato" ? (
                 <label className="block text-xs text-muted">
                   Saiu de
                   <MoneyAccountSelect

@@ -19,6 +19,7 @@ interface ExtractedRow {
   unit?: string | null;
   barcode?: string | null;
   unitsPerPack?: number | null;
+  lineTotal?: number | null;
 }
 
 interface ExtractedPurchase {
@@ -56,8 +57,9 @@ const PURCHASE_SCHEMA = {
           unit: nullable('string'),
           barcode: nullable('string'),
           unitsPerPack: nullable('number'),
+          lineTotal: nullable('number'),
         },
-        required: ['rawDescription', 'quantity', 'unitCost', 'unit', 'barcode', 'unitsPerPack'],
+        required: ['rawDescription', 'quantity', 'unitCost', 'unit', 'barcode', 'unitsPerPack', 'lineTotal'],
         additionalProperties: false,
       },
     },
@@ -83,6 +85,8 @@ Extraia:
   - unit: unidade como está na nota (UN, CX, CAIX, PCTE, DISP, CART...) ou null.
   - barcode: código de barras (EAN, 8 a 14 dígitos) se a linha trouxer, senão null.
   - unitsPerPack: quantas unidades de VENDA NO BALCÃO vêm em 1 unidade da nota, lendo a descrição. A loja vende a menor embalagem fechada (maço, unidade, lata, garrafa, livreto, cartela...). Ex.: "C/10MCS" = 10; "C/10CIG C/10MCS" = caixa com 10 maços = 10 (não 100 cigarros); "C/ 05UNID" = 5; "C/12UNID" = 12; "C/ 24LIVR" = 24; "FARDO C/6" = 6. Se a nota já está por unidade (UN, sem "C/..."), 1. Se não der para saber, null.
+  - lineTotal: valor total da linha como está na nota (quantidade x unitário), ou null se a nota não traz.
+NÚMEROS: a nota é brasileira. Vírgula separa os centavos e ponto separa milhar: "58,00" = 58.00 (cinquenta e oito), "1.250,50" = 1250.50, "5,8" = 5.80. Nunca leia a vírgula como se não existisse ("58,00" NÃO é 5800 nem 580). Em recibo escrito à mão, confira: quantidade x unitário deve dar o total da linha, e a soma das linhas deve dar o total da nota.
 TABELA EM GRADE (muito comum em recibo de distribuidora de bebidas/sucos/refrigerantes): as LINHAS são o produto/tamanho (ex.: "GARRAFA 900ML", "LATA 350ML", "PET 2L") e as COLUNAS, no cabeçalho, são os SABORES ou variações (ex.: LARANJA, UVA, MORANGO, LIMÃO). Cada célula preenchida é a quantidade daquele sabor naquele tamanho.
   - Gere UM item para CADA célula com quantidade (cada combinação tamanho + sabor), NUNCA some os sabores numa linha só.
   - rawDescription = tamanho + sabor (ex.: "GARRAFA 900ML LARANJA"), quantity = número da célula, unitCost = preço unitário daquela linha/tamanho (se a nota só trouxer o total da linha, divida pela soma das quantidades da linha).
@@ -101,6 +105,23 @@ export function cleanNoteDescription(d: string): string {
     .replace(/\b\d+(UNID|UN|MCS|BOX|LIVR|CIG|PCT|CX)\b/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/**
+ * Vírgula lida errado ("58,00" virando 580): quando quantidade x unitário não
+ * bate com o total da linha, confia no total da linha — mas só se isso deixa
+ * a soma mais perto do total da nota (ou se a nota não tem total legível).
+ */
+export function fixMisreadValues<T extends { quantity: number; unitCost: number; lineTotal?: number | null }>(rows: T[], noteTotal: number | null): T[] {
+  const fixed = rows.map((r) => {
+    if (!r.lineTotal || !(r.lineTotal > 0) || !(r.quantity > 0)) return r;
+    const product = r.quantity * r.unitCost;
+    if (Math.abs(product - r.lineTotal) <= Math.max(0.05, r.lineTotal * 0.01)) return r;
+    return { ...r, unitCost: Math.round((r.lineTotal / r.quantity) * 10000) / 10000 };
+  });
+  if (noteTotal == null || !(noteTotal > 0)) return fixed;
+  const sum = (list: T[]) => list.reduce((s, r) => s + r.quantity * r.unitCost, 0);
+  return Math.abs(sum(fixed) - noteTotal) <= Math.abs(sum(rows) - noteTotal) ? fixed : rows;
 }
 
 /** Abaixo disso o produto não é pré-selecionado; entre isso e CONFIDENT a tela pede "confira". */
@@ -216,9 +237,10 @@ export class PurchaseImportService {
       paymentHint: input.paymentMethod ?? null,
       invoiceNumber: input.invoiceNumber ?? null,
       totalValue: input.totalValue ?? null,
-      rows: (input.items ?? [])
-        .filter((i) => i.rawDescription?.trim() && i.quantity > 0)
-        .map((i) => ({ ...i, barcode: normalizeBarcode(i.barcode) })),
+      rows: fixMisreadValues(
+        (input.items ?? []).filter((i) => i.rawDescription?.trim() && i.quantity > 0),
+        input.totalValue ?? null,
+      ).map(({ lineTotal: _lineTotal, ...i }) => ({ ...i, barcode: normalizeBarcode(i.barcode) })),
     };
   }
 
