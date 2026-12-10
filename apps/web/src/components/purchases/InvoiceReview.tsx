@@ -125,20 +125,26 @@ export function InvoiceReview({
   const [creatingSupplier, setCreatingSupplier] = useState(false);
   const [invoiceNumber, setInvoiceNumber] = useState(preview.invoiceNumber ?? "");
   const [purchaseDate, setPurchaseDate] = useState(preview.purchaseDateGuess ?? today());
-  const [rows, setRows] = useState<ReviewRow[]>(() =>
-    preview.rows.map((r) => ({
+  const [rows, setRows] = useState<ReviewRow[]>(() => {
+    // Sabores diferentes caindo no mesmo produto cadastrado: quase sempre falta cadastrar o sabor.
+    const sameProduct = new Map<string, number>();
+    for (const r of preview.rows) if (r.matchedProductId) sameProduct.set(r.matchedProductId, (sameProduct.get(r.matchedProductId) ?? 0) + 1);
+    return preview.rows.map((r) => ({
       rawDescription: r.rawDescription,
       unit: r.unit ?? "un",
       noteQty: r.quantity,
       noteUnitCost: r.unitCost,
       pack: r.unitsPerPack && r.unitsPerPack > 0 ? r.unitsPerPack : 1,
       productId: r.matchedProductId ?? "",
-      doubt: doubtOf(r),
+      doubt:
+        r.matchedProductId && (sameProduct.get(r.matchedProductId) ?? 0) > 1
+          ? "outras linhas da nota caíram no mesmo produto (sabor diferente?)"
+          : doubtOf(r),
       checked: false,
       catalogUnitCost: r.catalogUnitCost ?? null,
       barcode: r.barcode ?? null,
-    })),
-  );
+    }));
+  });
   const [creatingRow, setCreatingRow] = useState<number | null>(null);
   const [withdrawals, setWithdrawals] = useState<CashWithdrawalOption[]>([]);
   const [cashMovementId, setCashMovementId] = useState("");
@@ -411,6 +417,11 @@ export function InvoiceReview({
                             <Plus size={13} aria-hidden /> Cadastrar produto novo
                           </button>
                         </span>
+                      )}
+                      {r.productId && creatingRow !== i && (
+                        <button type="button" onClick={() => setCreatingRow(i)} className="text-xs text-blue-700 hover:underline">
+                          Não é esse? Cadastrar produto novo
+                        </button>
                       )}
                       {r.productId && r.doubt && (
                         <label className="flex items-center gap-1.5 font-medium" style={{ color: r.checked ? "var(--success)" : "var(--warning)" }}>
