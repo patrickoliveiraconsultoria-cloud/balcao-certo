@@ -40,8 +40,8 @@ export function IncompleteProductsCard({ data, onChanged }: { data: IncompletePr
       tone={totals.noPrice > 0 ? "critical" : "warning"}
       title={`Cadastro incompleto: ${totals.products} produto${totals.products === 1 ? "" : "s"}`}
       summary={parts.join(" · ")}
-      href="/products"
-      hrefLabel="Produtos"
+      href="/products/incomplete"
+      hrefLabel="Completar cadastros"
     >
       <ul className="divide-y text-sm">
         {data.items.map((p) => (
@@ -70,8 +70,8 @@ export function IncompleteProductsCard({ data, onChanged }: { data: IncompletePr
       {totals.products > data.items.length && (
         <p className="mt-2 text-xs text-muted">
           + {totals.products - data.items.length} outro(s).{" "}
-          <Link href="/products" className="underline">
-            Ver todos em Produtos
+          <Link href="/products/incomplete" className="underline">
+            Completar todos numa lista só
           </Link>
         </p>
       )}

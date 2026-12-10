@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { CreateProductInput, StockAdjustmentInput, UpdateProductInput } from '@pata-beer/shared-types';
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
@@ -131,7 +131,7 @@ export class ProductsService {
       return dtoResult;
     } catch (err) {
       await client.query('ROLLBACK');
-      throw err;
+      throw await friendlyBarcodeConflict(this.pool, err, storeId);
     } finally {
       client.release();
     }
@@ -212,7 +212,7 @@ export class ProductsService {
       return dtoResult;
     } catch (err) {
       await client.query('ROLLBACK');
-      throw err;
+      throw await friendlyBarcodeConflict(this.pool, err, storeId);
     } finally {
       client.release();
     }
@@ -502,4 +502,17 @@ function toProductDto(row: ProductRow) {
     updatedAt: row.updated_at.toISOString(),
     deletedAt: row.deleted_at?.toISOString() ?? null,
   };
+}
+
+/** Código de barras já usado em outro produto: diz qual, em vez de erro 500. */
+async function friendlyBarcodeConflict(pool: Pool, err: unknown, storeId: string): Promise<unknown> {
+  const e = err as { code?: string; detail?: string };
+  if (e?.code !== '23505' || !/barcode/.test(e.detail ?? '')) return err;
+  const code = /=\(([^)]+)\)/.exec(e.detail ?? '')?.[1];
+  if (!code) return new ConflictException('Esse código de barras já está em outro produto.');
+  const { rows } = await pool.query<{ name: string }>(
+    `SELECT p.name FROM product_barcode b JOIN product p ON p.id = b.product_id WHERE b.barcode = $1 AND p.store_id = $2`,
+    [code, storeId],
+  );
+  return new ConflictException(rows[0] ? `O código ${code} já está no produto "${rows[0].name}".` : `O código ${code} já está em outro produto.`);
 }

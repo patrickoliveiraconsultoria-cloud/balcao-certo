@@ -228,12 +228,14 @@ export class DashboardService {
       id: string;
       name: string;
       category_name: string | null;
+      price_sale: string;
+      cost_last: string;
       no_price: boolean;
       no_cost: boolean;
       no_barcode: boolean;
     }>(
       `WITH flags AS (
-         SELECT p.id, p.name, c.name AS category_name,
+         SELECT p.id, p.name, c.name AS category_name, p.price_sale, p.cost_last,
                 p.price_sale <= 0 AS no_price,
                 (NOT p.is_combo AND p.cost_last <= 0) AS no_cost,
                 (NOT p.no_barcode AND NOT p.is_combo
@@ -257,6 +259,8 @@ export class DashboardService {
         id: r.id,
         name: r.name,
         categoryName: r.category_name,
+        priceSale: Number(r.price_sale),
+        costLast: Number(r.cost_last),
         missing: [r.no_price && 'price', r.no_cost && 'cost', r.no_barcode && 'barcode'].filter(Boolean) as ('price' | 'cost' | 'barcode')[],
       })),
     };

@@ -75,7 +75,14 @@ export interface NegativeStockItem {
 
 export interface IncompleteProducts {
   totals: { products: number; noPrice: number; noCost: number; noBarcode: number };
-  items: { id: string; name: string; categoryName: string | null; missing: ("price" | "cost" | "barcode")[] }[];
+  items: {
+    id: string;
+    name: string;
+    categoryName: string | null;
+    priceSale: number;
+    costLast: number;
+    missing: ("price" | "cost" | "barcode")[];
+  }[];
 }
 
 export const getIncompleteProducts = (limit = 12) => get<IncompleteProducts>(`/dashboard/incomplete-products?limit=${limit}`);
