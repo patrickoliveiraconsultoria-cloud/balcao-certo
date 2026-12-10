@@ -828,6 +828,30 @@ export function getPackReport(days = 30): Promise<PackReportRow[]> {
   return authedFetch(`/packs/pack-report?days=${days}`);
 }
 
+export interface SaleDetail {
+  id: string;
+  status: "closed" | "cancelled" | "open";
+  type: "avulsa" | "comanda";
+  tabLabel: string | null;
+  openedAt: string;
+  closedAt: string | null;
+  employeeName: string;
+  terminalLabel: string | null;
+  customerName: string | null;
+  total: number;
+  itemCount: number;
+  items: { name: string; quantity: number; unitPrice: number; discount: number; total: number; choicesLabel: string | null }[];
+  payments: { method: string; cardBrand: string | null; amount: number; installments: number | null }[];
+}
+
+export function getSalesOfDay(date: string): Promise<SaleDetail[]> {
+  return authedFetch(`/reports/sales-of-day?date=${encodeURIComponent(date)}`);
+}
+
+export function getSaleDetail(id: string): Promise<SaleDetail> {
+  return authedFetch(`/reports/sales/${encodeURIComponent(id)}`);
+}
+
 export interface SurchargeSaleRow {
   saleId: string;
   closedAt: string;

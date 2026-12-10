@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Put, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Put, Query, UseGuards } from '@nestjs/common';
 import type { AuthenticatedUser } from '../auth/auth.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
@@ -32,6 +32,17 @@ export class ReportsController {
   @Get('abc-curve')
   abcCurve(@CurrentUser() user: AuthenticatedUser, @Query('from') from?: string, @Query('to') to?: string) {
     return this.reports.abcCurve(user.storeId, { from, to });
+  }
+
+  @Get('sales-of-day')
+  salesOfDay(@CurrentUser() user: AuthenticatedUser, @Query('date') date?: string) {
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new BadRequestException('Informe o dia (AAAA-MM-DD).');
+    return this.reports.salesOfDay(user.storeId, date);
+  }
+
+  @Get('sales/:id')
+  saleDetail(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.reports.saleDetail(user.storeId, id);
   }
 
   @Get('surcharge-check')

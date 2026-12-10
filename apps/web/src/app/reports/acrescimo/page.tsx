@@ -1,9 +1,11 @@
 "use client";
 import { ErrorState } from "@/components/ui/States";
-import { getSurchargeCheck, type SurchargeCheck, type SurchargeSaleRow } from "@/lib/api";
+import { SaleDetailView } from "@/components/sales/SaleDetailView";
+import { getSaleDetail, getSurchargeCheck, type SaleDetail, type SurchargeCheck, type SurchargeSaleRow } from "@/lib/api";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { localISODate } from "@/lib/dates";
 import { brl } from "@/lib/format";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 
 const METHOD_LABEL: Record<string, string> = {
   cash: "dinheiro",
@@ -221,12 +223,22 @@ function Tile({ label, value, hint, danger }: { label: string; value: string; hi
 }
 
 function SalesList({ title, hint, rows, empty }: { title: string; hint: string; rows: SurchargeSaleRow[]; empty: string }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const [details, setDetails] = useState<Record<string, SaleDetail | string>>({});
+  function toggle(id: string) {
+    if (open === id) return setOpen(null);
+    setOpen(id);
+    if (!details[id])
+      getSaleDetail(id)
+        .then((d) => setDetails((prev) => ({ ...prev, [id]: d })))
+        .catch((e) => setDetails((prev) => ({ ...prev, [id]: e instanceof Error ? e.message : "Erro ao abrir a venda" })));
+  }
   return (
     <section className="card space-y-2 p-4">
       <h2 className="section-title">
         {title} ({rows.length})
       </h2>
-      <p className="text-xs text-zinc-500">{hint}</p>
+      <p className="text-xs text-zinc-500">{hint} Clique na venda para ver todos os produtos dela.</p>
       {rows.length === 0 ? (
         <p className="text-sm text-green-700">{empty}</p>
       ) : (
@@ -234,6 +246,7 @@ function SalesList({ title, hint, rows, empty }: { title: string; hint: string; 
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-xs text-zinc-500">
+                <th className="w-5 py-1.5"></th>
                 <th className="py-1.5 pr-3 font-medium">Quando</th>
                 <th className="py-1.5 pr-3 font-medium">Funcionário</th>
                 <th className="py-1.5 pr-3 font-medium">Cigarro (maços)</th>
@@ -244,7 +257,9 @@ function SalesList({ title, hint, rows, empty }: { title: string; hint: string; 
             </thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.saleId} className="border-t align-top">
+                <Fragment key={r.saleId}>
+                <tr onClick={() => toggle(r.saleId)} className="cursor-pointer border-t align-top hover:bg-zinc-50">
+                  <td className="py-1.5 text-zinc-400">{open === r.saleId ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</td>
                   <td className="py-1.5 pr-3 whitespace-nowrap">
                     {new Date(r.closedAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}
                     {r.terminalLabel && <span className="block text-xs text-zinc-500">{r.terminalLabel}</span>}
@@ -261,6 +276,18 @@ function SalesList({ title, hint, rows, empty }: { title: string; hint: string; 
                   <td className="py-1.5 pr-3">{r.methods.map((m) => METHOD_LABEL[m] ?? m).join(" + ")}</td>
                   <td className="py-1.5 text-right tabular-nums">{brl(r.total)}</td>
                 </tr>
+                {open === r.saleId && (
+                  <tr>
+                    <td colSpan={7} className="pb-3">
+                      {typeof details[r.saleId] === "object" ? (
+                        <SaleDetailView sale={details[r.saleId] as SaleDetail} />
+                      ) : (
+                        <p className="py-2 text-sm text-zinc-500">{(details[r.saleId] as string | undefined) ?? "Abrindo a venda..."}</p>
+                      )}
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               ))}
             </tbody>
           </table>

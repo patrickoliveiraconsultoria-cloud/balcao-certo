@@ -1,6 +1,6 @@
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { Pool } from 'pg';
-import { PG_POOL } from '../database/database.module.js';
+import { PG_POOL, STORE_TIME_ZONE } from '../database/database.module.js';
 import { suggestionMath } from './purchase-suggestion.js';
 
 interface Period {
@@ -215,6 +215,85 @@ export class ReportsService {
       missing,
       unexpected,
     };
+  }
+
+  /**
+   * Vendas de um dia (no horário da loja), com itens e pagamentos de cada uma
+   * — para acompanhar o dia ou achar uma venda específica.
+   */
+  async salesOfDay(storeId: string, date: string) {
+    const { rows } = await this.pool.query<SaleHeaderRow>(
+      `${SALE_HEADER_SQL}
+       WHERE s.store_id = $1 AND s.status <> 'open'
+         AND (COALESCE(s.closed_at, s.opened_at) AT TIME ZONE $3)::date = $2::date
+       ORDER BY COALESCE(s.closed_at, s.opened_at) DESC`,
+      [storeId, date, STORE_TIME_ZONE],
+    );
+    return this.withSaleDetails(rows);
+  }
+
+  /** Uma venda com itens e pagamentos (ex.: aberta a partir da conferência do acréscimo). */
+  async saleDetail(storeId: string, saleId: string) {
+    const { rows } = await this.pool.query<SaleHeaderRow>(`${SALE_HEADER_SQL} WHERE s.store_id = $1 AND s.id = $2`, [storeId, saleId]);
+    if (!rows[0]) throw new NotFoundException('Venda não encontrada');
+    return (await this.withSaleDetails(rows))[0];
+  }
+
+  private async withSaleDetails(sales: SaleHeaderRow[]) {
+    if (sales.length === 0) return [];
+    const ids = sales.map((s) => s.id);
+    const { rows: items } = await this.pool.query<{
+      sale_id: string;
+      name: string;
+      quantity: string;
+      unit_price: string;
+      discount: string;
+      total: string;
+      choices_label: string | null;
+    }>(
+      `SELECT si.sale_id, p.name, si.quantity, si.unit_price, si.discount, si.total, si.choices_label
+       FROM sale_item si JOIN product p ON p.id = si.product_id
+       WHERE si.sale_id = ANY($1::uuid[]) ORDER BY p.name`,
+      [ids],
+    );
+    const { rows: payments } = await this.pool.query<{
+      sale_id: string;
+      method: string;
+      card_brand: string | null;
+      amount: string;
+      installments: number | null;
+    }>(`SELECT sale_id, method, card_brand, amount, installments FROM sale_payment WHERE sale_id = ANY($1::uuid[])`, [ids]);
+    return sales.map((s) => {
+      const its = items.filter((i) => i.sale_id === s.id);
+      const pays = payments.filter((p) => p.sale_id === s.id);
+      return {
+        id: s.id,
+        status: s.status,
+        type: s.type,
+        tabLabel: s.tab_label,
+        openedAt: s.opened_at.toISOString(),
+        closedAt: s.closed_at?.toISOString() ?? null,
+        employeeName: s.employee ?? 'Sem funcionário',
+        terminalLabel: s.terminal,
+        customerName: s.customer,
+        total: its.reduce((t, i) => t + Number(i.total), 0),
+        itemCount: its.reduce((t, i) => t + Number(i.quantity), 0),
+        items: its.map((i) => ({
+          name: i.name,
+          quantity: Number(i.quantity),
+          unitPrice: Number(i.unit_price),
+          discount: Number(i.discount),
+          total: Number(i.total),
+          choicesLabel: i.choices_label,
+        })),
+        payments: pays.map((p) => ({
+          method: p.method,
+          cardBrand: p.card_brand,
+          amount: Number(p.amount),
+          installments: p.installments,
+        })),
+      };
+    });
   }
 
   /** Faturamento por hora do dia (0-23) — identifica os horários de pico e os mais fracos. */
@@ -717,3 +796,22 @@ export class ReportsService {
     });
   }
 }
+
+interface SaleHeaderRow {
+  id: string;
+  status: string;
+  type: string;
+  tab_label: string | null;
+  opened_at: Date;
+  closed_at: Date | null;
+  employee: string | null;
+  terminal: string | null;
+  customer: string | null;
+}
+
+const SALE_HEADER_SQL = `SELECT s.id, s.status, s.type, s.tab_label, s.opened_at, s.closed_at,
+       u.name AS employee, t.label AS terminal, c.name AS customer
+  FROM sale s
+  LEFT JOIN app_user u ON u.id = s.employee_id
+  LEFT JOIN terminal t ON t.id = s.terminal_id
+  LEFT JOIN customer c ON c.id = s.customer_id`;
