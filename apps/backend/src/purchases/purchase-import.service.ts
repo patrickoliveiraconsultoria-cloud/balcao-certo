@@ -83,6 +83,10 @@ Extraia:
   - unit: unidade como está na nota (UN, CX, CAIX, PCTE, DISP, CART...) ou null.
   - barcode: código de barras (EAN, 8 a 14 dígitos) se a linha trouxer, senão null.
   - unitsPerPack: quantas unidades de VENDA NO BALCÃO vêm em 1 unidade da nota, lendo a descrição. A loja vende a menor embalagem fechada (maço, unidade, lata, garrafa, livreto, cartela...). Ex.: "C/10MCS" = 10; "C/10CIG C/10MCS" = caixa com 10 maços = 10 (não 100 cigarros); "C/ 05UNID" = 5; "C/12UNID" = 12; "C/ 24LIVR" = 24; "FARDO C/6" = 6. Se a nota já está por unidade (UN, sem "C/..."), 1. Se não der para saber, null.
+TABELA EM GRADE (muito comum em recibo de distribuidora de bebidas/sucos/refrigerantes): as LINHAS são o produto/tamanho (ex.: "GARRAFA 900ML", "LATA 350ML", "PET 2L") e as COLUNAS, no cabeçalho, são os SABORES ou variações (ex.: LARANJA, UVA, MORANGO, LIMÃO). Cada célula preenchida é a quantidade daquele sabor naquele tamanho.
+  - Gere UM item para CADA célula com quantidade (cada combinação tamanho + sabor), NUNCA some os sabores numa linha só.
+  - rawDescription = tamanho + sabor (ex.: "GARRAFA 900ML LARANJA"), quantity = número da célula, unitCost = preço unitário daquela linha/tamanho (se a nota só trouxer o total da linha, divida pela soma das quantidades da linha).
+  - Células vazias, com traço ou zero: ignore.
 Ignore linhas de forma de pagamento, troco, descontos e totais. Não invente itens que não consegue ler.`;
 
 /**

@@ -59,13 +59,29 @@ export const CreatePurchaseSchema = z.object({
   source: z.enum(["manual", "ocr_photo"]).default("manual"),
   /** De onde saiu o dinheiro (gaveta, cofre, banco, com o dono) — obrigatório quando paga no ato. */
   moneyAccountId: z.string().uuid().nullable().optional(),
+  /** Pago com uma retirada do caixa feita no PDV: o dinheiro sai dela (substitui a despesa avulsa da retirada). */
+  cashMovementId: z.string().uuid().nullable().optional(),
 });
 
 export type CreatePurchaseInput = z.infer<typeof CreatePurchaseSchema>;
 
 /** Paga no ato precisa dizer de qual conta saiu (controle de espécie). */
-export function purchasePaymentError(input: Pick<CreatePurchaseInput, "payNow" | "moneyAccountId">): string | null {
-  return input.payNow && !input.moneyAccountId ? "Informe de onde saiu o dinheiro (gaveta, cofre, banco ou dono)." : null;
+export function purchasePaymentError(input: Pick<CreatePurchaseInput, "payNow" | "moneyAccountId" | "cashMovementId">): string | null {
+  return input.payNow && !input.moneyAccountId && !input.cashMovementId ? "Informe de onde saiu o dinheiro (gaveta, cofre, banco ou dono)." : null;
+}
+
+/** Retirada do caixa feita no PDV que pode ter pago uma compra. */
+export interface CashWithdrawalOption {
+  id: string;
+  createdAt: string;
+  amount: number;
+  description: string | null;
+  terminalLabel: string | null;
+  employeeName: string | null;
+  /** expense = virou despesa avulsa no caixa; transfer = foi para outra conta (cofre, dono...). */
+  kind: "expense" | "transfer";
+  /** De onde a compra sai: a gaveta (despesa) ou a conta que recebeu o dinheiro (transferência). */
+  accountName: string | null;
 }
 
 export const CostAlertSchema = z.object({

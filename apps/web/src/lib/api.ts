@@ -314,6 +314,11 @@ export function createPurchase(input: CreatePurchaseInput): Promise<ConfirmPurch
   return authedFetch("/purchases", { method: "POST", body: JSON.stringify(input) });
 }
 
+/** Retiradas do caixa (PDV) perto da data, que podem ter pago a compra. */
+export function listCashWithdrawals(date: string): Promise<import("@pata-beer/shared-types").CashWithdrawalOption[]> {
+  return authedFetch(`/purchases/cash-withdrawals?date=${encodeURIComponent(date)}`);
+}
+
 /**
  * Foto de celular costuma ter 4–12 MB, acima do que a IA aceita por imagem.
  * Reduz para no máximo 2000 px no lado maior e salva em JPG — continua

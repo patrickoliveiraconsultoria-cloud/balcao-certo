@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { recalculateCostAvg, detectCostIncrease } from '@pata-beer/domain-logic';
-import type { ConfirmPurchaseResult, CreatePurchaseInput, CostAlert } from '@pata-beer/shared-types';
+import type { CashWithdrawalOption, ConfirmPurchaseResult, CreatePurchaseInput, CostAlert } from '@pata-beer/shared-types';
 import type { Pool, PoolClient } from 'pg';
 import { AuditService } from '../audit/audit.service.js';
-import { PG_POOL } from '../database/database.module.js';
+import { PG_POOL, STORE_TIME_ZONE } from '../database/database.module.js';
 import { MoneyAccountsService } from '../money-accounts/money-accounts.service.js';
 
 const COST_INCREASE_THRESHOLD_PERCENT = 10;
@@ -84,6 +84,119 @@ export class PurchasesService {
   }
 
   /**
+   * Retiradas do caixa (PDV) perto da data da compra, ainda não ligadas a
+   * nenhuma compra — para escolher "foi paga com esta retirada".
+   */
+  async cashWithdrawals(storeId: string, date: string): Promise<CashWithdrawalOption[]> {
+    const { rows } = await this.pool.query<{
+      id: string;
+      created_at: Date;
+      amount: string;
+      description: string | null;
+      terminal_label: string | null;
+      employee_name: string | null;
+      kind: 'expense' | 'transfer';
+      account_name: string | null;
+    }>(
+      `SELECT cm.id, cm.created_at, cm.amount, cm.description, t.label AS terminal_label, u.name AS employee_name,
+              CASE WHEN cm.account_payable_receivable_id IS NOT NULL THEN 'expense' ELSE 'transfer' END AS kind,
+              (SELECT ma.name FROM money_movement mm JOIN money_account ma ON ma.id = mm.account_id
+                WHERE mm.reversed_at IS NULL AND (
+                  (cm.account_payable_receivable_id IS NULL AND mm.reference_type = 'cash_movement' AND mm.reference_id = cm.id AND mm.amount > 0)
+                  OR (cm.account_payable_receivable_id IS NOT NULL AND mm.reference_type = 'financial_transaction' AND mm.reference_id IN
+                      (SELECT ft.id FROM financial_transaction ft WHERE ft.account_id = cm.account_payable_receivable_id)))
+                LIMIT 1) AS account_name
+       FROM cash_movement cm
+       LEFT JOIN terminal t ON t.id = cm.terminal_id
+       LEFT JOIN app_user u ON u.id = cm.employee_id
+       WHERE cm.store_id = $1 AND cm.type = 'withdrawal' AND cm.purchase_id IS NULL
+         AND (cm.created_at AT TIME ZONE $3)::date BETWEEN $2::date - 3 AND $2::date + 1
+       ORDER BY abs(extract(epoch FROM (cm.created_at AT TIME ZONE $3) - $2::date)), cm.created_at`,
+      [storeId, date, STORE_TIME_ZONE],
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      createdAt: r.created_at.toISOString(),
+      amount: Number(r.amount),
+      description: r.description,
+      terminalLabel: r.terminal_label,
+      employeeName: r.employee_name,
+      kind: r.kind,
+      accountName: r.account_name,
+    }));
+  }
+
+  /** Trava a retirada e descobre de qual conta a compra deve sair. */
+  private async lockWithdrawal(client: PoolClient, storeId: string, cashMovementId: string, totalValue: number) {
+    const { rows } = await client.query<{ id: string; amount: string; type: string; purchase_id: string | null; account_payable_receivable_id: string | null }>(
+      `SELECT id, amount, type, purchase_id, account_payable_receivable_id FROM cash_movement WHERE id = $1 AND store_id = $2 FOR UPDATE`,
+      [cashMovementId, storeId],
+    );
+    const cm = rows[0];
+    if (!cm || cm.type !== 'withdrawal') throw new BadRequestException('Retirada do caixa não encontrada.');
+    if (cm.purchase_id) throw new BadRequestException('Essa retirada já foi usada para pagar outra compra.');
+    const amount = Number(cm.amount);
+    if (amount + 0.009 < totalValue) {
+      throw new BadRequestException(
+        `A retirada (R$ ${amount.toFixed(2).replace('.', ',')}) é menor que a compra (R$ ${totalValue.toFixed(2).replace('.', ',')}). Confira os valores ou escolha a conta de onde saiu.`,
+      );
+    }
+    let accountId: string | null = null;
+    let expenseTxId: string | null = null;
+    if (cm.account_payable_receivable_id) {
+      // Virou despesa avulsa (saiu da gaveta): a compra sai da mesma gaveta.
+      const { rows: ft } = await client.query<{ id: string; money_account_id: string | null }>(
+        `SELECT id, money_account_id FROM financial_transaction WHERE account_id = $1 AND reversed_at IS NULL ORDER BY paid_at LIMIT 1`,
+        [cm.account_payable_receivable_id],
+      );
+      accountId = ft[0]?.money_account_id ?? null;
+      expenseTxId = ft[0]?.id ?? null;
+    } else {
+      // Foi para outra conta (cofre, dono...): a compra sai de lá.
+      const { rows: mm } = await client.query<{ account_id: string }>(
+        `SELECT account_id FROM money_movement WHERE reference_type = 'cash_movement' AND reference_id = $1 AND amount > 0 AND reversed_at IS NULL LIMIT 1`,
+        [cm.id],
+      );
+      accountId = mm[0]?.account_id ?? null;
+    }
+    if (!accountId) throw new BadRequestException('Não achei de qual conta saiu essa retirada. Escolha a conta à mão.');
+    return { id: cm.id, amount, accountId, expensePayableId: cm.account_payable_receivable_id, expenseTxId };
+  }
+
+  /**
+   * A compra assume a retirada: a despesa avulsa criada pela retirada diminui
+   * no valor da compra (some se for igual) e o dinheiro da gaveta não sai duas vezes.
+   */
+  private async absorbWithdrawal(
+    client: PoolClient,
+    w: { id: string; amount: number; expensePayableId: string | null; expenseTxId: string | null },
+    totalValue: number,
+    purchaseId: string,
+    purchasePayableId: string,
+  ) {
+    if (w.expensePayableId && w.expenseTxId) {
+      const rest = Math.round((w.amount - totalValue) * 100) / 100;
+      if (rest <= 0.009) {
+        await client.query(`UPDATE money_movement SET reversed_at = now() WHERE reference_type = 'financial_transaction' AND reference_id = $1 AND reversed_at IS NULL`, [
+          w.expenseTxId,
+        ]);
+        // A retirada passa a apontar para a conta da compra; a despesa avulsa é apagada.
+        await client.query(`UPDATE cash_movement SET account_payable_receivable_id = $2 WHERE id = $1`, [w.id, purchasePayableId]);
+        await client.query(`DELETE FROM financial_transaction WHERE id = $1`, [w.expenseTxId]);
+        await client.query(`DELETE FROM account_payable_receivable WHERE id = $1`, [w.expensePayableId]);
+      } else {
+        await client.query(`UPDATE money_movement SET amount = $2 WHERE reference_type = 'financial_transaction' AND reference_id = $1 AND reversed_at IS NULL`, [
+          w.expenseTxId,
+          -rest,
+        ]);
+        await client.query(`UPDATE financial_transaction SET amount = $2 WHERE id = $1`, [w.expenseTxId, rest]);
+        await client.query(`UPDATE account_payable_receivable SET amount = $2, paid_amount = $2 WHERE id = $1`, [w.expensePayableId, rest]);
+      }
+    }
+    await client.query(`UPDATE cash_movement SET purchase_id = $2 WHERE id = $1`, [w.id, purchaseId]);
+  }
+
+  /**
    * Shared by manual entry and OCR-confirmed entry: creates the purchase +
    * items, updates cost_last/cost_avg (weighted average, see
    * packages/domain-logic/src/stock.ts) and stock_qty_cached, records a
@@ -95,13 +208,17 @@ export class PurchasesService {
     try {
       await client.query('BEGIN');
 
+      const purchaseId = randomUUID();
+      const totalValue = dto.items.reduce((sum, item) => sum + item.quantity * item.unitCost, 0);
+
+      // Pago com uma retirada do caixa: o dinheiro sai da conta dela e a despesa avulsa some.
+      const withdrawal = dto.cashMovementId ? await this.lockWithdrawal(client, storeId, dto.cashMovementId, totalValue) : null;
+      if (withdrawal) dto = { ...dto, payNow: true, moneyAccountId: withdrawal.accountId, paymentMethod: dto.paymentMethod ?? 'dinheiro' };
+
       if (dto.payNow) {
         if (!dto.moneyAccountId) throw new BadRequestException('Informe de onde saiu o dinheiro (gaveta, cofre, banco ou dono).');
         await this.money.assertUsable(client, storeId, dto.moneyAccountId);
       }
-
-      const purchaseId = randomUUID();
-      const totalValue = dto.items.reduce((sum, item) => sum + item.quantity * item.unitCost, 0);
       const purchaseDate = dto.purchaseDate ?? new Date().toISOString().slice(0, 10);
 
       await client.query(
@@ -169,6 +286,7 @@ export class PurchasesService {
           description: `Compra ${supRows[0]?.name ?? ''}${dto.invoiceNumber ? ` · nota ${dto.invoiceNumber}` : ''}`.trim(),
           createdBy: userId,
         });
+        if (withdrawal) await this.absorbWithdrawal(client, withdrawal, totalValue, purchaseId, accountRows[0].id);
       } else {
         await client.query(
           `INSERT INTO account_payable_receivable (store_id, type, counterparty_type, counterparty_id, due_date, amount, status, origin_reference, dre_category)

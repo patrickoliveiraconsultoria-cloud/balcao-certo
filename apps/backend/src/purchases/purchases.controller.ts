@@ -45,6 +45,12 @@ export class PurchasesController {
     return this.importService.preview(file.originalname, file.buffer, user.storeId);
   }
 
+  @Get('cash-withdrawals')
+  cashWithdrawals(@CurrentUser() user: AuthenticatedUser, @Query('date') date?: string) {
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(date ?? '') ? date! : new Date().toISOString().slice(0, 10);
+    return this.purchases.cashWithdrawals(user.storeId, day);
+  }
+
   @Get(':id')
   findOne(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.purchases.findOne(user.storeId, id);

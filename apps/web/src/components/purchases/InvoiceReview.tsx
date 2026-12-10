@@ -1,10 +1,10 @@
 "use client";
 import { MoneyAccountSelect } from "@/components/money/MoneyAccountSelect";
 
-import type { ConfirmPurchaseResult, MoneyAccount, Product, PurchaseImportPreview, Supplier } from "@pata-beer/shared-types";
-import { AlertTriangle, Check, CheckCircle2, Circle, Trash2, X } from "lucide-react";
-import { useMemo, useState } from "react";
-import { createPurchase, createSupplier } from "@/lib/api";
+import type { CashWithdrawalOption, ConfirmPurchaseResult, MoneyAccount, Product, PurchaseImportPreview, Supplier } from "@pata-beer/shared-types";
+import { AlertTriangle, Check, CheckCircle2, Circle, Plus, Split, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { createProduct, createPurchase, createSupplier, listCashWithdrawals } from "@/lib/api";
 import { brl } from "@/lib/format";
 import { localISODate } from "@/lib/dates";
 
@@ -26,6 +26,17 @@ interface ReviewRow {
   doubt: string | null;
   checked: boolean;
   catalogUnitCost: number | null;
+  barcode: string | null;
+}
+
+/** Nome sugerido para cadastrar: a descrição da nota sem o texto de embalagem, com iniciais maiúsculas. */
+function suggestName(raw: string) {
+  const clean = raw
+    .replace(/\bC\/\s*\d+\s*[A-Za-z]*\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+  return clean.replace(/(^|\s)(\S)/g, (_, sp: string, c: string) => sp + c.toUpperCase());
 }
 
 type PayMode = "ato" | "prazo";
@@ -90,6 +101,7 @@ export function InvoiceReview({
   suppliers,
   moneyAccounts,
   onSupplierCreated,
+  onProductCreated,
   onMoneyAccountCreated,
   onDone,
   onCancel,
@@ -99,6 +111,7 @@ export function InvoiceReview({
   suppliers: Supplier[];
   moneyAccounts: MoneyAccount[];
   onSupplierCreated: (s: Supplier) => void;
+  onProductCreated: (p: Product) => void;
   onMoneyAccountCreated: () => void | Promise<void>;
   onDone: (result: ConfirmPurchaseResult) => void;
   onCancel: () => void;
@@ -123,8 +136,12 @@ export function InvoiceReview({
       doubt: doubtOf(r),
       checked: false,
       catalogUnitCost: r.catalogUnitCost ?? null,
+      barcode: r.barcode ?? null,
     })),
   );
+  const [creatingRow, setCreatingRow] = useState<number | null>(null);
+  const [withdrawals, setWithdrawals] = useState<CashWithdrawalOption[]>([]);
+  const [cashMovementId, setCashMovementId] = useState("");
   const guessed = guessPayment(preview.paymentHint);
   const [payMode, setPayMode] = useState<PayMode>(guessed.mode);
   const [method, setMethod] = useState(guessed.method);
@@ -139,10 +156,23 @@ export function InvoiceReview({
 
   const sum = rows.reduce((s, r) => s + r.noteQty * r.noteUnitCost, 0);
   const totalMismatch = preview.totalValue != null && preview.totalValue > 0 && Math.abs(sum - preview.totalValue) / preview.totalValue > 0.02;
+  const withdrawal = withdrawals.find((w) => w.id === cashMovementId);
   const account = moneyAccounts.find((a) => a.id === moneyAccountId);
-  const accountName = account?.name;
+  const accountName = withdrawal ? `retirada do caixa (${withdrawal.accountName ?? "gaveta"})` : account?.name;
   // Não bloqueia (o saldo pode estar desatualizado), mas avisa: a gaveta não pode ficar negativa de verdade.
-  const lowBalance = payMode === "ato" && account != null && account.balance < sum;
+  const lowBalance = payMode === "ato" && !withdrawal && account != null && account.balance < sum;
+  const withdrawalShort = !!withdrawal && withdrawal.amount + 0.009 < sum;
+
+  // Retiradas do caixa perto da data da nota: a compra pode ter sido paga com uma delas.
+  useEffect(() => {
+    let alive = true;
+    listCashWithdrawals(purchaseDate)
+      .then((list) => alive && setWithdrawals(list))
+      .catch(() => alive && setWithdrawals([]));
+    return () => {
+      alive = false;
+    };
+  }, [purchaseDate]);
 
   function updateRow(i: number, patch: Partial<ReviewRow>) {
     setRows((prev) => prev.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -152,6 +182,19 @@ export function InvoiceReview({
     const p = productByName.get(typed.trim().toLowerCase());
     // Escolher o produto à mão já é a conferência: some o "incerto".
     updateRow(i, p ? { productId: p.id, doubt: null, checked: true, catalogUnitCost: p.costLast || null } : { productId: "" });
+  }
+
+  /** Divide a linha: cria outra logo abaixo (outro sabor/variação) para repartir a quantidade. */
+  function splitRow(i: number) {
+    setRows((prev) => {
+      const r = prev[i];
+      const half = r.noteQty >= 2 ? Math.floor(r.noteQty / 2) : 0;
+      const copy: ReviewRow = { ...r, noteQty: half, productId: "", doubt: null, checked: false, catalogUnitCost: null, barcode: null };
+      const next = [...prev];
+      next[i] = { ...r, noteQty: r.noteQty - half };
+      next.splice(i + 1, 0, copy);
+      return next;
+    });
   }
 
   function changeMethod(m: string) {
@@ -188,8 +231,17 @@ export function InvoiceReview({
       label: !totalMismatch ? "Soma dos itens bate com o total da nota" : `Soma (${brl(sum)}) diferente do total da nota (${brl(preview.totalValue ?? 0)})`,
     },
     {
-      ok: payMode === "ato" ? !!moneyAccountId : !!dueDate,
-      label: payMode === "ato" ? (moneyAccountId ? `Pago no ato: sai de ${accountName}` : "Diga de onde saiu o dinheiro") : dueDate ? "Vencimento definido" : "Informe o vencimento",
+      ok: payMode === "ato" ? (cashMovementId ? !withdrawalShort : !!moneyAccountId) : !!dueDate,
+      label:
+        payMode === "ato"
+          ? withdrawalShort
+            ? "A retirada escolhida é menor que a compra"
+            : moneyAccountId || cashMovementId
+              ? `Pago no ato: sai de ${accountName}`
+              : "Diga de onde saiu o dinheiro"
+          : dueDate
+            ? "Vencimento definido"
+            : "Informe o vencimento",
     },
   ];
   const ready = checklist.every((c) => c.ok);
@@ -206,7 +258,8 @@ export function InvoiceReview({
         source: "ocr_photo",
         payNow: payMode === "ato",
         paymentMethod: method,
-        moneyAccountId: payMode === "ato" ? moneyAccountId : null,
+        moneyAccountId: payMode === "ato" && !cashMovementId ? moneyAccountId : null,
+        cashMovementId: payMode === "ato" && cashMovementId ? cashMovementId : null,
         dueDate: payMode === "prazo" ? dueDate : null,
         items: rows.map((r) => ({
           productId: r.productId,
@@ -306,9 +359,19 @@ export function InvoiceReview({
                   <li key={i} className="rounded-lg border p-3" style={{ borderLeft: `4px solid ${tone}` }}>
                     <div className="flex items-start justify-between gap-2">
                       <p className="text-sm font-medium">{r.rawDescription}</p>
-                      <button type="button" onClick={() => setRows((prev) => prev.filter((_, j) => j !== i))} className="btn-ghost btn-sm !px-1.5" aria-label={`Remover ${r.rawDescription}`}>
-                        <Trash2 size={14} aria-hidden />
-                      </button>
+                      <span className="flex shrink-0 gap-1">
+                        <button
+                          type="button"
+                          onClick={() => splitRow(i)}
+                          className="btn-ghost btn-sm !px-1.5 text-xs"
+                          title="Dividir em outro sabor/variação"
+                        >
+                          <Split size={14} aria-hidden /> Dividir
+                        </button>
+                        <button type="button" onClick={() => setRows((prev) => prev.filter((_, j) => j !== i))} className="btn-ghost btn-sm !px-1.5" aria-label={`Remover ${r.rawDescription}`}>
+                          <Trash2 size={14} aria-hidden />
+                        </button>
+                      </span>
                     </div>
                     <div className="mt-2 grid gap-2 sm:grid-cols-[2.2fr_0.8fr_1fr_0.8fr]">
                       <label className="block text-xs text-muted">
@@ -341,7 +404,14 @@ export function InvoiceReview({
                         Entra no estoque: <b className="text-zinc-900">+{qty(stockQty)} un a {brl(stockCost)}</b>
                         {r.catalogUnitCost ? <> · cadastro hoje {brl(r.catalogUnitCost)}</> : null} · total {brl(r.noteQty * r.noteUnitCost)}
                       </span>
-                      {!r.productId && <span className="font-medium" style={{ color: "var(--danger)" }}>Escolha o produto ou remova a linha</span>}
+                      {!r.productId && creatingRow !== i && (
+                        <span className="flex items-center gap-2 font-medium" style={{ color: "var(--danger)" }}>
+                          Escolha o produto ou
+                          <button type="button" onClick={() => setCreatingRow(i)} className="btn-secondary btn-sm">
+                            <Plus size={13} aria-hidden /> Cadastrar produto novo
+                          </button>
+                        </span>
+                      )}
                       {r.productId && r.doubt && (
                         <label className="flex items-center gap-1.5 font-medium" style={{ color: r.checked ? "var(--success)" : "var(--warning)" }}>
                           <input type="checkbox" checked={r.checked} onChange={(e) => updateRow(i, { checked: e.target.checked })} />
@@ -349,6 +419,18 @@ export function InvoiceReview({
                         </label>
                       )}
                     </div>
+                    {creatingRow === i && (
+                      <NewProductForm
+                        row={r}
+                        stockCost={stockCost}
+                        onCancel={() => setCreatingRow(null)}
+                        onCreated={(p) => {
+                          onProductCreated(p);
+                          updateRow(i, { productId: p.id, doubt: null, checked: true, catalogUnitCost: p.costLast || null });
+                          setCreatingRow(null);
+                        }}
+                      />
+                    )}
                   </li>
                 );
               })}
@@ -378,6 +460,43 @@ export function InvoiceReview({
                 </button>
               ))}
             </div>
+            {payMode === "ato" && withdrawals.length > 0 && (
+              <label className="block text-xs text-muted">
+                Foi paga com uma retirada do caixa (PDV)?
+                <select
+                  value={cashMovementId}
+                  onChange={(e) => {
+                    setCashMovementId(e.target.value);
+                    if (e.target.value) setMethod("dinheiro");
+                  }}
+                  className="mt-1 w-full rounded border px-3 py-2 text-sm text-zinc-900"
+                >
+                  <option value="">Não</option>
+                  {withdrawals.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {new Date(w.createdAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · {brl(w.amount)}
+                      {w.description ? ` · ${w.description}` : ""}
+                      {w.terminalLabel ? ` · ${w.terminalLabel}` : ""}
+                      {w.employeeName ? ` (${w.employeeName})` : ""}
+                    </option>
+                  ))}
+                </select>
+                {withdrawal && !withdrawalShort && (
+                  <span className="mt-1 block text-zinc-600">
+                    A compra fica ligada a essa retirada: o dinheiro sai {withdrawal.kind === "expense" ? "da gaveta" : `de ${withdrawal.accountName ?? "onde a retirada foi"}`} uma vez só
+                    {withdrawal.kind === "expense" && withdrawal.amount - sum > 0.009
+                      ? `, e a sobra de ${brl(withdrawal.amount - sum)} continua como despesa da retirada`
+                      : ""}
+                    .
+                  </span>
+                )}
+                {withdrawalShort && (
+                  <span className="mt-1 flex items-center gap-1 font-medium" style={{ color: "var(--warning)" }}>
+                    <AlertTriangle size={13} aria-hidden /> A retirada ({brl(withdrawal!.amount)}) é menor que a compra ({brl(sum)}).
+                  </span>
+                )}
+              </label>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block text-xs text-muted">
                 Forma de pagamento
@@ -389,7 +508,7 @@ export function InvoiceReview({
                   ))}
                 </select>
               </label>
-              {payMode === "ato" ? (
+              {payMode === "ato" && cashMovementId ? null : payMode === "ato" ? (
                 <label className="block text-xs text-muted">
                   Saiu de
                   <MoneyAccountSelect
@@ -464,5 +583,94 @@ export function InvoiceReview({
         </aside>
       </div>
     </section>
+  );
+}
+
+/** Cadastro rápido do produto que veio na nota e não existe no sistema. */
+function NewProductForm({
+  row,
+  stockCost,
+  onCreated,
+  onCancel,
+}: {
+  row: ReviewRow;
+  stockCost: number;
+  onCreated: (p: Product) => void;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState(() => suggestName(row.rawDescription));
+  const [price, setPrice] = useState("");
+  const [barcode, setBarcode] = useState(row.barcode ?? "");
+  const [noBarcode, setNoBarcode] = useState(!row.barcode);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save() {
+    const priceSale = Number(price.replace(",", "."));
+    if (!name.trim()) return setError("Informe o nome.");
+    if (!(priceSale > 0)) return setError("Informe o preço de venda.");
+    if (!noBarcode && !barcode.trim()) return setError("Informe o código de barras ou marque \"não tem\".");
+    setBusy(true);
+    setError(null);
+    try {
+      const p = await createProduct({
+        name: name.trim(),
+        unit: "un",
+        costLast: Math.max(Number(stockCost.toFixed(4)), 0.01),
+        priceSale,
+        stockMin: 0,
+        barcodes: noBarcode ? [] : [barcode.trim()],
+        noBarcode,
+      });
+      onCreated(p);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Não foi possível cadastrar o produto");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-3 space-y-2 rounded-lg border border-dashed p-3" style={{ background: "var(--surface-sunken)" }}>
+      <p className="text-xs font-medium text-zinc-700">
+        Cadastrar produto novo · custo da nota: {brl(stockCost)} por unidade (o resto você completa depois em Produtos)
+      </p>
+      <div className="grid gap-2 sm:grid-cols-[2fr_1fr_1.4fr]">
+        <label className="block text-xs text-muted">
+          Nome
+          <input value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full rounded border px-2 py-1.5 text-sm text-zinc-900" />
+        </label>
+        <label className="block text-xs text-muted">
+          Preço de venda
+          <input
+            inputMode="decimal"
+            value={price}
+            onChange={(e) => setPrice(e.target.value)}
+            placeholder="0,00"
+            className="mt-1 w-full rounded border px-2 py-1.5 text-sm tabular-nums text-zinc-900"
+          />
+        </label>
+        <label className="block text-xs text-muted">
+          Código de barras
+          <input
+            value={barcode}
+            onChange={(e) => setBarcode(e.target.value)}
+            disabled={noBarcode}
+            className="mt-1 w-full rounded border px-2 py-1.5 text-sm text-zinc-900 disabled:bg-zinc-100"
+          />
+          <span className="mt-1 flex items-center gap-1.5">
+            <input type="checkbox" checked={noBarcode} onChange={(e) => setNoBarcode(e.target.checked)} /> não tem código
+          </span>
+        </label>
+      </div>
+      {error && <p className="text-xs" style={{ color: "var(--danger)" }}>{error}</p>}
+      <div className="flex gap-2">
+        <button type="button" onClick={save} disabled={busy} className="btn-brand btn-sm">
+          {busy ? "Salvando..." : "Cadastrar e usar nesta linha"}
+        </button>
+        <button type="button" onClick={onCancel} className="btn-ghost btn-sm">
+          Cancelar
+        </button>
+      </div>
+    </div>
   );
 }

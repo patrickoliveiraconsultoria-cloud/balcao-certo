@@ -168,6 +168,7 @@ export default function PurchasesPage() {
           suppliers={suppliers}
           moneyAccounts={moneyAccounts}
           onSupplierCreated={(sup) => setSuppliers((prev) => [...prev, sup].sort((a, b) => a.name.localeCompare(b.name)))}
+          onProductCreated={(p) => setProducts((prev) => [...prev, p])}
           onMoneyAccountCreated={() => listMoneyAccounts().then(setMoneyAccounts).catch(() => {})}
           onCancel={() => setImportPreview(null)}
           onDone={async (result) => {
