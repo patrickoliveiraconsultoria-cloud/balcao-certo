@@ -89,11 +89,18 @@ export class ReportsService {
 
   /**
    * Conferência do acréscimo de cartão/Pix (ex.: "ACRESCIMO CIGARRO CARTAO/PIX"):
-   * toda venda com cigarro paga no cartão ou Pix deveria ter o item de
-   * acréscimo. Lista as que não têm (acréscimo esquecido) e as que têm sem
-   * precisar (pago só em dinheiro ou sem cigarro), por funcionário.
+   * cobrado POR MAÇO. Em toda venda paga no cartão ou Pix, a quantidade de
+   * acréscimo deveria ser igual à de maços de cigarro que cobram acréscimo.
+   * Por padrão: só a categoria de cigarro (não tabacaria), sem Eight, San
+   * Marino e soltos — dá para marcar/desmarcar cada produto na tela.
    */
-  async surchargeCheck(storeId: string, period: Period, surchargeProductId?: string, categoryIds?: string[]) {
+  async surchargeCheck(
+    storeId: string,
+    period: Period,
+    surchargeProductId?: string,
+    categoryIds?: string[],
+    excludedProductIds?: string[],
+  ) {
     const { from, to } = resolveRange(period);
     const { rows: candidates } = await this.pool.query<{ id: string; name: string; price_sale: string }>(
       `SELECT id, name, price_sale FROM product
@@ -107,14 +114,26 @@ export class ReportsService {
     );
     const surcharge = candidates.find((c) => c.id === surchargeProductId) ?? candidates[0] ?? null;
     const selectedCategoryIds =
-      categoryIds && categoryIds.length > 0 ? categoryIds : categories.filter((c) => /cigar|tabac/i.test(c.name)).map((c) => c.id);
+      categoryIds && categoryIds.length > 0 ? categoryIds : categories.filter((c) => /^cigar/i.test(c.name.trim())).map((c) => c.id);
+
+    const { rows: products } = await this.pool.query<{ id: string; name: string }>(
+      `SELECT id, name FROM product
+       WHERE store_id = $1 AND deleted_at IS NULL AND NOT pdv_hidden AND category_id = ANY($2::uuid[]) AND id <> COALESCE($3::uuid, '00000000-0000-0000-0000-000000000000')
+       ORDER BY name`,
+      [storeId, selectedCategoryIds, surcharge?.id ?? null],
+    );
+    const excluded = new Set(
+      excludedProductIds ?? products.filter((p) => /eight|san\s*marino|solto/i.test(p.name)).map((p) => p.id),
+    );
+    const counted = products.filter((p) => !excluded.has(p.id)).map((p) => p.id);
     const base = {
       surchargeProduct: surcharge ? { id: surcharge.id, name: surcharge.name, price: Number(surcharge.price_sale) } : null,
       surchargeCandidates: candidates.map((c) => ({ id: c.id, name: c.name })),
       categories,
       selectedCategoryIds,
+      products: products.map((p) => ({ id: p.id, name: p.name, counted: !excluded.has(p.id) })),
     };
-    if (!surcharge || selectedCategoryIds.length === 0) {
+    if (!surcharge || counted.length === 0) {
       return { ...base, totals: null, byEmployee: [], missing: [], unexpected: [] };
     }
 
@@ -132,8 +151,8 @@ export class ReportsService {
     }>(
       `WITH items AS (
          SELECT s.id, s.closed_at, s.employee_id, s.terminal_id,
-                COALESCE(sum(si.quantity) FILTER (WHERE p.category_id = ANY($4::uuid[]) AND p.id <> $5), 0) AS cig_qty,
-                string_agg(DISTINCT p.name, ', ') FILTER (WHERE p.category_id = ANY($4::uuid[]) AND p.id <> $5) AS cig_names,
+                COALESCE(sum(si.quantity) FILTER (WHERE si.product_id = ANY($4::uuid[])), 0) AS cig_qty,
+                string_agg(DISTINCT p.name, ', ') FILTER (WHERE si.product_id = ANY($4::uuid[])) AS cig_names,
                 COALESCE(sum(si.quantity) FILTER (WHERE si.product_id = $5), 0) AS sur_qty,
                 sum(si.total) AS total
          FROM sale s JOIN sale_item si ON si.sale_id = s.id JOIN product p ON p.id = si.product_id
@@ -150,40 +169,46 @@ export class ReportsService {
        WHERE i.cig_qty > 0 OR i.sur_qty > 0
        GROUP BY i.id, i.closed_at, i.cig_qty, i.cig_names, i.sur_qty, i.total, u.name, t.label
        ORDER BY i.closed_at DESC`,
-      [storeId, from, to, selectedCategoryIds, surcharge.id],
+      [storeId, from, to, counted, surcharge.id],
     );
 
+    const n = (v: string) => Number(v);
     const toRow = (r: (typeof rows)[number]) => ({
       saleId: r.id,
       closedAt: r.closed_at.toISOString(),
       employeeName: r.employee ?? 'Sem funcionário',
       terminalLabel: r.terminal,
-      cigaretteQty: Number(r.cig_qty),
+      cigaretteQty: n(r.cig_qty),
       cigaretteNames: r.cig_names,
-      surchargeQty: Number(r.sur_qty),
-      total: Number(r.total),
+      surchargeQty: n(r.sur_qty),
+      missingQty: r.electronic ? Math.max(n(r.cig_qty) - n(r.sur_qty), 0) : 0,
+      total: n(r.total),
       methods: (r.methods ?? '').split(',').filter(Boolean),
     });
-    const expected = rows.filter((r) => r.electronic && Number(r.cig_qty) > 0);
-    const missing = expected.filter((r) => Number(r.sur_qty) <= 0).map(toRow);
-    const unexpected = rows.filter((r) => Number(r.sur_qty) > 0 && (!r.electronic || Number(r.cig_qty) <= 0)).map(toRow);
+    const expected = rows.filter((r) => r.electronic && n(r.cig_qty) > 0);
+    const missing = expected.filter((r) => n(r.sur_qty) < n(r.cig_qty)).map(toRow);
+    // Acréscimo a mais: pago só em dinheiro/fiado, ou mais acréscimos do que maços.
+    const unexpected = rows.filter((r) => n(r.sur_qty) > 0 && (!r.electronic || n(r.sur_qty) > n(r.cig_qty))).map(toRow);
 
+    const expectedPacks = expected.reduce((t, r) => t + n(r.cig_qty), 0);
+    const missingPacks = missing.reduce((t, r) => t + r.missingQty, 0);
     const byEmp = new Map<string, { employeeName: string; expected: number; missing: number }>();
     for (const r of expected) {
       const k = r.employee ?? 'Sem funcionário';
       const e = byEmp.get(k) ?? { employeeName: k, expected: 0, missing: 0 };
-      e.expected++;
-      if (Number(r.sur_qty) <= 0) e.missing++;
+      e.expected += n(r.cig_qty);
+      e.missing += Math.max(n(r.cig_qty) - n(r.sur_qty), 0);
       byEmp.set(k, e);
     }
 
     return {
       ...base,
       totals: {
-        expectedSales: expected.length,
-        chargedSales: expected.length - missing.length,
+        expectedPacks,
+        chargedPacks: expectedPacks - missingPacks,
+        missingPacks,
         missingSales: missing.length,
-        missingValue: Math.round(missing.length * Number(surcharge.price_sale) * 100) / 100,
+        missingValue: Math.round(missingPacks * Number(surcharge.price_sale) * 100) / 100,
         unexpectedSales: unexpected.length,
       },
       byEmployee: [...byEmp.values()].sort((a, b) => b.missing - a.missing),

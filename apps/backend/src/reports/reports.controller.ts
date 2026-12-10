@@ -41,10 +41,18 @@ export class ReportsController {
     @Query('to') to?: string,
     @Query('productId') productId?: string,
     @Query('categoryIds') categoryIds?: string,
+    @Query('excluded') excluded?: string,
   ) {
     const uuid = /^[0-9a-f-]{36}$/i;
-    const cats = (categoryIds ?? '').split(',').filter((c) => uuid.test(c));
-    return this.reports.surchargeCheck(user.storeId, { from, to }, productId && uuid.test(productId) ? productId : undefined, cats);
+    const ids = (v?: string) => (v ?? '').split(',').filter((c) => uuid.test(c));
+    return this.reports.surchargeCheck(
+      user.storeId,
+      { from, to },
+      productId && uuid.test(productId) ? productId : undefined,
+      ids(categoryIds),
+      // "excluded" ausente = usa o padrão (Eight, San Marino, soltos); vazio = nenhum excluído.
+      excluded === undefined ? undefined : ids(excluded),
+    );
   }
 
   @Get('payment-methods')

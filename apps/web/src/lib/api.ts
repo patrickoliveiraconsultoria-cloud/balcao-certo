@@ -836,6 +836,7 @@ export interface SurchargeSaleRow {
   cigaretteQty: number;
   cigaretteNames: string | null;
   surchargeQty: number;
+  missingQty: number;
   total: number;
   methods: string[];
 }
@@ -845,9 +846,11 @@ export interface SurchargeCheck {
   surchargeCandidates: { id: string; name: string }[];
   categories: { id: string; name: string }[];
   selectedCategoryIds: string[];
+  products: { id: string; name: string; counted: boolean }[];
   totals: {
-    expectedSales: number;
-    chargedSales: number;
+    expectedPacks: number;
+    chargedPacks: number;
+    missingPacks: number;
     missingSales: number;
     missingValue: number;
     unexpectedSales: number;
@@ -857,10 +860,17 @@ export interface SurchargeCheck {
   unexpected: SurchargeSaleRow[];
 }
 
-export function getSurchargeCheck(params: { from: string; to: string; productId?: string; categoryIds?: string[] }): Promise<SurchargeCheck> {
+export function getSurchargeCheck(params: {
+  from: string;
+  to: string;
+  productId?: string;
+  categoryIds?: string[];
+  excluded?: string[];
+}): Promise<SurchargeCheck> {
   const qs = new URLSearchParams({ from: params.from, to: params.to });
   if (params.productId) qs.set("productId", params.productId);
   if (params.categoryIds?.length) qs.set("categoryIds", params.categoryIds.join(","));
+  if (params.excluded) qs.set("excluded", params.excluded.join(","));
   return authedFetch(`/reports/surcharge-check?${qs.toString()}`);
 }
 
