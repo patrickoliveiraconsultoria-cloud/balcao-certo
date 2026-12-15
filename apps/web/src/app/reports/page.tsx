@@ -127,40 +127,33 @@ export default function ReportsPage() {
   useEffect(() => {
     const period = { from, to };
     setLoading(true);
+    // Cada quadro carrega sozinho: se um falhar, os outros (ex.: histórico de
+    // fechamento) continuam aparecendo — antes um erro em qualquer um zerava todos.
+    const failed: string[] = [];
+    const load = <T,>(label: string, p: Promise<T>, set: (v: T) => void) =>
+      p.then(set).catch(() => {
+        failed.push(label);
+      });
     Promise.all([
-      getSalesSummaryReport(period),
-      getSalesByEmployee(period),
-      getSalesByHour(period),
-      getSalesByWeekday(period),
-      getAbcCurve(period),
-      getPaymentMethodsReport(period),
-      getAcquirerFees(period),
-      getSupplierPayments({ ...period, supplierId: supplierFilter || undefined }),
-      getCashClosingHistory(period),
-      getSalesByCategory(period),
-      getTurnoverMargin(period),
-      getByChartOfAccount(period),
-      getPurchasesBySupplier(period),
-    ])
-      .then(([s, emp, hour, weekday, abc, methods, fees, payments, closings, categories, turnover, chartAccounts, purchases]) => {
-        setSummary(s);
-        setByEmployee(emp);
-        setByHour(hour);
-        setByWeekday(weekday);
-        setAbcCurve(abc);
+      load("resumo de vendas", getSalesSummaryReport(period), setSummary),
+      load("vendas por funcionário", getSalesByEmployee(period), setByEmployee),
+      load("vendas por hora", getSalesByHour(period), setByHour),
+      load("vendas por dia da semana", getSalesByWeekday(period), setByWeekday),
+      load("curva ABC", getAbcCurve(period), setAbcCurve),
+      load("formas de pagamento", getPaymentMethodsReport(period), (methods) => {
         const methodTotals = new Map<string, number>();
         for (const m of methods) methodTotals.set(m.method, (methodTotals.get(m.method) ?? 0) + m.total);
         setPaymentMethods(Array.from(methodTotals, ([method, total]) => ({ method, total })));
-        setAcquirerFees(fees);
-        setSupplierPayments(payments);
-        setCashClosings(closings);
-        setSalesByCategory(categories);
-        setTurnoverMargin(turnover);
-        setByChartOfAccount(chartAccounts);
-        setPurchasesBySupplier(purchases);
-        setError(null);
-      })
-      .catch((err) => setError(err instanceof Error ? err.message : "Erro ao carregar relatórios"))
+      }),
+      load("taxas das maquininhas", getAcquirerFees(period), setAcquirerFees),
+      load("pagamentos a fornecedores", getSupplierPayments({ ...period, supplierId: supplierFilter || undefined }), setSupplierPayments),
+      load("fechamentos de caixa", getCashClosingHistory(period), setCashClosings),
+      load("vendas por categoria", getSalesByCategory(period), setSalesByCategory),
+      load("giro e margem", getTurnoverMargin(period), setTurnoverMargin),
+      load("plano de contas", getByChartOfAccount(period), setByChartOfAccount),
+      load("compras por fornecedor", getPurchasesBySupplier(period), setPurchasesBySupplier),
+    ])
+      .then(() => setError(failed.length ? `Não carregou: ${failed.join(", ")}. Os outros quadros estão certos.` : null))
       .finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [from, to, supplierFilter, reloadKey]);
