@@ -67,7 +67,24 @@ export function SaleScreen({ session }: { session: UserSession }) {
 
   useEffect(() => {
     inputRef.current?.focus();
-    invoke<Product[]>("list_quick_products").then(setQuickProducts);
+  }, []);
+
+  // Botões rápidos: recarrega a cada 20 s e ao voltar para a janela — antes
+  // carregavam só ao abrir a tela e, com o caixa aberto o dia todo, um preço
+  // alterado no painel continuava o antigo no botão.
+  useEffect(() => {
+    const load = () => {
+      invoke<Product[]>("list_quick_products")
+        .then(setQuickProducts)
+        .catch(() => undefined);
+    };
+    load();
+    const timer = window.setInterval(load, 20_000);
+    window.addEventListener("focus", load);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", load);
+    };
   }, []);
 
   // Arredonda para centavos: soma de decimais no computador dá coisas como

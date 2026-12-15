@@ -1,11 +1,11 @@
 {
-  "version": "1.0.11",
-  "notes": "Troco aparece na tela ao fechar comanda em dinheiro; login ignora maiúsculas e espaços no usuário; manual de Ajuda com fotos das telas",
-  "pub_date": "2026-12-08T18:38:40.899Z",
+  "version": "1.0.12",
+  "notes": "Botões rápidos da tela de venda atualizam o preço sozinhos (a cada 20 s e ao voltar para a janela) — preço alterado no painel não fica mais o antigo no botão",
+  "pub_date": "2026-12-15T13:02:48.909Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSOFR1TWFjK1k2OEZNYVIzVjV0YjJkMHoxUVJXYnV1QWtFRVJjM1hnUHZHejd6bHlrRDNaanJNTW5QbGZmV0prNkxaNVBhbjFiZE00RWFtYy9zVm0xWWJzTnpZa1UrMFFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NzU1MTE5CWZpbGU6QmFsY2FvIENlcnRvIFBEVl8xLjAuMTFfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjEuMC4xMQpNUElaMWZNM282R3grRWFxanFNdkRDaCtJaUxxbDZvWHZEeTZuRGVFeGxqT2lKbzYxSVpGNnZkUTR1a2VmMVJ0K2IvejNZdzZEMGJ6VzhGK0dTSFhEQT09Cg==",
-      "url": "https://balcao-certo-web-two.vercel.app/pdv/Balcao-Certo-PDV_1.0.11_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSOFR1TWFjK1k2OEwrdnNVUkdncjdjL056YVRzV3JPZXFPWHpqRzFPQWdXa1Y0V3E2dkJiU2ZYZnJBL1dLZno4M0RyRFhyZWFTcENiYmZMaW9WUWhTK2MyWEZ5MWdlRHdFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MzM5NzY3CWZpbGU6QmFsY2FvIENlcnRvIFBEVl8xLjAuMTJfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjEuMC4xMgpEL1RNK1pTYXl0c2dxT2tqd3FCMkxSbEVZOTFFQXcyREdYM1Q2Rk9leGRXK2RQU0g4YUl1Zmo0SEpvTmNWajNYbGRqbE1ielI2M08zS3dlUk9UanBBUT09Cg==",
+      "url": "https://balcao-certo-web-two.vercel.app/pdv/Balcao-Certo-PDV_1.0.12_x64-setup.exe"
     }
   }
 }
