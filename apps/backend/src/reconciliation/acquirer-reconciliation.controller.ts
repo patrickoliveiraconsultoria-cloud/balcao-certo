@@ -5,6 +5,7 @@ import {
   Get,
   Param,
   Post,
+  Query,
   UnprocessableEntityException,
   UploadedFile,
   UseGuards,
@@ -25,6 +26,13 @@ export class AcquirerReconciliationController {
   @Get('imports')
   listImports(@CurrentUser() user: AuthenticatedUser) {
     return this.reconciliation.listImports(user.storeId);
+  }
+
+  @Get('report')
+  report(@CurrentUser() user: AuthenticatedUser, @Query('from') from?: string, @Query('to') to?: string) {
+    const day = /^\d{4}-\d{2}-\d{2}$/;
+    if (!from || !to || !day.test(from) || !day.test(to)) throw new BadRequestException('Informe o período (de/até).');
+    return this.reconciliation.errorReport(user.storeId, from, to);
   }
 
   @Get('imports/:id')

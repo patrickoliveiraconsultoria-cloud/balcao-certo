@@ -417,6 +417,243 @@ export class AcquirerReconciliationService {
     return toLineDto(await this.loadLine(this.pool, storeId, lineId));
   }
 
+  /**
+   * Relatório da conciliação para conversar com a equipe: onde estão os erros
+   * entre o caixa e a maquininha, por tipo e por funcionário, e o fechamento
+   * do turno (sobra/falta de dinheiro) que ajuda a explicar cada um:
+   * - forma errada: passou na máquina como cartão/Pix e no caixa foi outra forma;
+   * - só na máquina: passou na máquina e não tem venda no caixa;
+   * - só no caixa: lançado como cartão/Pix no caixa e não está na máquina —
+   *   se o turno teve sobra de dinheiro desse tamanho, provavelmente foi pago em dinheiro.
+   * Considera só os dias que têm extrato da maquininha importado.
+   */
+  async errorReport(storeId: string, from: string, to: string) {
+    const { rows: lines } = await this.pool.query<{
+      id: string;
+      sale_date: Date;
+      sale_time: string | null;
+      payment_type: string;
+      card_brand: string | null;
+      gross_amount: string;
+      status: string;
+      resolution_note: string | null;
+      sp_method: string | null;
+      sp_brand: string | null;
+      sp_amount: string | null;
+      sale_id: string | null;
+      closed_at: Date | null;
+      terminal_id: string | null;
+      employee: string | null;
+      manual: boolean;
+    }>(
+      `SELECT l.id, l.sale_date, l.sale_time, l.payment_type, l.card_brand, l.gross_amount, l.status, l.resolution_note,
+              sp.method AS sp_method, sp.card_brand AS sp_brand, COALESCE(sp.gross_amount, sp.amount) AS sp_amount,
+              s.id AS sale_id, s.closed_at, s.terminal_id, u.name AS employee, (l.resolved_at IS NOT NULL) AS manual
+       FROM acquirer_settlement_line l
+       JOIN acquirer_settlement_import i ON i.id = l.import_id
+       LEFT JOIN sale_payment sp ON sp.id = l.matched_sale_payment_id
+       LEFT JOIN sale s ON s.id = sp.sale_id
+       LEFT JOIN app_user u ON u.id = s.employee_id
+       WHERE i.store_id = $1 AND l.sale_date BETWEEN $2::date AND $3::date
+       ORDER BY l.sale_date, l.sale_time`,
+      [storeId, from, to],
+    );
+    const days = [...new Set(lines.map((l) => l.sale_date.toISOString().slice(0, 10)))];
+
+    const { rows: systemOnly } = await this.pool.query<SalePaymentRow & { terminal_id: string }>(
+      `${SALE_PAYMENT_SELECT.replace('SELECT sp.id AS sale_payment_id', 'SELECT s.terminal_id, sp.id AS sale_payment_id')}
+       WHERE s.store_id = $1 AND s.status = 'closed' AND sp.method = ANY($2::text[]) AND sp.reconciled_at IS NULL
+         AND (s.closed_at AT TIME ZONE '${STORE_TIME_ZONE}')::date = ANY($3::date[])
+       ORDER BY s.closed_at`,
+      [storeId, CARD_METHODS, days],
+    );
+
+    // Fechamentos dos dias (±1, turno da noite passa da meia-noite) com a diferença do dinheiro.
+    const { rows: closings } = await this.pool.query<{
+      id: string;
+      terminal_id: string;
+      terminal: string;
+      employee: string | null;
+      period_start: Date;
+      period_end: Date;
+      cash_diff: string | null;
+    }>(
+      `SELECT c.id, c.terminal_id, t.label AS terminal, u.name AS employee, c.period_start, c.period_end,
+              (SELECT l.difference FROM cash_closing_line l WHERE l.cash_closing_id = c.id AND l.method = 'cash' AND l.card_brand IS NULL LIMIT 1) AS cash_diff
+       FROM cash_closing c
+       JOIN terminal t ON t.id = c.terminal_id
+       LEFT JOIN app_user u ON u.id = c.employee_id
+       WHERE c.store_id = $1 AND (c.period_end AT TIME ZONE '${STORE_TIME_ZONE}')::date BETWEEN $2::date AND $3::date + 1
+       ORDER BY c.period_end`,
+      [storeId, from, to],
+    );
+    const closingAt = (at: Date | null, terminalId: string | null) => {
+      if (!at) return null;
+      const c =
+        closings.find((c) => (!terminalId || c.terminal_id === terminalId) && c.period_start < at && at <= c.period_end) ?? null;
+      return c;
+    };
+    // "11h35" da maquininha + data → instante no fuso da loja (aprox., só para achar o turno).
+    const lineInstant = (date: Date, time: string | null) => {
+      const m = /(\d{1,2})\D+(\d{2})/.exec(time ?? '');
+      const d = date.toISOString().slice(0, 10);
+      return new Date(`${d}T${m ? `${m[1].padStart(2, '0')}:${m[2]}` : '12:00'}:00-03:00`);
+    };
+
+    type Kind = 'wrong_method' | 'wrong_brand' | 'wrong_amount' | 'machine_only' | 'machine_pending' | 'system_only';
+    const issues: {
+      kind: Kind;
+      date: string;
+      time: string | null;
+      amount: number;
+      machineMethod: string | null;
+      machineBrand: string | null;
+      systemMethod: string | null;
+      systemBrand: string | null;
+      systemAmount: number | null;
+      employeeName: string;
+      saleId: string | null;
+      itemsLabel: string | null;
+      note: string | null;
+      closingId: string | null;
+    }[] = [];
+    let ok = 0;
+    for (const l of lines) {
+      const date = l.sale_date.toISOString().slice(0, 10);
+      const base = {
+        date,
+        time: l.sale_time,
+        amount: Number(l.gross_amount),
+        machineMethod: l.payment_type,
+        machineBrand: l.card_brand,
+        systemMethod: l.sp_method,
+        systemBrand: l.sp_brand,
+        systemAmount: l.sp_amount != null ? Number(l.sp_amount) : null,
+        saleId: l.sale_id,
+        itemsLabel: null,
+        note: l.resolution_note,
+      };
+      if (l.status === 'unmatched' || l.status === 'resolved') {
+        const c = closingAt(lineInstant(l.sale_date, l.sale_time), null);
+        issues.push({
+          ...base,
+          kind: l.status === 'resolved' ? 'machine_only' : 'machine_pending',
+          employeeName: c?.employee ? `turno de ${c.employee}` : '—',
+          closingId: c?.id ?? null,
+        });
+        continue;
+      }
+      const brandDiff = !!l.card_brand && !!l.sp_brand && l.card_brand.toLowerCase() !== l.sp_brand.toLowerCase();
+      const kind: Kind | null =
+        l.sp_method !== l.payment_type
+          ? 'wrong_method'
+          : Math.abs(Number(l.sp_amount) - Number(l.gross_amount)) >= 0.01
+            ? 'wrong_amount'
+            : brandDiff
+              ? 'wrong_brand'
+              : null;
+      if (!kind) {
+        ok++;
+        continue;
+      }
+      issues.push({ ...base, kind, employeeName: l.employee ?? 'Sem funcionário', closingId: closingAt(l.closed_at, l.terminal_id)?.id ?? null });
+    }
+    for (const r of systemOnly) {
+      const local = new Date(r.closed_at.getTime() - 3 * 3600_000).toISOString();
+      issues.push({
+        kind: 'system_only',
+        date: local.slice(0, 10),
+        time: local.slice(11, 16).replace(':', 'h'),
+        amount: Number(r.amount),
+        machineMethod: null,
+        machineBrand: null,
+        systemMethod: r.method,
+        systemBrand: r.card_brand,
+        systemAmount: Number(r.amount),
+        employeeName: r.employee_name ?? 'Sem funcionário',
+        saleId: r.sale_id,
+        itemsLabel: r.items_label,
+        note: null,
+        closingId: closingAt(r.closed_at, r.terminal_id)?.id ?? null,
+      });
+    }
+
+    // Por turno: o que a sobra/falta do dinheiro deveria mostrar se os erros foram em dinheiro.
+    const shifts = closings
+      .map((c) => {
+        const mine = issues.filter((i) => i.closingId === c.id);
+        // Lançado cartão/Pix e não está na máquina → se pagou em dinheiro, sobra na gaveta.
+        const systemOnlyAmount = mine.filter((i) => i.kind === 'system_only').reduce((t, i) => t + i.amount, 0);
+        // Passou cartão/Pix na máquina mas o caixa marcou dinheiro → falta na gaveta.
+        const cardMarkedCash = mine
+          .filter((i) => i.kind === 'wrong_method' && i.systemMethod === 'cash')
+          .reduce((t, i) => t + (i.systemAmount ?? i.amount), 0);
+        const cashDifference = c.cash_diff != null ? Number(c.cash_diff) : null;
+        const expectedFromErrors = round2(systemOnlyAmount - cardMarkedCash);
+        return {
+          closingId: c.id,
+          closedAt: c.period_end.toISOString(),
+          terminalLabel: c.terminal,
+          employeeName: c.employee ?? 'Sem funcionário',
+          cashDifference,
+          systemOnlyAmount: round2(systemOnlyAmount),
+          cardMarkedCash: round2(cardMarkedCash),
+          expectedFromErrors,
+          unexplained: cashDifference != null ? round2(cashDifference - expectedFromErrors) : null,
+          issueCount: mine.length,
+        };
+      })
+      .filter((s) => s.issueCount > 0 || Math.abs(s.cashDifference ?? 0) >= 0.01);
+
+    const shiftById = new Map(shifts.map((s) => [s.closingId, s]));
+    const issuesOut = issues.map((i) => {
+      const sh = i.closingId ? shiftById.get(i.closingId) : undefined;
+      // Só no caixa + turno com sobra de dinheiro que cobre o valor → provavelmente recebido em dinheiro.
+      // (descontando o cartão que foi marcado como dinheiro, que faz faltar na gaveta).
+      const likelyCash =
+        i.kind === 'system_only' && !!sh && sh.cashDifference != null && sh.cashDifference + sh.cardMarkedCash >= i.amount - 0.01;
+      return {
+        ...i,
+        shift: sh ? { closedAt: sh.closedAt, employeeName: sh.employeeName, terminalLabel: sh.terminalLabel, cashDifference: sh.cashDifference } : null,
+        likelyCash,
+      };
+    });
+
+    const count = (k: Kind) => issuesOut.filter((i) => i.kind === k).length;
+    const sum = (k: Kind) => round2(issuesOut.filter((i) => i.kind === k).reduce((t, i) => t + i.amount, 0));
+    const byEmp = new Map<string, Record<Kind, number> & { employeeName: string }>();
+    for (const i of issuesOut) {
+      const e =
+        byEmp.get(i.employeeName) ??
+        { employeeName: i.employeeName, wrong_method: 0, wrong_brand: 0, wrong_amount: 0, machine_only: 0, machine_pending: 0, system_only: 0 };
+      e[i.kind]++;
+      byEmp.set(i.employeeName, e);
+    }
+
+    return {
+      days,
+      totals: {
+        machineLines: lines.length,
+        ok,
+        wrongMethod: count('wrong_method'),
+        wrongBrand: count('wrong_brand'),
+        wrongAmount: count('wrong_amount'),
+        machineOnly: count('machine_only') + count('machine_pending'),
+        machineOnlyAmount: round2(sum('machine_only') + sum('machine_pending')),
+        machinePending: count('machine_pending'),
+        systemOnly: count('system_only'),
+        systemOnlyAmount: sum('system_only'),
+        systemOnlyLikelyCash: issuesOut.filter((i) => i.likelyCash).length,
+      },
+      byEmployee: [...byEmp.values()].sort(
+        (a, b) =>
+          b.wrong_method + b.wrong_amount + b.system_only + b.machine_only - (a.wrong_method + a.wrong_amount + a.system_only + a.machine_only),
+      ),
+      shifts,
+      issues: issuesOut,
+    };
+  }
+
   /** Volta a linha para "não encontrada" (ligou à venda errada, por exemplo). */
   async undo(storeId: string, lineId: string, userId?: string): Promise<AcquirerSettlementLine> {
     const client = await this.pool.connect();

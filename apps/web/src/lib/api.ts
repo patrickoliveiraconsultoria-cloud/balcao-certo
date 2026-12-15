@@ -574,6 +574,63 @@ export interface AcquirerImportHistoryItem {
   matchedCount: number;
 }
 
+export type ReconIssueKind = "wrong_method" | "wrong_brand" | "wrong_amount" | "machine_only" | "machine_pending" | "system_only";
+
+export interface ReconIssue {
+  kind: ReconIssueKind;
+  date: string;
+  time: string | null;
+  amount: number;
+  machineMethod: string | null;
+  machineBrand: string | null;
+  systemMethod: string | null;
+  systemBrand: string | null;
+  systemAmount: number | null;
+  employeeName: string;
+  saleId: string | null;
+  itemsLabel: string | null;
+  note: string | null;
+  likelyCash: boolean;
+  shift: { closedAt: string; employeeName: string; terminalLabel: string; cashDifference: number | null } | null;
+}
+
+export interface ReconShift {
+  closingId: string;
+  closedAt: string;
+  terminalLabel: string;
+  employeeName: string;
+  cashDifference: number | null;
+  systemOnlyAmount: number;
+  cardMarkedCash: number;
+  expectedFromErrors: number;
+  unexplained: number | null;
+  issueCount: number;
+}
+
+export interface ReconErrorReport {
+  days: string[];
+  totals: {
+    machineLines: number;
+    ok: number;
+    wrongMethod: number;
+    wrongBrand: number;
+    wrongAmount: number;
+    machineOnly: number;
+    machineOnlyAmount: number;
+    machinePending: number;
+    systemOnly: number;
+    systemOnlyAmount: number;
+    systemOnlyLikelyCash: number;
+  };
+  byEmployee: ({ employeeName: string } & Record<ReconIssueKind, number>)[];
+  shifts: ReconShift[];
+  issues: ReconIssue[];
+}
+
+export function getReconErrorReport(from: string, to: string): Promise<ReconErrorReport> {
+  return authedFetch(`/acquirer-reconciliation/report?from=${from}&to=${to}`);
+}
+
 export function listAcquirerImports(): Promise<AcquirerImportHistoryItem[]> {
   return authedFetch("/acquirer-reconciliation/imports");
 }
