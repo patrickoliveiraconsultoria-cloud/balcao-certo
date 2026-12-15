@@ -7,6 +7,7 @@ import { AlertCircle, CheckCircle2, HelpCircle, Trash2, Upload } from "lucide-re
 import { useEffect, useRef, useState } from "react";
 import {
   classifyBankLine,
+  createChartOfAccount,
   deleteBankRule,
   formatDateOnly,
   getBankImport,
@@ -19,11 +20,14 @@ import {
 } from "@/lib/api";
 
 const TRANSFER = "__transfer";
+const NEW_CHART = "__new";
 const OUT_GROUPS: [string, string][] = [
-  ["fixed_expense", "Despesa fixa (aluguel, luz, internet...)"],
-  ["variable_expense", "Despesa variável"],
   ["cogs", "Mercadoria / fornecedor"],
-  ["acquirer_fee", "Taxas"],
+  ["fixed_expense", "Despesa fixa (aluguel, luz, salários...)"],
+  ["variable_expense", "Despesa variável (freelancer, limpeza, descartáveis...)"],
+  ["sales_tax", "Impostos sobre vendas"],
+  ["nonrecurring_expense", "Não recorrente (advogado, multa...)"],
+  ["acquirer_fee", "Taxas de cartão"],
   ["owner_draw", "Pró-labore / gasto pessoal do dono"],
   ["loan_payment", "Empréstimo"],
 ];
@@ -212,7 +216,7 @@ export function BankReconciliationSection() {
               </ul>
               <div className="space-y-2">
                 {toLaunch.map((l) => (
-                  <PendingLine key={l.id} line={l} charts={charts} onDone={() => refresh()} />
+                  <PendingLine key={l.id} line={l} charts={charts} onDone={() => refresh()} onChartCreated={(c) => setCharts((prev) => [...prev, c])} />
                 ))}
               </div>
             </motion.div>
@@ -234,7 +238,7 @@ export function BankReconciliationSection() {
               {showSales && (
                 <div className="space-y-2">
                   {pendingSales.map((l) => (
-                    <PendingLine key={l.id} line={l} charts={charts} onDone={() => refresh()} />
+                    <PendingLine key={l.id} line={l} charts={charts} onDone={() => refresh()} onChartCreated={(c) => setCharts((prev) => [...prev, c])} />
                   ))}
                 </div>
               )}
@@ -410,7 +414,19 @@ export function BankReconciliationSection() {
   );
 }
 
-function PendingLine({ line, charts, onDone }: { line: BankStatementLine; charts: ChartOfAccount[]; onDone: () => Promise<void> }) {
+function PendingLine({
+  line,
+  charts,
+  onDone,
+  onChartCreated,
+}: {
+  line: BankStatementLine;
+  charts: ChartOfAccount[];
+  onDone: () => Promise<void>;
+  onChartCreated: (c: ChartOfAccount) => void;
+}) {
+  const [newName, setNewName] = useState("");
+  const [newGroup, setNewGroup] = useState(line.amount < 0 ? "variable_expense" : "revenue");
   const isOut = line.amount < 0;
   const [choice, setChoice] = useState(() => suggestChart(line, charts));
   const [description, setDescription] = useState(line.description ?? "");
@@ -422,8 +438,27 @@ function PendingLine({ line, charts, onDone }: { line: BankStatementLine; charts
   const groups = isOut ? OUT_GROUPS : IN_GROUPS;
   const current = choice || suggestChart(line, charts);
 
+  async function createChart() {
+    if (newName.trim().length < 2) {
+      setError("Dê um nome para a categoria (ex.: Gás, Segurança).");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const c = await createChartOfAccount({ name: newName.trim(), dreGroup: newGroup as ChartOfAccount["dreGroup"] });
+      onChartCreated(c);
+      setChoice(c.id);
+      setNewName("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Não foi possível criar a categoria");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submit() {
-    if (!current) {
+    if (!current || current === NEW_CHART) {
       setError("Escolha o que é esta linha.");
       return;
     }
@@ -471,6 +506,7 @@ function PendingLine({ line, charts, onDone }: { line: BankStatementLine; charts
             );
           })}
           <option value={TRANSFER}>Transferência entre minhas contas (não lança)</option>
+          <option value={NEW_CHART}>+ Criar categoria nova...</option>
         </select>
         <input
           value={description}
@@ -482,6 +518,26 @@ function PendingLine({ line, charts, onDone }: { line: BankStatementLine; charts
           {busy ? "Lançando..." : "Lançar"}
         </button>
       </div>
+      {current === NEW_CHART && (
+        <div className="flex flex-wrap items-center gap-2 rounded border bg-white p-2 text-xs">
+          <input
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            placeholder="Nome da categoria (ex.: Gás, Segurança)"
+            className="min-w-[200px] flex-1 rounded border px-2 py-1.5 text-sm"
+          />
+          <select value={newGroup} onChange={(e) => setNewGroup(e.target.value)} className="rounded border px-2 py-1.5 text-sm">
+            {groups.map(([g, label]) => (
+              <option key={g} value={g}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <button type="button" disabled={busy} onClick={createChart} className="btn-secondary text-xs">
+            Criar
+          </button>
+        </div>
+      )}
       <label className="flex flex-wrap items-center gap-2 text-xs text-zinc-600">
         <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
         Lembrar: sempre que {isOut ? "sair" : "entrar"} algo com

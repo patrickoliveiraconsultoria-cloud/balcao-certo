@@ -16,6 +16,8 @@ import {
 } from "@/lib/api";
 
 const DRE_GROUP_LABEL: Record<string, string> = {
+  sales_tax: "Impostos sobre vendas",
+  nonrecurring_expense: "Despesa não recorrente",
   revenue: "Receita",
   cogs: "Custo de mercadoria (CMV)",
   fixed_expense: "Despesa fixa",

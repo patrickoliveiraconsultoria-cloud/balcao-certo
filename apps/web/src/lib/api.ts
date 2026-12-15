@@ -701,12 +701,18 @@ export function createAcquirerFeeRule(acquirerId: string, input: CreateAcquirerF
 export interface DreResult {
   month: string;
   revenue: number;
+  salesTax: number;
+  netRevenue: number;
   cogs: number;
   grossProfit: number;
   fixedExpense: number;
   variableExpense: number;
   acquirerFee: number;
+  operatingProfit: number;
+  nonrecurringExpense: number;
   netProfit: number;
+  /** Cada grupo aberto por categoria do plano de contas. */
+  details: Record<string, { name: string; total: number }[]>;
   /** Uso pessoal do dono / pró-labore no mês — não é despesa, aparece abaixo do lucro. */
   ownerDraws: number;
   /** Parcelas de empréstimo pagas (ex.: retenção do Empréstimo Inteligente). */

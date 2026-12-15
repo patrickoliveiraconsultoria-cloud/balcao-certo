@@ -121,10 +121,12 @@ export type BankClassificationRule = z.infer<typeof BankClassificationRuleSchema
 
 export const DRE_GROUPS = [
   "revenue",
+  "sales_tax",
   "cogs",
   "fixed_expense",
   "variable_expense",
   "acquirer_fee",
+  "nonrecurring_expense",
   // Fora do resultado (aparecem no DRE abaixo do lucro):
   "owner_draw",
   "loan_payment",

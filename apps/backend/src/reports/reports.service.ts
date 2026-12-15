@@ -38,6 +38,13 @@ function pctChange(current: number, previous: number): number | null {
 }
 
 /** "YYYY-MM" -> limites do mês inteiro; sem argumento, o mês corrente. */
+/**
+ * Pagamento de nota lançada em Compras: a mercadoria foi para o estoque e vira
+ * custo (CMV) só quando é vendida — já entra pelo custo dos itens vendidos.
+ * Somar o pagamento também contaria o custo duas vezes.
+ */
+const PURCHASE_PAYMENT = `(a.dre_category = 'cogs' AND COALESCE(a.origin_reference, '') LIKE 'purchase:%')`;
+
 function monthRange(month?: string): { from: string; to: string; month: string } {
   const now = new Date();
   const [year, mon] = (month ?? `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`)
@@ -455,6 +462,7 @@ export class ReportsService {
        FROM financial_transaction ft
        JOIN account_payable_receivable a ON a.id = ft.account_id
        WHERE a.store_id = $1 AND ft.reversed_at IS NULL AND ft.paid_at BETWEEN $2 AND $3
+         AND NOT ${PURCHASE_PAYMENT}
        GROUP BY a.dre_category`,
       [storeId, from, to],
     );
@@ -465,8 +473,32 @@ export class ReportsService {
     const acquirerFee = Number(feeRows[0].fee) + (byGroup.get('acquirer_fee') ?? 0);
     const fixedExpense = byGroup.get('fixed_expense') ?? 0;
     const variableExpense = byGroup.get('variable_expense') ?? 0;
-    const grossProfit = revenue - cogs;
-    const netProfit = grossProfit - fixedExpense - variableExpense - acquirerFee;
+    const salesTax = byGroup.get('sales_tax') ?? 0;
+    const nonrecurringExpense = byGroup.get('nonrecurring_expense') ?? 0;
+    // Receita líquida = o que sobra da venda depois do imposto e da taxa do cartão.
+    const netRevenue = revenue - salesTax - acquirerFee;
+    const grossProfit = netRevenue - cogs;
+    // Resultado da operação do mês (sem os gastos que não se repetem).
+    const operatingProfit = grossProfit - fixedExpense - variableExpense;
+    const netProfit = operatingProfit - nonrecurringExpense;
+
+    // Detalhe de cada grupo por categoria (aluguel, energia, freelancer...).
+    const { rows: detailRows } = await this.pool.query<{ dre_group: string; name: string; total: string }>(
+      `SELECT a.dre_category AS dre_group, COALESCE(c.name, 'Sem categoria') AS name, SUM(ft.amount) AS total
+       FROM financial_transaction ft
+       JOIN account_payable_receivable a ON a.id = ft.account_id
+       LEFT JOIN chart_of_account c ON c.id = a.chart_of_account_id
+       WHERE a.store_id = $1 AND ft.reversed_at IS NULL AND ft.paid_at BETWEEN $2 AND $3
+         AND NOT ${PURCHASE_PAYMENT}
+       GROUP BY a.dre_category, c.name
+       ORDER BY SUM(ft.amount) DESC`,
+      [storeId, from, to],
+    );
+    const details: Record<string, { name: string; total: number }[]> = {};
+    for (const r of detailRows) (details[r.dre_group] ??= []).push({ name: r.name, total: Number(r.total) });
+    (details.cogs ??= []).unshift({ name: 'Custo dos produtos vendidos', total: Number(salesRows[0].cogs) });
+    (details.revenue ??= []).unshift({ name: 'Vendas', total: Number(salesRows[0].revenue) });
+    (details.acquirer_fee ??= []).unshift({ name: 'Taxas das vendas no cartão/Pix', total: Number(feeRows[0].fee) });
 
     // Uso pessoal do dono não é despesa: mostra à parte, abaixo do lucro.
     const { rows: drawRows } = await this.pool.query<{ total: string }>(
@@ -484,12 +516,17 @@ export class ReportsService {
     return {
       month: resolvedMonth,
       revenue,
+      salesTax,
+      netRevenue,
       cogs,
       grossProfit,
       fixedExpense,
       variableExpense,
       acquirerFee,
+      operatingProfit,
+      nonrecurringExpense,
       netProfit,
+      details,
       ownerDraws,
       loanPayments,
       loanReceived,

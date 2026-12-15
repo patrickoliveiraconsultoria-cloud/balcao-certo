@@ -434,6 +434,8 @@ export default function AccountsPage() {
                 >
                   <option value="fixed_expense">Despesa fixa</option>
                   <option value="variable_expense">Despesa variável</option>
+                  <option value="nonrecurring_expense">Despesa não recorrente (advogado, multa...)</option>
+                  <option value="sales_tax">Impostos sobre vendas (Simples / DAS)</option>
                   <option value="cogs">Custo de mercadoria</option>
                   <option value="revenue">Receita</option>
                   <option value="owner_draw">Pró-labore / retirada do dono (fora do resultado)</option>

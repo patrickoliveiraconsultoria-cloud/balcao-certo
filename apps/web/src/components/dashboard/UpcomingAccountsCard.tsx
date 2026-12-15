@@ -11,6 +11,8 @@ import type { AccountsSummary } from "@/lib/api";
 import { localISODate } from "@/lib/dates";
 
 const DRE_GROUP_LABEL: Record<string, string> = {
+  sales_tax: "Impostos sobre vendas",
+  nonrecurring_expense: "Despesa não recorrente",
   revenue: "Receita",
   cogs: "Mercadoria",
   fixed_expense: "Despesa fixa",
