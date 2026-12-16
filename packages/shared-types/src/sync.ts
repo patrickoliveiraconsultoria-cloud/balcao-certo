@@ -135,6 +135,9 @@ export const StockMovementEventPayloadSchema = z.object({
   referenceType: z.string().nullable(),
   referenceId: z.string().uuid().nullable(),
   reason: z.string().nullable(),
+  /** Avaria registrada no caixa: observação e quem registrou (usuário do caixa). */
+  note: z.string().max(300).nullable().optional(),
+  createdBy: z.string().uuid().nullable().optional(),
   createdAtClient: z.string().datetime(),
 });
 

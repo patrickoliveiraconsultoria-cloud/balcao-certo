@@ -110,6 +110,7 @@ export default function LossesPage() {
                         {" · "}
                         <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-zinc-700">{i.reason}</span>
                         {i.userName && ` · ${i.userName}`}
+                        {i.terminalName && ` · no caixa ${i.terminalName}`}
                       </p>
                       {i.note && <p className="mt-0.5 text-xs italic text-zinc-500">{i.note}</p>}
                     </div>

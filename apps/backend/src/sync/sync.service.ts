@@ -172,10 +172,27 @@ export class SyncService {
       case 'stock_movement': {
         const p = StockMovementEventPayloadSchema.parse(event.payload);
         await client.query(
-          `INSERT INTO stock_movement (id, store_id, product_id, terminal_id, type, quantity, reference_type, reference_id, reason, created_at_client)
-           SELECT $1, t.store_id, $2, $3, $4, $5, $6, $7, $8, $9 FROM terminal t WHERE t.id = $3
+          `INSERT INTO stock_movement (id, store_id, product_id, terminal_id, type, quantity, reference_type, reference_id, reason, created_at_client,
+                                      note, created_by, unit_cost)
+           SELECT $1, t.store_id, $2, $3, $4, $5, $6, $7, $8, $9,
+                  $10, (SELECT u.id FROM app_user u WHERE u.id = $11::uuid AND u.store_id = t.store_id),
+                  -- avaria: guarda o custo do dia para valer em R$ no painel e no DRE
+                  CASE WHEN $4 = 'LOSS' THEN (SELECT pr.cost_last FROM product pr WHERE pr.id = $2) END
+           FROM terminal t WHERE t.id = $3
            ON CONFLICT (id) DO NOTHING`,
-          [event.aggregateId, p.productId, p.terminalId ?? terminalId, p.type, p.quantity, p.referenceType, p.referenceId, p.reason, p.createdAtClient],
+          [
+            event.aggregateId,
+            p.productId,
+            p.terminalId ?? terminalId,
+            p.type,
+            p.quantity,
+            p.referenceType,
+            p.referenceId,
+            p.reason,
+            p.createdAtClient,
+            p.note ?? null,
+            p.createdBy ?? null,
+          ],
         );
         // Venda que chegou atrasada (caixa sem enviar) mas aconteceu antes de uma
         // contagem ou ajuste manual desse produto: a prateleira contada já não

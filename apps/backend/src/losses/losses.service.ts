@@ -112,10 +112,12 @@ export class LossesService {
       note: string | null;
       unit_cost: string | null;
       user_name: string | null;
+      terminal_name: string | null;
     }>(
       `SELECT m.id, m.created_at_client AS at, p.id AS product_id, p.name AS product_name, p.unit,
-              -m.quantity AS quantity, m.reason, m.note, COALESCE(m.unit_cost, p.cost_last) AS unit_cost, u.name AS user_name
+              -m.quantity AS quantity, m.reason, m.note, COALESCE(m.unit_cost, p.cost_last) AS unit_cost, u.name AS user_name, t.label AS terminal_name
        FROM stock_movement m
+       LEFT JOIN terminal t ON t.id = m.terminal_id
        JOIN product p ON p.id = m.product_id
        LEFT JOIN app_user u ON u.id = m.created_by
        WHERE m.store_id = $1 AND m.type = 'LOSS' AND ${LOSS_NOT_UNDONE}
@@ -138,6 +140,7 @@ export class LossesService {
         unitCost,
         value: quantity * unitCost,
         userName: r.user_name,
+        terminalName: r.terminal_name,
       };
     });
     const sum = <K extends 'reason' | 'productName'>(key: K) => {

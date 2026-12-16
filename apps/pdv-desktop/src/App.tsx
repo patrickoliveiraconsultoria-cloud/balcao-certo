@@ -136,7 +136,7 @@ function App() {
             {tab === "venda" && <SaleScreen session={session} />}
             {tab === "comandas" && <OpenTabsScreen />}
             {tab === "vendas" && <SalesHistoryScreen session={session} canCancel={isManager(session)} />}
-            {tab === "estoque" && <StockScreen />}
+            {tab === "estoque" && <StockScreen session={session} />}
             {tab === "hoje" && isManager(session) && <DashboardScreen />}
             {tab === "caixa" && <CashClosingScreen session={session} onClosed={refreshCash} />}
             {tab === "config" && <SettingsScreen />}

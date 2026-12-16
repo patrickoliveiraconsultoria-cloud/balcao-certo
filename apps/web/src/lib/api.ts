@@ -1038,6 +1038,8 @@ export interface LossItem {
   unitCost: number;
   value: number;
   userName: string | null;
+  /** Preenchido quando foi registrada no caixa (PDV). */
+  terminalName: string | null;
 }
 export interface LossSummaryRow {
   name: string;

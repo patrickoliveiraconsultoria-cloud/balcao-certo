@@ -40,6 +40,8 @@ pub fn run() {
             commands::packs::open_needed,
             commands::packs::open_package,
             commands::packs::report_open_count,
+            commands::losses::register_loss,
+            commands::losses::list_recent_losses,
             commands::sales::create_sale,
             commands::sales::get_today_sales,
             commands::dashboard::get_today_dashboard,
