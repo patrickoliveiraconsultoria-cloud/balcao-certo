@@ -11,6 +11,10 @@ import {
   deleteBankRule,
   formatDateOnly,
   getBankImport,
+  getBankLineCandidates,
+  linkBankLine,
+  rematchBankImport,
+  type BankLineCandidates,
   importBankStatement,
   listBankImports,
   listBankRules,
@@ -65,6 +69,7 @@ export function BankReconciliationSection() {
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showSales, setShowSales] = useState(false);
+  const [rematchInfo, setRematchInfo] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -107,14 +112,33 @@ export function BankReconciliationSection() {
 
   async function handleOpenHistory(id: string) {
     try {
+      setRematchInfo(null);
+      // Compra/conta lançada depois da importação: confere de novo antes de mostrar.
+      const { matched } = await rematchBankImport(id).catch(() => ({ matched: 0 }));
+      if (matched > 0) setRematchInfo(`${matched} linha(s) pendente(s) encontraram par agora (compra ou conta lançada depois).`);
       setResult(await getBankImport(id));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao abrir importação");
     }
   }
 
+  async function handleRematch() {
+    if (!result) return;
+    try {
+      const { matched } = await rematchBankImport(result.importId);
+      setRematchInfo(matched > 0 ? `${matched} linha(s) encontraram par agora.` : "Nenhuma linha nova encontrou par.");
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao procurar de novo");
+    }
+  }
+
   async function handleUndo(line: BankStatementLine) {
-    if (!confirm("Desfazer este lançamento? A conta criada a partir da linha é apagada e a linha volta para pendente.")) return;
+    const msg =
+      line.matchKind === "payment"
+        ? "Desfazer a conferência? Se a baixa foi feita pela conciliação ela é estornada (a conta volta a ficar em aberto) e a linha volta para pendente."
+        : "Desfazer este lançamento? A conta criada a partir da linha é apagada e a linha volta para pendente.";
+    if (!confirm(msg)) return;
     try {
       await unclassifyBankLine(line.id);
       await refresh();
@@ -178,6 +202,12 @@ export function BankReconciliationSection() {
               <p className="flex items-center gap-1.5 text-sm text-green-700">
                 <CheckCircle2 size={15} /> {launched.length} lançada(s) a partir do extrato (à mão ou por regra).
               </p>
+            )}
+            {rematchInfo && <p className="text-sm text-green-700">{rematchInfo}</p>}
+            {pending.length > 0 && (
+              <button onClick={handleRematch} className="text-xs text-blue-700 hover:underline">
+                Lançou compras/contas depois de importar? Procurar de novo
+              </button>
             )}
             {(result.skippedCount ?? 0) > 0 && (
               <p className="text-sm text-zinc-500">{result.skippedCount} linha(s) já tinham sido importadas antes e foram puladas.</p>
@@ -285,6 +315,31 @@ export function BankReconciliationSection() {
                 </table>
               </div>
             </motion.div>
+          )}
+
+          {settled.length > 0 && (
+            <div className="card space-y-3 p-5">
+              <h3 className="text-sm font-semibold">Conferidas com compras e contas já lançadas ({settled.length})</h3>
+              <div className="overflow-x-auto rounded-lg border">
+                <table className="w-full text-sm">
+                  <tbody>
+                    {settled.map((l) => (
+                      <tr key={l.id} className="border-b last:border-0">
+                        <td className="px-3 py-2 whitespace-nowrap">{formatDateOnly(l.postedAt)}</td>
+                        <td className="px-3 py-2 text-zinc-500">{l.description ?? "—"}</td>
+                        <td className={`px-3 py-2 whitespace-nowrap font-medium ${l.amount < 0 ? "text-red-700" : "text-green-800"}`}>{brl(l.amount)}</td>
+                        <td className="px-3 py-2">{l.classificationLabel ?? "—"}</td>
+                        <td className="px-3 py-2 text-right">
+                          <button onClick={() => handleUndo(l)} className="text-xs text-blue-700 hover:underline">
+                            desfazer
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           )}
 
           {launched.length > 0 && (
@@ -437,6 +492,32 @@ function PendingLine({
 
   const groups = isOut ? OUT_GROUPS : IN_GROUPS;
   const current = choice || suggestChart(line, charts);
+  const [linking, setLinking] = useState(false);
+  const [cands, setCands] = useState<BankLineCandidates | null>(null);
+
+  async function openLinking() {
+    setLinking((v) => !v);
+    if (!cands) {
+      try {
+        setCands(await getBankLineCandidates(line.id));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Erro ao buscar contas");
+      }
+    }
+  }
+
+  async function link(body: { accountId?: string; transactionId?: string }, label: string) {
+    if (!confirm(`Ligar esta linha de ${brl(line.amount)} a "${label}"?`)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await linkBankLine(line.id, body);
+      await onDone();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao ligar");
+      setBusy(false);
+    }
+  }
 
   async function createChart() {
     if (newName.trim().length < 2) {
@@ -518,6 +599,70 @@ function PendingLine({
           {busy ? "Lançando..." : "Lançar"}
         </button>
       </div>
+      <button type="button" onClick={openLinking} className="text-xs text-blue-700 hover:underline">
+        {linking ? "fechar" : isOut ? "É uma compra ou conta já lançada no sistema? Ligar a ela" : "É uma conta a receber já lançada? Ligar a ela"}
+      </button>
+      {linking && (
+        <div className="space-y-2 rounded border bg-white p-2 text-xs">
+          {!cands && <p className="text-zinc-500">Buscando...</p>}
+          {cands && cands.payments.length === 0 && cands.openAccounts.length === 0 && (
+            <p className="text-zinc-500">
+              Nenhuma conta em aberto {isOut ? "a pagar" : "a receber"}. Se é compra, lance a nota em Compras (a prazo) e depois clique em
+              &quot;Procurar de novo&quot;.
+            </p>
+          )}
+          {cands && cands.payments.length > 0 && (
+            <div>
+              <p className="mb-1 font-semibold text-zinc-600">Pagamentos já lançados com o mesmo valor (só conferir)</p>
+              {cands.payments.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => link({ transactionId: p.id }, p.name ?? p.description ?? "pagamento")}
+                  className="flex w-full justify-between gap-2 rounded px-2 py-1.5 text-left hover:bg-zinc-50"
+                >
+                  <span>
+                    {p.name ?? p.description ?? "—"} <span className="text-zinc-400">· pago em {formatDateOnly(p.paidAt)}</span>
+                  </span>
+                  <span className="font-medium">{brl(p.amount)}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {cands && cands.openAccounts.length > 0 && (
+            <div>
+              <p className="mb-1 font-semibold text-zinc-600">Contas em aberto (dá baixa com o valor desta linha)</p>
+              {cands.openAccounts.map((a) => {
+                const exact = Math.abs(a.remaining - Math.abs(line.amount)) < 0.01;
+                return (
+                  <button
+                    key={a.id}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => link({ accountId: a.id }, a.name ?? a.description ?? "conta")}
+                    className={`flex w-full justify-between gap-2 rounded px-2 py-1.5 text-left hover:bg-zinc-50 ${exact ? "bg-green-50" : ""}`}
+                  >
+                    <span>
+                      {a.name ?? a.description ?? "—"}
+                      {a.invoice && <span className="text-zinc-400"> · nota {a.invoice}</span>}
+                      <span className="text-zinc-400"> · vence {formatDateOnly(a.dueDate)}</span>
+                      {exact && <span className="ml-1 font-semibold text-green-700">valor igual</span>}
+                    </span>
+                    <span className="whitespace-nowrap">
+                      falta <strong>{brl(a.remaining)}</strong>
+                      {a.remaining !== a.amount && <span className="text-zinc-400"> de {brl(a.amount)}</span>}
+                    </span>
+                  </button>
+                );
+              })}
+              <p className="mt-1 text-zinc-400">
+                Valor diferente? Se a linha for menor, vira pagamento parcial (parcela); se for maior (juros), a conta fica paga.
+              </p>
+            </div>
+          )}
+        </div>
+      )}
       {current === NEW_CHART && (
         <div className="flex flex-wrap items-center gap-2 rounded border bg-white p-2 text-xs">
           <input

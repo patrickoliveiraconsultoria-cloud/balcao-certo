@@ -1,13 +1,13 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { BankImportResult, CreateExpenseFromLineInput } from '@pata-beer/shared-types';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { AuditService } from '../audit/audit.service.js';
 import { PG_POOL } from '../database/database.module.js';
 import { EXPECTED_DATE_SQL, matchAcquirerReceipt } from './acquirer-receipts.js';
 import { BankLedgerService } from './bank-ledger.service.js';
 import { parseCsvText, parseOfx, parseXlsx, type ParsedBankLine } from './ofx-csv-parser.js';
 
-const MATCH_WINDOW_DAYS = 3;
+const MATCH_WINDOW_DAYS = 5;
 
 @Injectable()
 export class ReconciliationService {
@@ -72,55 +72,7 @@ export class ReconciliationService {
         );
         const lineId = lineRows[0].id;
 
-        if (p.amount < 0) {
-          // Saída: casa com pagamento já registrado no financeiro.
-          const absAmount = Math.abs(p.amount);
-          const { rows: candidates } = await client.query<{ id: string }>(
-            `SELECT ft.id FROM financial_transaction ft
-             JOIN account_payable_receivable a ON a.id = ft.account_id
-             WHERE a.store_id = $1 AND ft.reconciled_at IS NULL AND ABS(ft.amount - $2) < 0.01
-               AND ft.paid_at::date BETWEEN $3::date - ${MATCH_WINDOW_DAYS} AND $3::date + ${MATCH_WINDOW_DAYS}
-             ORDER BY ABS(ft.paid_at::date - $3::date)
-             LIMIT 1`,
-            [storeId, absAmount, p.postedAt],
-          );
-          if (candidates[0]) {
-            await client.query(`UPDATE financial_transaction SET reconciled_at = now() WHERE id = $1`, [candidates[0].id]);
-            await client.query(`UPDATE bank_statement_line SET status = 'matched', match_kind = 'payment', matched_transaction_id = $2 WHERE id = $1`, [
-              lineId,
-              candidates[0].id,
-            ]);
-            matchedCount++;
-            continue;
-          }
-        } else if (p.amount > 0) {
-          // Entrada: confere com o líquido das vendas da maquininha (por venda ou o total do dia).
-          const covered = await matchAcquirerReceipt(client, storeId, lineId, p.postedAt, p.amount);
-          if (covered > 0) {
-            await client.query(`UPDATE bank_statement_line SET status = 'matched', match_kind = 'acquirer' WHERE id = $1`, [lineId]);
-            matchedCount++;
-            continue;
-          }
-        } else {
-          continue;
-        }
-
-        // Conta a pagar/receber em aberto com esse valor e vencimento perto: dá baixa sozinha.
-        const line = { id: lineId, postedAt: p.postedAt, amount: p.amount, description: p.description };
-        const settledId = await this.ledger.settleOpenAccount(client, storeId, line);
-        if (settledId) {
-          await client.query(`UPDATE bank_statement_line SET status = 'matched', match_kind = 'payment', matched_transaction_id = $2 WHERE id = $1`, [
-            lineId,
-            settledId,
-          ]);
-          matchedCount++;
-          continue;
-        }
-
-        // Regra lembrada ("Empréstimo Inteligente" -> Pagamento de empréstimo...).
-        const rule = await this.ledger.findRule(client, storeId, p.description, p.amount);
-        if (rule) {
-          await this.ledger.applyRule(client, storeId, line, rule);
+        if (await this.matchLine(client, storeId, { id: lineId, postedAt: p.postedAt, amount: p.amount, description: p.description })) {
           matchedCount++;
         }
       }
@@ -145,6 +97,107 @@ export class ReconciliationService {
     }
   }
 
+  /**
+   * Tenta conciliar uma linha do extrato sozinha: pagamento já lançado no
+   * financeiro, recebimento da maquininha, conta a pagar/receber em aberto
+   * (ex.: nota de compra a prazo) ou regra lembrada. Devolve true se casou.
+   */
+  private async matchLine(
+    client: PoolClient,
+    storeId: string,
+    l: { id: string; postedAt: string; amount: number; description: string | null },
+  ): Promise<boolean> {
+    const lineId = l.id;
+    const p = l;
+    if (p.amount < 0) {
+      // Saída: casa com pagamento já registrado no financeiro.
+      const absAmount = Math.abs(p.amount);
+      const { rows: candidates } = await client.query<{ id: string }>(
+        `SELECT ft.id FROM financial_transaction ft
+         JOIN account_payable_receivable a ON a.id = ft.account_id
+         WHERE a.store_id = $1 AND ft.reconciled_at IS NULL AND ft.reversed_at IS NULL AND ABS(ft.amount - $2) < 0.01
+           -- pago pela gaveta/cofre/dono não sai do banco: não serve de par
+           AND (ft.money_account_id IS NULL OR EXISTS (SELECT 1 FROM money_account m WHERE m.id = ft.money_account_id AND m.kind = 'bank'))
+           AND ft.paid_at::date BETWEEN $3::date - ${MATCH_WINDOW_DAYS} AND $3::date + ${MATCH_WINDOW_DAYS}
+         ORDER BY ABS(ft.paid_at::date - $3::date)
+         LIMIT 1`,
+        [storeId, absAmount, p.postedAt],
+      );
+      if (candidates[0]) {
+        await client.query(`UPDATE financial_transaction SET reconciled_at = now() WHERE id = $1`, [candidates[0].id]);
+        await client.query(`UPDATE bank_statement_line SET status = 'matched', match_kind = 'payment', matched_transaction_id = $2 WHERE id = $1`, [
+          lineId,
+          candidates[0].id,
+        ]);
+        return true;
+      }
+    } else if (p.amount > 0) {
+      // Entrada: confere com o líquido das vendas da maquininha (por venda ou o total do dia).
+      const covered = await matchAcquirerReceipt(client, storeId, lineId, p.postedAt, p.amount);
+      if (covered > 0) {
+        await client.query(`UPDATE bank_statement_line SET status = 'matched', match_kind = 'acquirer' WHERE id = $1`, [lineId]);
+        return true;
+      }
+    } else {
+      return false;
+    }
+
+    // Conta a pagar/receber em aberto com esse valor e vencimento perto: dá baixa sozinha.
+    const line = { id: lineId, postedAt: p.postedAt, amount: p.amount, description: p.description };
+    const settledId = await this.ledger.settleOpenAccount(client, storeId, line);
+    if (settledId) {
+      await client.query(`UPDATE bank_statement_line SET status = 'matched', match_kind = 'payment', matched_transaction_id = $2 WHERE id = $1`, [
+        lineId,
+        settledId,
+      ]);
+      return true;
+    }
+
+    // Regra lembrada ("Empréstimo Inteligente" -> Pagamento de empréstimo...).
+    const rule = await this.ledger.findRule(client, storeId, p.description, p.amount);
+    if (rule) {
+      await this.ledger.applyRule(client, storeId, line, rule);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Procura de novo o par das linhas ainda pendentes (de todos os extratos):
+   * a compra/conta pode ter sido lançada depois que o extrato foi importado.
+   */
+  async rematchPending(storeId: string, importId?: string): Promise<number> {
+    const client = await this.pool.connect();
+    let matched = 0;
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query<{ id: string; posted_at: Date; amount: string; description: string | null }>(
+        `SELECT b.id, b.posted_at, b.amount, b.description
+         FROM bank_statement_line b JOIN bank_statement_import i ON i.id = b.import_id
+         WHERE i.store_id = $1 AND b.status = 'unmatched' AND ($2::uuid IS NULL OR i.id = $2)
+         ORDER BY b.posted_at
+         FOR UPDATE OF b`,
+        [storeId, importId ?? null],
+      );
+      for (const r of rows) {
+        const ok = await this.matchLine(client, storeId, {
+          id: r.id,
+          postedAt: r.posted_at.toISOString().slice(0, 10),
+          amount: Number(r.amount),
+          description: r.description,
+        });
+        if (ok) matched++;
+      }
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+    return matched;
+  }
+
   async getImport(storeId: string, importId: string): Promise<BankImportResult> {
     const { rows: importRows } = await this.pool.query<{ id: string; file_name: string | null }>(
       `SELECT id, file_name FROM bank_statement_import WHERE store_id = $1 AND id = $2`,
@@ -165,7 +218,11 @@ export class ReconciliationService {
       acquirer_amount: string | null;
     }>(
       `SELECT b.id, b.posted_at, b.description, b.amount, b.status, b.matched_transaction_id, b.match_kind,
-              (SELECT COALESCE(c.name, a.description) FROM financial_transaction ft
+              (SELECT COALESCE(
+                        c.name,
+                        (SELECT 'Compra · ' || sp.name FROM supplier sp WHERE a.counterparty_type = 'supplier' AND sp.id = a.counterparty_id),
+                        a.description)
+                 FROM financial_transaction ft
                  JOIN account_payable_receivable a ON a.id = ft.account_id
                  LEFT JOIN chart_of_account c ON c.id = a.chart_of_account_id
                WHERE ft.id = b.matched_transaction_id) AS classification_label,

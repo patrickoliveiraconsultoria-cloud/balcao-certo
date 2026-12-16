@@ -10,6 +10,11 @@ type Db = Pick<PoolClient, 'query'>;
 
 /** Contas a pagar/receber em aberto: o vencimento pode estar até 10 dias antes ou 5 depois do débito no banco. */
 const OPEN_ACCOUNT_DAYS_BEFORE = 10;
+/**
+ * Nota de compra lançada sem vencimento fica com o dia da compra e o boleto
+ * costuma ser pago 15–45 dias depois: para fornecedor a janela é maior.
+ */
+const SUPPLIER_DAYS_BEFORE = 60;
 const OPEN_ACCOUNT_DAYS_AFTER = 5;
 
 interface BankLineRow {
@@ -58,7 +63,8 @@ export class BankLedgerService {
       `SELECT id, amount, paid_amount, due_date, recurring_expense_id, description FROM account_payable_receivable
        WHERE store_id = $1 AND type = $2 AND status <> 'paid'
          AND ABS((amount - paid_amount) - $3) < 0.01
-         AND due_date BETWEEN $4::date - ${OPEN_ACCOUNT_DAYS_BEFORE} AND $4::date + ${OPEN_ACCOUNT_DAYS_AFTER}
+         AND due_date >= $4::date - CASE WHEN counterparty_type = 'supplier' THEN ${SUPPLIER_DAYS_BEFORE} ELSE ${OPEN_ACCOUNT_DAYS_BEFORE} END
+         AND due_date <= $4::date + ${OPEN_ACCOUNT_DAYS_AFTER}
        ORDER BY ABS(due_date - $4::date)
        LIMIT 1
        FOR UPDATE`,
@@ -207,16 +213,182 @@ export class BankLedgerService {
     await this.audit.log({ storeId, userId, entityType: 'bank_statement_line', entityId: lineId, action: 'update', after: input });
   }
 
+  /**
+   * "É uma compra/conta já lançada": contas em aberto e pagamentos ainda não
+   * conferidos que podem ser o par da linha — os de valor igual primeiro.
+   */
+  async lineCandidates(storeId: string, lineId: string) {
+    const { rows: lr } = await this.pool.query<{ posted_at: Date; amount: string }>(
+      `SELECT b.posted_at, b.amount FROM bank_statement_line b JOIN bank_statement_import i ON i.id = b.import_id
+       WHERE b.id = $1 AND i.store_id = $2`,
+      [lineId, storeId],
+    );
+    if (!lr[0]) throw new NotFoundException('Linha do extrato não encontrada');
+    const amount = Number(lr[0].amount);
+    const value = Math.abs(amount);
+    const posted = lr[0].posted_at.toISOString().slice(0, 10);
+    const type = amount < 0 ? 'payable' : 'receivable';
+    const NAME = `COALESCE(
+        (SELECT s.name FROM supplier s WHERE a.counterparty_type = 'supplier' AND s.id = a.counterparty_id),
+        (SELECT c.name FROM customer c WHERE a.counterparty_type = 'customer' AND c.id = a.counterparty_id),
+        (SELECT ch.name FROM chart_of_account ch WHERE ch.id = a.chart_of_account_id))`;
+    const { rows: open } = await this.pool.query<{
+      id: string;
+      name: string | null;
+      description: string | null;
+      due_date: Date;
+      amount: string;
+      remaining: string;
+      invoice: string | null;
+    }>(
+      `SELECT a.id, ${NAME} AS name, a.description, a.due_date, a.amount, a.amount - a.paid_amount AS remaining,
+              (SELECT pu.invoice_number FROM purchase pu WHERE a.origin_reference = 'purchase:' || pu.id::text) AS invoice
+       FROM account_payable_receivable a
+       WHERE a.store_id = $1 AND a.type = $2 AND a.status <> 'paid' AND a.amount - a.paid_amount > 0.009
+       ORDER BY (ABS((a.amount - a.paid_amount) - $3) < 0.01) DESC, ABS(a.due_date - $4::date), ABS((a.amount - a.paid_amount) - $3)
+       LIMIT 25`,
+      [storeId, type, value, posted],
+    );
+    const { rows: paid } = await this.pool.query<{ id: string; name: string | null; description: string | null; paid_at: Date; amount: string }>(
+      `SELECT ft.id, ${NAME} AS name, a.description, ft.paid_at, ft.amount
+       FROM financial_transaction ft JOIN account_payable_receivable a ON a.id = ft.account_id
+       WHERE a.store_id = $1 AND a.type = $2 AND ft.reconciled_at IS NULL AND ft.reversed_at IS NULL
+         AND ABS(ft.amount - $3) < 0.01 AND ft.paid_at::date BETWEEN $4::date - 60 AND $4::date + 15
+       ORDER BY ABS(ft.paid_at::date - $4::date) LIMIT 10`,
+      [storeId, type, value, posted],
+    );
+    return {
+      lineAmount: amount,
+      openAccounts: open.map((r) => ({
+        id: r.id,
+        name: r.name,
+        description: r.description,
+        invoice: r.invoice,
+        dueDate: r.due_date.toISOString().slice(0, 10),
+        amount: Number(r.amount),
+        remaining: Number(r.remaining),
+      })),
+      payments: paid.map((r) => ({
+        id: r.id,
+        name: r.name,
+        description: r.description,
+        paidAt: r.paid_at.toISOString().slice(0, 10),
+        amount: Number(r.amount),
+      })),
+    };
+  }
+
+  /**
+   * Liga a linha a uma conta em aberto (dá baixa com o valor da linha — parcela
+   * ou valor com juros também) ou a um pagamento já lançado (só confere).
+   */
+  async linkLine(storeId: string, lineId: string, input: { accountId?: string; transactionId?: string }, userId?: string) {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const row = await this.lockLine(client, storeId, lineId);
+      if (row.status !== 'unmatched') throw new BadRequestException('Essa linha já foi conciliada. Desfaça antes de mudar.');
+      const amount = Number(row.amount);
+      const value = Math.abs(amount);
+      const type = amount < 0 ? 'payable' : 'receivable';
+      let ftId: string;
+      if (input.transactionId) {
+        const { rows } = await client.query<{ id: string }>(
+          `UPDATE financial_transaction ft SET reconciled_at = now()
+           FROM account_payable_receivable a
+           WHERE ft.id = $1 AND a.id = ft.account_id AND a.store_id = $2 AND a.type = $3 AND ft.reconciled_at IS NULL AND ft.reversed_at IS NULL
+           RETURNING ft.id`,
+          [input.transactionId, storeId, type],
+        );
+        if (!rows[0]) throw new BadRequestException('Pagamento não encontrado ou já conferido.');
+        ftId = rows[0].id;
+      } else if (input.accountId) {
+        const { rows } = await client.query<{
+          id: string;
+          amount: string;
+          paid_amount: string;
+          due_date: Date;
+          recurring_expense_id: string | null;
+          description: string | null;
+        }>(
+          `SELECT id, amount, paid_amount, due_date, recurring_expense_id, description FROM account_payable_receivable
+           WHERE id = $1 AND store_id = $2 AND type = $3 AND status <> 'paid' FOR UPDATE`,
+          [input.accountId, storeId, type],
+        );
+        const account = rows[0];
+        if (!account) throw new BadRequestException('Conta não encontrada ou já paga.');
+        const postedAt = row.posted_at.toISOString().slice(0, 10);
+        const bankId = await this.bankMoneyAccountId(client, storeId);
+        ftId = await this.insertTransaction(client, storeId, {
+          accountId: account.id,
+          amount: value,
+          postedAt,
+          bankId,
+          isPayable: type === 'payable',
+          description: account.description,
+        });
+        const newPaid = Number(account.paid_amount) + value;
+        const isPaid = newPaid >= Number(account.amount) - 0.009;
+        await client.query(`UPDATE account_payable_receivable SET paid_amount = $2, status = $3 WHERE id = $1`, [
+          account.id,
+          newPaid,
+          isPaid ? 'paid' : 'partially_paid',
+        ]);
+        if (isPaid) await this.accounts.createNextRecurrence(client, storeId, account);
+      } else {
+        throw new BadRequestException('Escolha a conta ou o pagamento.');
+      }
+      await client.query(`UPDATE bank_statement_line SET status = 'matched', match_kind = 'payment', matched_transaction_id = $2 WHERE id = $1`, [
+        lineId,
+        ftId,
+      ]);
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+    await this.audit.log({ storeId, userId, entityType: 'bank_statement_line', entityId: lineId, action: 'update', after: input });
+  }
+
+  /** Desfaz a ligação com conta/pagamento: baixa feita pela conciliação é estornada; pagamento lançado antes só volta a "não conferido". */
+  private async unlinkPayment(client: PoolClient, storeId: string, row: BankLineRow) {
+    if (!row.matched_transaction_id) return;
+    const { rows } = await client.query<{ id: string; account_id: string; amount: string; account_note: string | null }>(
+      `SELECT ft.id, ft.account_id, ft.amount, ft.account_note FROM financial_transaction ft
+       JOIN account_payable_receivable a ON a.id = ft.account_id
+       WHERE ft.id = $1 AND a.store_id = $2 FOR UPDATE OF ft`,
+      [row.matched_transaction_id, storeId],
+    );
+    const ft = rows[0];
+    if (!ft) return;
+    if (ft.account_note !== 'Baixa pela conciliação bancária') {
+      await client.query(`UPDATE financial_transaction SET reconciled_at = NULL WHERE id = $1`, [ft.id]);
+      return;
+    }
+    await client.query(`UPDATE financial_transaction SET reversed_at = now() WHERE id = $1`, [ft.id]);
+    await this.money.reverseByReference(client, 'financial_transaction', ft.id);
+    await client.query(
+      `UPDATE account_payable_receivable
+       SET paid_amount = GREATEST(paid_amount - $2, 0),
+           status = CASE WHEN paid_amount - $2 <= 0.009 THEN 'open' WHEN paid_amount - $2 >= amount - 0.009 THEN 'paid' ELSE 'partially_paid' END
+       WHERE id = $1`,
+      [ft.account_id, Number(ft.amount)],
+    );
+  }
+
   /** Desfaz um lançamento feito a partir da linha (à mão ou por regra) ou a marcação de transferência. */
   async unclassify(storeId: string, lineId: string, userId?: string) {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
       const row = await this.lockLine(client, storeId, lineId);
-      if (row.match_kind !== 'created' && row.match_kind !== 'transfer') {
-        throw new BadRequestException('Só dá para desfazer o que foi lançado a partir do extrato.');
+      if (row.match_kind !== 'created' && row.match_kind !== 'transfer' && row.match_kind !== 'payment') {
+        throw new BadRequestException('Só dá para desfazer o que foi lançado ou ligado a partir do extrato.');
       }
       await client.query(`UPDATE bank_statement_line SET status = 'unmatched', match_kind = NULL, matched_transaction_id = NULL WHERE id = $1`, [lineId]);
+      if (row.match_kind === 'payment') await this.unlinkPayment(client, storeId, row);
       if (row.match_kind === 'created' && row.matched_transaction_id) {
         await this.money.reverseByReference(client, 'financial_transaction', row.matched_transaction_id);
         await client.query(`DELETE FROM account_payable_receivable WHERE store_id = $1 AND origin_reference = $2`, [storeId, `bank_line:${lineId}`]);

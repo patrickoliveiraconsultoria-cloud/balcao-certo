@@ -554,6 +554,33 @@ export function classifyBankLine(lineId: string, input: ClassifyBankLineInput): 
   return authedFetch(`/reconciliation/lines/${lineId}/classify`, { method: "POST", body: JSON.stringify(input) });
 }
 
+/** Procura de novo o par das linhas pendentes (compra/conta lançada depois do extrato). */
+export function rematchBankImport(importId: string): Promise<{ matched: number }> {
+  return authedFetch(`/reconciliation/imports/${importId}/rematch`, { method: "POST" });
+}
+
+export interface BankLineCandidates {
+  lineAmount: number;
+  openAccounts: {
+    id: string;
+    name: string | null;
+    description: string | null;
+    invoice: string | null;
+    dueDate: string;
+    amount: number;
+    remaining: number;
+  }[];
+  payments: { id: string; name: string | null; description: string | null; paidAt: string; amount: number }[];
+}
+
+export function getBankLineCandidates(lineId: string): Promise<BankLineCandidates> {
+  return authedFetch(`/reconciliation/lines/${lineId}/candidates`);
+}
+
+export function linkBankLine(lineId: string, body: { accountId?: string; transactionId?: string }): Promise<{ ok: true }> {
+  return authedFetch(`/reconciliation/lines/${lineId}/link`, { method: "POST", body: JSON.stringify(body) });
+}
+
 export function unclassifyBankLine(lineId: string): Promise<{ ok: true }> {
   return authedFetch(`/reconciliation/lines/${lineId}/unclassify`, { method: "POST" });
 }

@@ -5,6 +5,7 @@ import {
   Delete,
   Get,
   Param,
+  ParseUUIDPipe,
   Post,
   UnprocessableEntityException,
   UploadedFile,
@@ -12,12 +13,17 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { z } from 'zod';
 import { ClassifyBankLineSchema, CreateExpenseFromLineSchema } from '@pata-beer/shared-types';
 import type { AuthenticatedUser } from '../auth/auth.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { BankLedgerService } from './bank-ledger.service.js';
 import { ReconciliationService } from './reconciliation.service.js';
+
+const LinkSchema = z
+  .object({ accountId: z.string().uuid().optional(), transactionId: z.string().uuid().optional() })
+  .refine((v) => !!v.accountId !== !!v.transactionId, { message: 'Escolha a conta ou o pagamento.' });
 
 @Controller('reconciliation')
 @UseGuards(JwtAuthGuard)
@@ -35,6 +41,25 @@ export class ReconciliationController {
   @Get('imports/:id')
   getImport(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.reconciliation.getImport(user.storeId, id);
+  }
+
+  /** Procura de novo o par das linhas pendentes (compra/conta lançada depois do extrato). */
+  @Post('imports/:id/rematch')
+  async rematch(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
+    return { matched: await this.reconciliation.rematchPending(user.storeId, id) };
+  }
+
+  @Get('lines/:id/candidates')
+  candidates(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.ledger.lineCandidates(user.storeId, id);
+  }
+
+  @Post('lines/:id/link')
+  async link(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const parsed = LinkSchema.safeParse(body);
+    if (!parsed.success) throw new UnprocessableEntityException(parsed.error.flatten());
+    await this.ledger.linkLine(user.storeId, id, parsed.data, user.sub);
+    return { ok: true };
   }
 
   @Post('import')
