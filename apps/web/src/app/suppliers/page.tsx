@@ -190,7 +190,7 @@ export default function SuppliersPage() {
           className="w-full rounded border px-3 py-2"
         />
 
-        <div className="overflow-hidden rounded-lg border">
+        <div className="overflow-x-auto rounded-lg border">
           <table className="w-full">
             <thead>
               <tr className="border-b bg-zinc-50 text-left">
@@ -238,7 +238,7 @@ export default function SuppliersPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <motion.form
             onSubmit={handleUpdate}
-            className="card w-full max-w-md space-y-3 p-5"
+            className="card max-h-[90dvh] w-full max-w-md space-y-3 overflow-y-auto p-5"
             initial={{ opacity: 0, scale: 0.96 }}
             animate={{ opacity: 1, scale: 1 }}
           >

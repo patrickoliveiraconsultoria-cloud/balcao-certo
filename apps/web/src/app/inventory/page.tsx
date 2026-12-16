@@ -496,7 +496,7 @@ export default function InventoryPage() {
       {viewing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setViewing(null)}>
           <motion.div
-            className="card w-full max-w-lg space-y-3 p-5"
+            className="card max-h-[90dvh] w-full max-w-lg space-y-3 overflow-y-auto p-5"
             initial={{ opacity: 0, scale: 0.96 }}
             animate={{ opacity: 1, scale: 1 }}
             onClick={(e) => e.stopPropagation()}

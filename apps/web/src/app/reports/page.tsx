@@ -164,7 +164,7 @@ export default function ReportsPage() {
     <div className="page">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="page-title">Relatórios</h1>
-        <div className="flex items-center gap-2 text-sm">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
           <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="rounded border px-3 py-2" />
           <span className="text-zinc-400">até</span>
           <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="rounded border px-3 py-2" />
@@ -274,7 +274,7 @@ export default function ReportsPage() {
             {abcCurve.length === 0 ? (
               <p className="py-6 text-center text-sm text-zinc-500">Sem vendas no período.</p>
             ) : (
-              <div className="max-h-96 overflow-y-auto rounded-lg border">
+              <div className="max-h-96 overflow-auto rounded-lg border">
                 <table className="w-full text-sm">
                   <thead className="sticky top-0 bg-zinc-50">
                     <tr className="border-b text-left">
@@ -317,7 +317,7 @@ export default function ReportsPage() {
         {acquirerFees.length === 0 ? (
           <p className="py-6 text-center text-sm text-zinc-500">Sem pagamentos com adquirente registrado no período.</p>
         ) : (
-          <div className="overflow-hidden rounded-lg border">
+          <div className="overflow-x-auto rounded-lg border">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b bg-zinc-50 text-left">
@@ -361,7 +361,7 @@ export default function ReportsPage() {
         {supplierPayments.length === 0 ? (
           <p className="py-6 text-center text-sm text-zinc-500">Sem pagamentos registrados no período.</p>
         ) : (
-          <div className="overflow-hidden rounded-lg border">
+          <div className="overflow-x-auto rounded-lg border">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b bg-zinc-50 text-left">
@@ -391,7 +391,7 @@ export default function ReportsPage() {
         {byChartOfAccount.length === 0 ? (
           <p className="py-6 text-center text-sm text-zinc-500">Sem contas pagas/recebidas no período.</p>
         ) : (
-          <div className="overflow-hidden rounded-lg border">
+          <div className="overflow-x-auto rounded-lg border">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b bg-zinc-50 text-left">
@@ -419,7 +419,7 @@ export default function ReportsPage() {
         {purchasesBySupplier.length === 0 ? (
           <p className="py-6 text-center text-sm text-zinc-500">Sem compras confirmadas no período.</p>
         ) : (
-          <div className="overflow-hidden rounded-lg border">
+          <div className="overflow-x-auto rounded-lg border">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b bg-zinc-50 text-left">
@@ -447,7 +447,7 @@ export default function ReportsPage() {
         {cashClosings.length === 0 ? (
           <p className="py-6 text-center text-sm text-zinc-500">Nenhum fechamento sincronizado no período.</p>
         ) : (
-          <div className="overflow-hidden rounded-lg border">
+          <div className="overflow-x-auto rounded-lg border">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b bg-zinc-50 text-left">

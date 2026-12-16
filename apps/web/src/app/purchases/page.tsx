@@ -419,7 +419,7 @@ export default function PurchasesPage() {
         </button>
       </div>
 
-      <div className="card overflow-hidden p-0">
+      <div className="card overflow-x-auto p-0">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b bg-zinc-50 text-left">

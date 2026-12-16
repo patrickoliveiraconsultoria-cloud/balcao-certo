@@ -1,5 +1,6 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { Pool } from 'pg';
+import { LOSS_NOT_UNDONE } from '../losses/losses.service.js';
 import { PG_POOL, STORE_TIME_ZONE } from '../database/database.module.js';
 import { suggestionMath } from './purchase-suggestion.js';
 
@@ -469,7 +470,15 @@ export class ReportsService {
     const byGroup = new Map(expenseRows.map((r) => [r.dre_group, Number(r.total)]));
 
     const revenue = Number(salesRows[0].revenue) + (byGroup.get('revenue') ?? 0);
-    const cogs = Number(salesRows[0].cogs) + (byGroup.get('cogs') ?? 0);
+    // Avarias e perdas (quebrou, venceu...) valem o custo do produto no dia.
+    const { rows: lossRows } = await this.pool.query<{ total: string }>(
+      `SELECT COALESCE(SUM(-m.quantity * COALESCE(m.unit_cost, 0)), 0) AS total
+       FROM stock_movement m
+       WHERE m.store_id = $1 AND m.type = 'LOSS' AND m.created_at_client BETWEEN $2 AND $3 AND ${LOSS_NOT_UNDONE}`,
+      [storeId, from, to],
+    );
+    const losses = Number(lossRows[0].total);
+    const cogs = Number(salesRows[0].cogs) + (byGroup.get('cogs') ?? 0) + losses;
     const acquirerFee = Number(feeRows[0].fee) + (byGroup.get('acquirer_fee') ?? 0);
     const fixedExpense = byGroup.get('fixed_expense') ?? 0;
     const variableExpense = byGroup.get('variable_expense') ?? 0;
@@ -497,6 +506,7 @@ export class ReportsService {
     const details: Record<string, { name: string; total: number }[]> = {};
     for (const r of detailRows) (details[r.dre_group] ??= []).push({ name: r.name, total: Number(r.total) });
     (details.cogs ??= []).unshift({ name: 'Custo dos produtos vendidos', total: Number(salesRows[0].cogs) });
+    if (losses > 0) details.cogs.push({ name: 'Avarias e perdas', total: losses });
     (details.revenue ??= []).unshift({ name: 'Vendas', total: Number(salesRows[0].revenue) });
     (details.acquirer_fee ??= []).unshift({ name: 'Taxas das vendas no cartão/Pix', total: Number(feeRows[0].fee) });
 

@@ -171,7 +171,7 @@ export default function CustomersPage() {
           className="w-full rounded border px-3 py-2"
         />
 
-        <div className="overflow-hidden rounded-lg border">
+        <div className="overflow-x-auto rounded-lg border">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b bg-zinc-50 text-left">
@@ -226,7 +226,7 @@ export default function CustomersPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <motion.form
             onSubmit={handleUpdate}
-            className="card w-full max-w-md space-y-3 p-5"
+            className="card max-h-[90dvh] w-full max-w-md space-y-3 overflow-y-auto p-5"
             initial={{ opacity: 0, scale: 0.96 }}
             animate={{ opacity: 1, scale: 1 }}
           >
@@ -273,7 +273,7 @@ export default function CustomersPage() {
 
       {ledgerFor && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <motion.div className="card w-full max-w-lg space-y-3 p-5" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }}>
+          <motion.div className="card max-h-[90dvh] w-full max-w-lg space-y-3 overflow-y-auto p-5" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }}>
             <div className="flex items-center justify-between">
               <h2 className="font-medium">Fiado — {ledgerFor.name}</h2>
               <span className={`font-semibold ${ledgerFor.balanceCached > 0 ? "text-red-600" : ""}`}>

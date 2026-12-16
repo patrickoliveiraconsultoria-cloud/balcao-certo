@@ -95,7 +95,7 @@ export default function PurchaseSuggestionsPage() {
     <div className="page">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="page-title">Sugestão de pedido</h1>
-        <div className="flex flex-wrap items-center gap-2 text-sm">
+        <div className="flex max-w-full flex-wrap items-center gap-2 text-sm">
           <span className="text-zinc-500">Período de análise:</span>
           <select value={days} onChange={(e) => setDays(Number(e.target.value))} className="rounded border px-3 py-2">
             {PERIOD_OPTIONS.map((d) => (
@@ -182,7 +182,7 @@ export default function PurchaseSuggestionsPage() {
             {!supplierPhone(supplierName) && supplierName !== "Sem fornecedor identificado" && (
               <p className="text-xs text-amber-600">Esse fornecedor não tem telefone cadastrado — o link abrirá sem número preenchido.</p>
             )}
-            <div className="overflow-hidden rounded-lg border">
+            <div className="overflow-x-auto rounded-lg border">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b bg-zinc-50 text-left">

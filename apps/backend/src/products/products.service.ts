@@ -40,7 +40,8 @@ export class ProductsService {
     const { rows } = await this.pool.query<ProductRow>(
       `SELECT * FROM product
        WHERE store_id = $1 AND deleted_at IS NULL
-         AND ($2::text IS NULL OR name ILIKE '%' || $2 || '%' OR sku ILIKE '%' || $2 || '%')
+         AND ($2::text IS NULL OR name ILIKE '%' || $2 || '%' OR sku ILIKE '%' || $2 || '%'
+              OR EXISTS (SELECT 1 FROM product_barcode b WHERE b.product_id = product.id AND b.barcode = btrim($2)))
        ORDER BY name`,
       [storeId, search ?? null],
     );

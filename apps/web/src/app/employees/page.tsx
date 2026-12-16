@@ -112,7 +112,7 @@ export default function EmployeesPage() {
     <div className="page">
       <h1 className="page-title">Funcionários</h1>
 
-      <form onSubmit={handleCreate} className="card grid gap-3 p-5 sm:grid-cols-2">
+      <form onSubmit={handleCreate} className="card grid grid-cols-1 gap-3 p-5 sm:grid-cols-2">
         <h2 className="section-title sm:col-span-2">Cadastrar funcionário</h2>
         <label className="flex flex-col gap-1 text-sm font-medium">
           Nome

@@ -123,7 +123,7 @@ export default function PromotionsPage() {
             ))}
           </select>
 
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <select
               value={discountType}
               onChange={(e) => setDiscountType(e.target.value as DiscountType)}
@@ -182,7 +182,7 @@ export default function PromotionsPage() {
 
       {error && <ErrorState message={error} compact />}
 
-      <div className="card overflow-hidden p-0">
+      <div className="card overflow-x-auto p-0">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b bg-zinc-50 text-left">

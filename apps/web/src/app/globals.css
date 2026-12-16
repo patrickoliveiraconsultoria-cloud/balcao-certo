@@ -56,10 +56,17 @@ body {
   input,
   select,
   textarea {
+    /* nunca mais largo que a tela (nome de produto comprido no celular) */
+    max-width: 100%;
+    min-width: 0;
     border-radius: 8px;
     border-color: var(--border-strong);
     background-color: var(--surface-card);
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  label {
+    max-width: 100%;
   }
 
   input:disabled,

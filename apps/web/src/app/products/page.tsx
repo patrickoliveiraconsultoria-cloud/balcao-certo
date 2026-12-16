@@ -214,7 +214,7 @@ export default function ProductsPage() {
     <div className="page">
       <h1 className="page-title">Produtos</h1>
 
-      <form onSubmit={handleCreate} className="card grid grid-cols-2 gap-3 p-5 sm:grid-cols-6">
+      <form onSubmit={handleCreate} className="card grid grid-cols-2 gap-3 p-5 sm:grid-cols-6 max-sm:order-3">
         <input
           ref={nameRef}
           placeholder="Nome"
@@ -300,7 +300,7 @@ export default function ProductsPage() {
         </p>
       </form>
 
-      <div className="card flex flex-wrap items-center gap-2 p-4 text-sm">
+      <div className="card flex flex-wrap items-center gap-2 p-4 text-sm max-sm:order-3">
         <span className="text-zinc-500">Categorias:</span>
         {categories.map((c) => (
           <span key={c.id} className="rounded-full bg-zinc-100 px-3 py-1">
@@ -319,7 +319,7 @@ export default function ProductsPage() {
         </button>
       </div>
 
-      <div className="card p-5">
+      <div className="card p-5 max-sm:order-3">
         <h2 className="mb-2 font-medium">Cadastro em lote (planilha .xlsx/.csv ou PDF de lista de preços)</h2>
         <input ref={fileInputRef} type="file" accept=".xlsx,.xls,.csv,.pdf" onChange={handleFileSelected} disabled={importing} />
         {importing && <p className="text-sm text-zinc-500">Lendo arquivo...</p>}
@@ -331,7 +331,7 @@ export default function ProductsPage() {
               existente serão atualizadas (custo/preço/categoria); as demais criam produtos novos. Categorias que
               ainda não existem são criadas automaticamente.
             </p>
-            <div className="overflow-hidden rounded-lg border">
+            <div className="overflow-x-auto rounded-lg border">
               <table className="w-full">
                 <thead>
                   <tr className="border-b bg-zinc-50 text-left">
@@ -377,9 +377,9 @@ export default function ProductsPage() {
         )}
       </div>
 
-      <div className="card space-y-3 p-5">
+      <div className="card space-y-3 p-4 max-sm:order-1 sm:p-5">
         <input
-          placeholder="Buscar por nome ou SKU..."
+          placeholder="Buscar por nome ou código de barras..."
           value={search}
           onChange={(e) => {
             setSearch(e.target.value);
@@ -399,7 +399,33 @@ export default function ProductsPage() {
           </div>
         )}
 
-        <div className="overflow-hidden rounded-lg border">
+        {/* Celular: um cartão por produto, toca para abrir. */}
+        <ul className="divide-y rounded-lg border sm:hidden">
+          {products.map((p) => {
+            const low = p.stockQtyCached <= p.stockMin;
+            return (
+              <li key={p.id} className={!p.active ? "opacity-50" : ""}>
+                <button type="button" onClick={() => setEditingProduct(p)} className="flex w-full items-center gap-3 p-3 text-left">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium leading-snug">{p.name}</p>
+                    <p className="text-xs text-zinc-500">
+                      {categoryName(p.categoryId)} · custo {brl(p.costLast)}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="font-semibold">{brl(p.priceSale)}</p>
+                    <p className={`text-xs ${p.stockQtyCached < 0 ? "font-semibold text-red-700" : low ? "text-amber-700" : "text-zinc-500"}`}>
+                      estoque {p.stockQtyCached.toLocaleString("pt-BR", { maximumFractionDigits: 3 })}
+                    </p>
+                  </div>
+                  <Pencil size={15} className="shrink-0 text-zinc-400" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+
+        <div className="hidden overflow-x-auto rounded-lg border sm:block">
           <table className="w-full">
             <thead>
               <tr className="border-b bg-zinc-50 text-left">

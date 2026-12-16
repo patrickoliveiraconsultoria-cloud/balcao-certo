@@ -1024,3 +1024,51 @@ export interface OpenTabAlert {
 export function getOpenTabAlerts(): Promise<OpenTabAlert[]> {
   return authedFetch("/alerts/open-tabs");
 }
+
+// ---- Avarias e perdas ------------------------------------------------------
+export interface LossItem {
+  id: string;
+  at: string;
+  productId: string;
+  productName: string;
+  unit: string;
+  quantity: number;
+  reason: string;
+  note: string | null;
+  unitCost: number;
+  value: number;
+  userName: string | null;
+}
+export interface LossSummaryRow {
+  name: string;
+  quantity: number;
+  value: number;
+  count: number;
+}
+export interface LossReport {
+  items: LossItem[];
+  byReason: LossSummaryRow[];
+  byProduct: LossSummaryRow[];
+  totalValue: number;
+  totalCount: number;
+}
+
+export function listLosses(from: string, to: string): Promise<LossReport> {
+  return authedFetch(`/losses?from=${from}&to=${to}`);
+}
+
+export function createLoss(input: {
+  productId: string;
+  quantity: number;
+  reason: string;
+  note?: string;
+}): Promise<{ id: string; productName: string; quantity: number; value: number }> {
+  return authedFetch(`/losses`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function undoLoss(id: string): Promise<{ ok: boolean }> {
+  return authedFetch(`/losses/${id}/undo`, { method: "POST" });
+}

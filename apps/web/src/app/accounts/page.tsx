@@ -624,7 +624,7 @@ export default function AccountsPage() {
         </button>
       </div>
 
-      <div className="card overflow-hidden p-0">
+      <div className="card overflow-x-auto p-0">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b bg-zinc-50 text-left">
@@ -742,7 +742,7 @@ export default function AccountsPage() {
       {reversing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setReversing(null)}>
           <motion.div
-            className="card w-full max-w-sm space-y-3 p-5"
+            className="card max-h-[90dvh] w-full max-w-sm space-y-3 overflow-y-auto p-5"
             initial={{ opacity: 0, scale: 0.96 }}
             animate={{ opacity: 1, scale: 1 }}
             onClick={(e) => e.stopPropagation()}
@@ -784,7 +784,7 @@ export default function AccountsPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setPayingAccount(null)}>
           <motion.form
             onSubmit={handleConfirmPay}
-            className="card w-full max-w-sm space-y-3 p-5"
+            className="card max-h-[90dvh] w-full max-w-sm space-y-3 overflow-y-auto p-5"
             initial={{ opacity: 0, scale: 0.96 }}
             animate={{ opacity: 1, scale: 1 }}
             onClick={(e) => e.stopPropagation()}

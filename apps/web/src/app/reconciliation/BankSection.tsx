@@ -321,7 +321,7 @@ export function BankReconciliationSection() {
                 Pagos em dinheiro do caixa/cofre (normal, não passam pelo banco) ou por outra conta. Se deviam ter saído desta conta,
                 confira a data e o valor.
               </p>
-              <div className="overflow-hidden rounded-lg border">
+              <div className="overflow-x-auto rounded-lg border">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b bg-zinc-50 text-left">
@@ -373,7 +373,7 @@ export function BankReconciliationSection() {
         </div>
       )}
 
-      <div className="card overflow-hidden p-0">
+      <div className="card overflow-x-auto p-0">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b bg-zinc-50 text-left">

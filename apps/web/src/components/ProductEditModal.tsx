@@ -127,7 +127,7 @@ export function ProductEditModal({
           onClick={onClose}
         >
           <motion.div
-            className="card w-full max-w-sm space-y-3 p-6"
+            className="card max-h-[90dvh] w-full max-w-sm space-y-3 overflow-y-auto p-6"
             initial={{ opacity: 0, scale: 0.95, y: 8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95 }}
