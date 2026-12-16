@@ -1,11 +1,11 @@
 {
-  "version": "1.0.12",
-  "notes": "Botões rápidos da tela de venda atualizam o preço sozinhos (a cada 20 s e ao voltar para a janela) — preço alterado no painel não fica mais o antigo no botão",
-  "pub_date": "2026-12-15T13:02:48.909Z",
+  "version": "1.0.13",
+  "notes": "Avarias: na tela Estoque, registre o que quebrou, furou ou venceu",
+  "pub_date": "2026-12-16T15:55:49.037Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSOFR1TWFjK1k2OEwrdnNVUkdncjdjL056YVRzV3JPZXFPWHpqRzFPQWdXa1Y0V3E2dkJiU2ZYZnJBL1dLZno4M0RyRFhyZWFTcENiYmZMaW9WUWhTK2MyWEZ5MWdlRHdFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MzM5NzY3CWZpbGU6QmFsY2FvIENlcnRvIFBEVl8xLjAuMTJfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjEuMC4xMgpEL1RNK1pTYXl0c2dxT2tqd3FCMkxSbEVZOTFFQXcyREdYM1Q2Rk9leGRXK2RQU0g4YUl1Zmo0SEpvTmNWajNYbGRqbE1ielI2M08zS3dlUk9UanBBUT09Cg==",
-      "url": "https://balcao-certo-web-two.vercel.app/pdv/Balcao-Certo-PDV_1.0.12_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSOFR1TWFjK1k2OER6czFJL1l0V3hMTHRISHNGd3pRRDRVZ1VZQURORUhzVURWUHo0OVB4eHVxWlRrRnQrd2VOaFhINzBURFlITzVXZmtIajVkZkFEYXlSb2RCQ2lCQlE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NDM2NTQ3CWZpbGU6QmFsY2FvIENlcnRvIFBEVl8xLjAuMTNfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjEuMC4xMwppbGN5N0V5T3pJYTI2WktFNTZWdTZqLy9mbW9zVEYxNmVGZGwvMjJZVVE2WWJWZUJJU1FYd0V5cENqbkV0bDcrYU9MLzZyZDNZc2hGdTdMVmVLYTJBdz09Cg==",
+      "url": "https://balcao-certo-web-two.vercel.app/pdv/Balcao-Certo-PDV_1.0.13_x64-setup.exe"
     }
   }
 }
