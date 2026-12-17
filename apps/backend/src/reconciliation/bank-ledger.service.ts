@@ -378,6 +378,49 @@ export class BankLedgerService {
     );
   }
 
+  /**
+   * Exclui uma importação do extrato desfazendo tudo o que as linhas dela
+   * fizeram: despesas lançadas são estornadas, baixas de contas desfeitas,
+   * vendas da maquininha e do caixa voltam a ficar sem recebimento.
+   */
+  async deleteImport(storeId: string, importId: string, userId?: string) {
+    const client = await this.pool.connect();
+    let fileName: string | null = null;
+    try {
+      await client.query('BEGIN');
+      const { rows: imp } = await client.query<{ file_name: string | null }>(
+        `SELECT file_name FROM bank_statement_import WHERE id = $1 AND store_id = $2 FOR UPDATE`,
+        [importId, storeId],
+      );
+      if (!imp[0]) throw new NotFoundException('Importação não encontrada');
+      fileName = imp[0].file_name;
+      const { rows } = await client.query<BankLineRow>(
+        `SELECT b.id, b.posted_at, b.description, b.amount, b.status, b.match_kind, b.matched_transaction_id
+         FROM bank_statement_line b WHERE b.import_id = $1 FOR UPDATE`,
+        [importId],
+      );
+      await client.query(`UPDATE bank_statement_line SET matched_transaction_id = NULL WHERE import_id = $1`, [importId]);
+      for (const row of rows) {
+        if (row.match_kind === 'payment') await this.unlinkPayment(client, storeId, row);
+        if (row.match_kind === 'created' && row.matched_transaction_id) {
+          await this.money.reverseByReference(client, 'financial_transaction', row.matched_transaction_id);
+          await client.query(`DELETE FROM account_payable_receivable WHERE store_id = $1 AND origin_reference = $2`, [storeId, `bank_line:${row.id}`]);
+        }
+      }
+      const ids = rows.map((r) => r.id);
+      await client.query(`UPDATE acquirer_settlement_line SET bank_line_id = NULL, received_on = NULL WHERE bank_line_id = ANY($1::uuid[])`, [ids]);
+      await client.query(`UPDATE sale_payment SET bank_line_id = NULL WHERE bank_line_id = ANY($1::uuid[])`, [ids]);
+      await client.query(`DELETE FROM bank_statement_import WHERE id = $1`, [importId]);
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+    await this.audit.log({ storeId, userId, entityType: 'bank_statement_import', entityId: importId, action: 'delete', before: { fileName } });
+  }
+
   /** Desfaz um lançamento feito a partir da linha (à mão ou por regra) ou a marcação de transferência. */
   async unclassify(storeId: string, lineId: string, userId?: string) {
     const client = await this.pool.connect();

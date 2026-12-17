@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   classifyBankLine,
   createChartOfAccount,
+  deleteBankImport,
   deleteBankRule,
   formatDateOnly,
   getBankImport,
@@ -119,6 +120,22 @@ export function BankReconciliationSection() {
       setResult(await getBankImport(id));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao abrir importação");
+    }
+  }
+
+  async function handleDeleteImport(h: BankImportHistoryItem) {
+    const ok = window.confirm(
+      `Excluir a importação "${h.fileName ?? "sem nome"}"?\n\nTudo o que ela lançou é desfeito: despesas lançadas por ela são apagadas, baixas de contas estornadas e as vendas que ela conferiu voltam a ficar sem recebimento. As outras importações procuram par de novo.\n\nUse para arquivo repetido ou errado. Depois você pode importar de novo: o que já estiver em outra importação é pulado.`,
+    );
+    if (!ok) return;
+    try {
+      setError(null);
+      const { matched } = await deleteBankImport(h.id);
+      if (result?.importId === h.id) setResult(null);
+      setRematchInfo(`Importação excluída.${matched > 0 ? ` ${matched} linha(s) de outras importações encontraram par agora.` : ""}`);
+      setHistory(await listBankImports());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao excluir importação");
     }
   }
 
@@ -443,6 +460,7 @@ export function BankReconciliationSection() {
         </div>
       )}
 
+      {!result && rematchInfo && <p className="text-sm text-green-700">{rematchInfo}</p>}
       <div className="card overflow-x-auto p-0">
         <table className="w-full text-sm">
           <thead>
@@ -466,6 +484,9 @@ export function BankReconciliationSection() {
                 <td className="px-3 py-2">
                   <button onClick={() => handleOpenHistory(h.id)} className="text-xs text-blue-700 hover:underline">
                     ver
+                  </button>
+                  <button onClick={() => handleDeleteImport(h)} className="ml-3 text-xs text-red-600 hover:underline">
+                    excluir
                   </button>
                 </td>
               </tr>

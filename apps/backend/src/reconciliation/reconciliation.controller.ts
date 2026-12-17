@@ -49,6 +49,13 @@ export class ReconciliationController {
     return { matched: await this.reconciliation.rematchPending(user.storeId, id) };
   }
 
+  /** Exclui a importação (ex.: arquivo repetido) desfazendo o que ela lançou; as outras procuram par de novo. */
+  @Delete('imports/:id')
+  async deleteImport(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
+    await this.ledger.deleteImport(user.storeId, id, user.sub);
+    return { matched: await this.reconciliation.rematchPending(user.storeId) };
+  }
+
   @Get('lines/:id/candidates')
   candidates(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.ledger.lineCandidates(user.storeId, id);

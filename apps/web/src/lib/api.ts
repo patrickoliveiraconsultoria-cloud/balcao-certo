@@ -554,6 +554,11 @@ export function classifyBankLine(lineId: string, input: ClassifyBankLineInput): 
   return authedFetch(`/reconciliation/lines/${lineId}/classify`, { method: "POST", body: JSON.stringify(input) });
 }
 
+/** Exclui uma importação do extrato desfazendo o que ela lançou. */
+export function deleteBankImport(importId: string): Promise<{ matched: number }> {
+  return authedFetch(`/reconciliation/imports/${importId}`, { method: "DELETE" });
+}
+
 /** Procura de novo o par das linhas pendentes (compra/conta lançada depois do extrato). */
 export function rematchBankImport(importId: string): Promise<{ matched: number }> {
   return authedFetch(`/reconciliation/imports/${importId}/rematch`, { method: "POST" });

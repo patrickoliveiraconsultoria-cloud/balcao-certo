@@ -50,19 +50,26 @@ export class ReconciliationService {
       let matchedCount = 0;
       let skippedCount = 0;
 
+      // Reimportar o mesmo período (outro OFX, ou o CSV/Excel do mesmo extrato,
+      // que não traz código da transação) não duplica: em cada dia, cada valor
+      // que já está em outra importação conta uma vez e é pulado aqui.
+      const dates = [...new Set(parsed.map((p) => p.postedAt))];
+      const { rows: existing } = await client.query<{ d: string; amount: string; n: number }>(
+        `SELECT b.posted_at::text AS d, b.amount, COUNT(*)::int AS n
+         FROM bank_statement_line b JOIN bank_statement_import i ON i.id = b.import_id
+         WHERE i.store_id = $1 AND i.id <> $2 AND b.posted_at = ANY($3::date[])
+         GROUP BY 1, 2`,
+        [storeId, importId, dates],
+      );
+      const already = new Map(existing.map((e) => [`${e.d}|${Number(e.amount).toFixed(2)}`, e.n]));
+
       for (const p of parsed) {
-        // Reimportar o mesmo extrato (OFX traz FITID) não duplica nem deixa a
-        // mesma entrada "sem origem" por já ter sido conferida antes.
-        if (p.fitId) {
-          const { rows: dup } = await client.query(
-            `SELECT 1 FROM bank_statement_line b JOIN bank_statement_import i ON i.id = b.import_id
-             WHERE i.store_id = $1 AND i.id <> $2 AND b.fit_id = $3 AND b.posted_at = $4 AND b.amount = $5 LIMIT 1`,
-            [storeId, importId, p.fitId, p.postedAt, p.amount],
-          );
-          if (dup.length) {
-            skippedCount++;
-            continue;
-          }
+        const key = `${p.postedAt}|${p.amount.toFixed(2)}`;
+        const left = already.get(key) ?? 0;
+        if (left > 0) {
+          already.set(key, left - 1);
+          skippedCount++;
+          continue;
         }
         const { rows: lineRows } = await client.query<{ id: string }>(
           `INSERT INTO bank_statement_line (import_id, posted_at, description, amount, fit_id, status)
