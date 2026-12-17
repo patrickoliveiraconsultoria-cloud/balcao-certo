@@ -9,7 +9,7 @@ import type {
 import type { Pool, PoolClient } from 'pg';
 import { AuditService } from '../audit/audit.service.js';
 import { PG_POOL, STORE_TIME_ZONE } from '../database/database.module.js';
-import { matchAcquirerReceipt } from './acquirer-receipts.js';
+import { matchAcquirerReceipt, promotePixSaleLines } from './acquirer-receipts.js';
 import { parseAcquirerSettlementCsv, type ParsedSettlementLine } from './acquirer-settlement-parser.js';
 
 const MATCH_WINDOW_DAYS = 1;
@@ -292,6 +292,7 @@ export class AcquirerReconciliationService {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      await promotePixSaleLines(client, storeId, null);
       const { rows } = await client.query<{ id: string; posted_at: Date; amount: string }>(
         `SELECT b.id, b.posted_at, b.amount FROM bank_statement_line b
          JOIN bank_statement_import i ON i.id = b.import_id

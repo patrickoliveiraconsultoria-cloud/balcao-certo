@@ -3,7 +3,7 @@ import type { BankImportResult, CreateExpenseFromLineInput } from '@pata-beer/sh
 import type { Pool, PoolClient } from 'pg';
 import { AuditService } from '../audit/audit.service.js';
 import { PG_POOL, STORE_TIME_ZONE } from '../database/database.module.js';
-import { EXPECTED_DATE_SQL, matchAcquirerReceipt } from './acquirer-receipts.js';
+import { EXPECTED_DATE_SQL, matchAcquirerReceipt, promotePixSaleLines } from './acquirer-receipts.js';
 import { BankLedgerService } from './bank-ledger.service.js';
 import { parseCsvText, parseOfx, parseXlsx, type ParsedBankLine } from './ofx-csv-parser.js';
 
@@ -200,6 +200,7 @@ export class ReconciliationService {
     let matched = 0;
     try {
       await client.query('BEGIN');
+      matched += await promotePixSaleLines(client, storeId, importId ?? null);
       const { rows } = await client.query<{ id: string; posted_at: Date; amount: string; description: string | null }>(
         `SELECT b.id, b.posted_at, b.amount, b.description
          FROM bank_statement_line b JOIN bank_statement_import i ON i.id = b.import_id

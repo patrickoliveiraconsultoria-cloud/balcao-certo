@@ -26,7 +26,7 @@ export interface PendingReceipt {
  * senão o total de um período que termina no dia do extrato (depósito do dia
  * ou do fim de semana) — só débito, só crédito, só cartões, tudo ou só Pix.
  */
-export function pickReceipt(postedAt: string, amount: number, pending: PendingReceipt[]): string[] | null {
+export function pickReceipt(postedAt: string, amount: number, pending: PendingReceipt[], singleOnly = false): string[] | null {
   const day = (offset: number) => {
     const d = new Date(`${postedAt}T00:00:00Z`);
     d.setUTCDate(d.getUTCDate() + offset);
@@ -38,6 +38,7 @@ export function pickReceipt(postedAt: string, amount: number, pending: PendingRe
     .filter((p) => Math.abs(p.net - amount) < SINGLE_TOLERANCE && p.expected >= day(-LOOKBACK_DAYS) && p.expected <= day(1))
     .sort((a, b) => distance(a.expected) - distance(b.expected));
   if (singles[0]) return [singles[0].id];
+  if (singleOnly) return null;
 
   // InfinitePay deposita no dia seguinte um total para o débito e outro para o
   // crédito; outras adquirentes juntam tudo. Tenta cada recorte.
@@ -68,6 +69,7 @@ export async function matchAcquirerReceipt(
   bankLineId: string,
   postedAt: string,
   amount: number,
+  singleOnly = false,
 ): Promise<number> {
   const { rows } = await client.query<{ id: string; expected: Date; net: string; payment_type: string }>(
     `SELECT l.id, ${EXPECTED_DATE_SQL} AS expected, l.net_amount AS net, l.payment_type
@@ -83,7 +85,7 @@ export async function matchAcquirerReceipt(
     net: Number(r.net),
     paymentType: r.payment_type,
   }));
-  const ids = pickReceipt(postedAt, amount, pending);
+  const ids = pickReceipt(postedAt, amount, pending, singleOnly);
   if (!ids) return 0;
   await client.query(`UPDATE acquirer_settlement_line SET bank_line_id = $1, received_on = $2 WHERE id = ANY($3::uuid[])`, [
     bankLineId,
@@ -91,4 +93,30 @@ export async function matchAcquirerReceipt(
     ids,
   ]);
   return ids.length;
+}
+
+/**
+ * Entrada de Pix que foi ligada direto à venda Pix do caixa (porque o
+ * relatório da maquininha ainda não tinha chegado) e que agora tem a venda
+ * da maquininha do mesmo valor: passa para a maquininha e solta a venda do
+ * caixa (ela pode ser de outro Pix, pago na chave). Devolve quantas mudou.
+ */
+export async function promotePixSaleLines(client: PoolClient, storeId: string, importId: string | null): Promise<number> {
+  const { rows } = await client.query<{ id: string; posted_at: Date; amount: string }>(
+    `SELECT b.id, b.posted_at, b.amount FROM bank_statement_line b
+     JOIN bank_statement_import i ON i.id = b.import_id
+     WHERE i.store_id = $1 AND b.match_kind = 'pix_sale' AND ($2::uuid IS NULL OR i.id = $2)
+     ORDER BY b.posted_at
+     FOR UPDATE OF b`,
+    [storeId, importId],
+  );
+  let moved = 0;
+  for (const r of rows) {
+    const covered = await matchAcquirerReceipt(client, storeId, r.id, r.posted_at.toISOString().slice(0, 10), Number(r.amount), true);
+    if (covered === 0) continue;
+    await client.query(`UPDATE sale_payment SET bank_line_id = NULL WHERE bank_line_id = $1`, [r.id]);
+    await client.query(`UPDATE bank_statement_line SET match_kind = 'acquirer' WHERE id = $1`, [r.id]);
+    moved++;
+  }
+  return moved;
 }
