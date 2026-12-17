@@ -1,11 +1,11 @@
 {
-  "version": "1.0.14",
-  "notes": "Copão e combo: opção com acréscimo no preço (Red Bull/Monster à parte)",
-  "pub_date": "2026-12-17T15:06:20.376Z",
+  "version": "1.0.15",
+  "notes": "Copão: pergunta se abriu garrafa do gin/energético escolhido",
+  "pub_date": "2026-12-17T15:40:18.498Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSOFR1TWFjK1k2OFBqZFo0S2dHOEluYkRUdHorUW00TmZpSjUxMzdEMDJMbzZuQ09TWlhvay9TeDhTWll5TzRaOVdjVHZWSU91YU9IN3JLQUJXaVBsWDluWXZjL2Z0alEwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NTE5OTc5CWZpbGU6QmFsY2FvIENlcnRvIFBEVl8xLjAuMTRfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjEuMC4xNApWV2w4UkhkUVE5aW5FazF3ZWUwZkcwcDVLMml2WndCVGVYNTl6UjBEM294U2JxVFBlcDlkbE1kOU4wWVR4SlpFSHU0bS9zWisxaWhpc1MzRzltbU1Cdz09Cg==",
-      "url": "https://balcao-certo-web-two.vercel.app/pdv/Balcao-Certo-PDV_1.0.14_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSOFR1TWFjK1k2OEpVQ1AzUHoyNVJuT01SN1ZKYyt3aUhOVUlYOTdtelN2OFNXWDJ3Tkt5b0NTNWMvVlZiSThlMUNGeHgyM3djbFpjdit6b0RqeXN4QXY5elp6M2V6WUE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NTIyMDE3CWZpbGU6QmFsY2FvIENlcnRvIFBEVl8xLjAuMTVfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjEuMC4xNQpFZHBHdTlPZmc3bkdmeW85dFJ3ekhxcDdYUGZYWE8vRUZ3dDh5bmhGNjhOUmwvZ1lCeTc3b0NFaWJEQjBiaEtveTcvdzcwYThiOC9ieTErTzFiTjFDQT09Cg==",
+      "url": "https://balcao-certo-web-two.vercel.app/pdv/Balcao-Certo-PDV_1.0.15_x64-setup.exe"
     }
   }
 }
