@@ -285,7 +285,7 @@ export class ReconciliationService {
       sales: acquirerRows.reduce((n, r) => n + Number(r.acquirer_sales), 0),
       amount: Math.round(acquirerRows.reduce((n, r) => n + Number(r.amount), 0) * 100) / 100,
     };
-    const acquirerPending = await this.findAcquirerPending(storeId, dates);
+    const acquirerPending = await this.findAcquirerPending(storeId, dates, importId);
 
     return { importId, fileName: importRows[0].file_name, matchedCount, lines, unmatchedSystemPayments, acquirerReceipts, acquirerPending };
   }
@@ -317,8 +317,13 @@ export class ReconciliationService {
     }));
   }
 
-  /** Vendas da maquininha que deviam ter caído dentro do período do extrato e não apareceram. */
-  private async findAcquirerPending(storeId: string, dates: string[]) {
+  /**
+   * Vendas da maquininha que deviam ter caído dentro do período do extrato e
+   * não apareceram. O extrato baixado no meio do dia termina naquela hora:
+   * o que foi vendido depois (ou o depósito que só cai mais tarde) não está
+   * no arquivo e não é cobrado — aparece no extrato seguinte.
+   */
+  private async findAcquirerPending(storeId: string, dates: string[], importId: string) {
     if (dates.length === 0) return [];
     const minDate = dates.reduce((a, b) => (a < b ? a : b));
     const maxDate = dates.reduce((a, b) => (a > b ? a : b));
@@ -337,8 +342,17 @@ export class ReconciliationService {
        JOIN acquirer_settlement_import i ON i.id = l.import_id
        WHERE i.store_id = $1 AND l.bank_line_id IS NULL
          AND ${EXPECTED_DATE_SQL} BETWEEN $2::date AND $3::date
+         AND NOT EXISTS (
+           -- arquivo baixado no próprio dia: só vale o que foi vendido até 30 min antes de importar
+           SELECT 1 FROM bank_statement_import bi
+           WHERE bi.id = $4
+             AND ${EXPECTED_DATE_SQL} >= (bi.imported_at AT TIME ZONE '${STORE_TIME_ZONE}')::date
+             AND (l.payment_type <> 'pix'
+                  OR l.sale_date + (CASE WHEN l.sale_time ~ '^\\d{1,2}[:h]\\d{2}' THEN replace(substring(l.sale_time from '^\\d{1,2}[:h]\\d{2}'), 'h', ':') ELSE '00:00' END)::time
+                     > (bi.imported_at AT TIME ZONE '${STORE_TIME_ZONE}') - interval '30 minutes')
+         )
        ORDER BY l.sale_date, l.sale_time`,
-      [storeId, minDate, maxDate],
+      [storeId, minDate, maxDate, importId],
     );
     return rows.map((r) => ({
       lineId: r.id,
