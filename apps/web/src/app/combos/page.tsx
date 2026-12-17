@@ -48,6 +48,36 @@ function spiritOf(name: string) {
     .trim();
 }
 
+/** Custo de 1 unidade (ou 1 ml da garrafa aberta): último custo, senão o médio. */
+function unitCost(p: Product, all: Product[]) {
+  const c = p.costLast > 0 ? p.costLast : p.costAvg;
+  if (c > 0 || !isOpen(p)) return c;
+  // Garrafa aberta sem custo: tira da garrafa fechada pelo tamanho no nome.
+  const closed = all.find((x) => x.name + OPEN_SUFFIX === p.name);
+  if (!closed) return 0;
+  const bottle = closed.costLast > 0 ? closed.costLast : closed.costAvg;
+  return bottle / mlFromName(closed.name, 1000);
+}
+
+/**
+ * Acréscimo de trocar o padrão (1ª opção, ex.: 400 ml de Long One) por esta
+ * (ex.: Red Bull lata): preço de venda da lata menos o CUSTO do que deixa de ir.
+ */
+function suggestDelta(option: OptionDraft, standard: OptionDraft, byId: Map<string, Product>, all: Product[]) {
+  const p = byId.get(option.productId);
+  const s = byId.get(standard.productId);
+  if (!p || !s) return null;
+  const sale = p.priceSale * num(option.quantity);
+  const saved = unitCost(s, all) * num(standard.quantity);
+  const delta = Math.round((sale - saved) * 100) / 100;
+  const sName = s.name.replace(OPEN_SUFFIX, "");
+  const sQty = `${num(standard.quantity)} ${unitOf(s)}`;
+  return {
+    delta,
+    text: `venda ${p.name} ${brl(sale)} − custo ${sQty} ${sName} ${brl(saved)} = ${brl(delta)}`,
+  };
+}
+
 type Template = { fixed: FixedDraft[]; groups: GroupDraft[]; missing: string[] };
 
 /** Monta o começo do copão/combo com o que existe no cadastro; a pessoa só confere e ajusta. */
@@ -76,7 +106,10 @@ function buildTemplate(kind: "copao" | "combo", combo: Product, products: Produc
     else groups.push({ name: "Qual destilado", picks: "1", options: spirits.map((p) => opt(p, "150")) });
     if (closedNotLinked.length > 0) missing.push(`garrafas ainda não ligadas em ml: ${closedNotLinked.map((p) => p.name).join(", ")}`);
     groups.push({ name: "Sabor do gelo", picks: "1", options: gelos.map((p) => opt(p, "1")) });
-    const energy = products.filter((p) => isOpen(p) && (has(p, "long one") || (has(p, "baly") && /2\s*l/i.test(p.name))));
+    // Long One primeiro: é o padrão (o botão Calcular desconta o custo dele).
+    const energy = products
+      .filter((p) => isOpen(p) && (has(p, "long one") || (has(p, "baly") && /2\s*l/i.test(p.name))))
+      .sort((a, b) => Number(has(b, "long one")) - Number(has(a, "long one")));
     groups.push({ name: "Energético", picks: "1", options: energy.map((p) => opt(p, "400")) });
   } else {
     const bottles = spirit ? products.filter((p) => isClosedItem(p) && has(p, spirit)) : [];
@@ -425,6 +458,14 @@ function GroupEditor({
   onRemove: () => void;
 }) {
   const [bulk, setBulk] = useState("");
+  const [calcInfo, setCalcInfo] = useState<Record<number, string>>({});
+  // "Calcular" só faz sentido em troca de energético (lata no lugar do Long One/Baly), não no gelo.
+  const canCalc = (o: OptionDraft, i: number) =>
+    i > 0 &&
+    !!o.productId &&
+    !!group.options[0]?.productId &&
+    unitOf(byId.get(o.productId)) !== "ml" &&
+    (unitOf(byId.get(group.options[0].productId)) === "ml" || /energ|bal+y|long/i.test(group.name));
   const matches = useMemo(() => {
     const q = norm(bulk.trim());
     if (q.length < 2) return [];
@@ -432,8 +473,11 @@ function GroupEditor({
   }, [bulk, products, exclude, group.options]);
 
   function addAll() {
-    const qty = group.options[0]?.quantity ?? "1";
-    onChange({ ...group, options: [...group.options, ...matches.map((p) => ({ productId: p.id, quantity: qty, priceDelta: "" }))] });
+    // Mesma quantidade da 1ª opção só se for da mesma unidade (400 ml de Long One ≠ 400 latas de Red Bull).
+    const first = group.options[0];
+    const firstUnit = first ? unitOf(byId.get(first.productId)) : null;
+    const qtyFor = (p: Product) => (first && firstUnit === unitOf(p) ? first.quantity : unitOf(p) === "ml" ? "150" : "1");
+    onChange({ ...group, options: [...group.options, ...matches.map((p) => ({ productId: p.id, quantity: qtyFor(p), priceDelta: "" }))] });
     setBulk("");
   }
 
@@ -460,7 +504,8 @@ function GroupEditor({
       </div>
       <p className="text-xs text-muted">
         Opções: quanto sai do estoque a cada escolha e, se mudar o preço, o acréscimo (+) ou desconto (−). Ex.: Red Bull à
-        parte = 1 un de Red Bull e <strong>+8</strong> (preço do Red Bull menos o Long One que não vai).
+        parte = 1 un de Red Bull e <strong>+8</strong>. O botão <strong>Calcular</strong> faz a conta: preço de venda da lata menos o
+        custo do que deixa de ir (a 1ª opção da lista, ex.: 400 ml de Long One). Deixe o padrão sempre em 1º.
       </p>
       {group.options.map((o, i) => (
         <div key={i} className="flex flex-wrap items-center gap-2">
@@ -473,7 +518,13 @@ function GroupEditor({
             products={products}
             value={o.productId}
             exclude={exclude}
-            onChange={(id) => onChange({ ...group, options: group.options.map((x, j) => (j === i ? { ...x, productId: id } : x)) })}
+            onChange={(id) => {
+              // Trocou ml por lata (ou o contrário)? A quantidade copiada da 1ª opção não serve.
+              const before = unitOf(byId.get(o.productId || group.options[0]?.productId));
+              const after = unitOf(byId.get(id));
+              const quantity = before === after ? o.quantity : after === "ml" ? "150" : "1";
+              onChange({ ...group, options: group.options.map((x, j) => (j === i ? { ...x, productId: id, quantity } : x)) });
+            }}
           />
           <label className="flex items-center gap-1 text-xs text-muted" title="Muda o preço quando esta opção é escolhida">
             preço +/− R$
@@ -490,6 +541,22 @@ function GroupEditor({
               aria-label="Acréscimo ou desconto no preço"
             />
           </label>
+          {canCalc(o, i) && (
+            <button
+              type="button"
+              className="btn-secondary"
+              title={`Preço de venda desta opção menos o custo de ${byId.get(group.options[0].productId)?.name ?? "a 1ª opção"} que deixa de ir`}
+              onClick={() => {
+                const r = suggestDelta(o, group.options[0], byId, products);
+                if (!r) return;
+                onChange({ ...group, options: group.options.map((x, j) => (j === i ? { ...x, priceDelta: String(r.delta) } : x)) });
+                setCalcInfo((c) => ({ ...c, [i]: r.text }));
+              }}
+            >
+              Calcular
+            </button>
+          )}
+          {calcInfo[i] && <span className="basis-full pl-28 text-xs text-muted">{calcInfo[i]}</span>}
           <RemoveButton label="Tirar opção" onClick={() => onChange({ ...group, options: group.options.filter((_, j) => j !== i) })} />
         </div>
       ))}
@@ -503,6 +570,27 @@ function GroupEditor({
         >
           <Plus size={14} className="mr-1 inline" /> Opção
         </button>
+        {group.options.some((o, i) => canCalc(o, i)) && (
+          <button
+            type="button"
+            className="btn-secondary"
+            title="Para cada lata/garrafa da lista (menos a 1ª): preço de venda menos o custo da 1ª opção"
+            onClick={() => {
+              const info: Record<number, string> = {};
+              const options = group.options.map((x, j) => {
+                if (!canCalc(x, j)) return x;
+                const r = suggestDelta(x, group.options[0], byId, products);
+                if (!r) return x;
+                info[j] = r.text;
+                return { ...x, priceDelta: String(r.delta) };
+              });
+              onChange({ ...group, options });
+              setCalcInfo(info);
+            }}
+          >
+            Calcular todos os acréscimos
+          </button>
+        )}
         <span className="text-xs text-muted">ou adicione vários de uma vez:</span>
         <input
           value={bulk}
