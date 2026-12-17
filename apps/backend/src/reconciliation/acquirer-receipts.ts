@@ -62,6 +62,48 @@ export function pickReceipt(postedAt: string, amount: number, pending: PendingRe
   return null;
 }
 
+export interface PendingCardSale {
+  id: string;
+  saleDate: string; // yyyy-mm-dd
+  saleTime: string;
+  expected: string;
+  net: number;
+  paymentType: string;
+}
+
+/** Desconto máximo da antecipação sobre o líquido (taxa de antecipar). */
+const MAX_ANTICIPATION_FEE = 0.1;
+
+/**
+ * Antecipação de recebíveis: o banco paga antes do dia previsto as vendas de
+ * cartão do dia (ou da véspera) que ainda não caíram, com um desconto. Pega,
+ * na ordem em que foram feitas, as vendas cujo líquido soma o valor antecipado
+ * (ou um pouco mais, a diferença é a taxa da antecipação). Tenta só crédito e
+ * depois todos os cartões.
+ */
+export function pickAnticipation(postedAt: string, amount: number, pending: PendingCardSale[]): string[] | null {
+  const prev = new Date(`${postedAt}T00:00:00Z`);
+  prev.setUTCDate(prev.getUTCDate() - 1);
+  const from = prev.toISOString().slice(0, 10);
+  const base = pending
+    .filter((p) => p.paymentType !== 'pix' && p.saleDate >= from && p.saleDate <= postedAt && p.expected > postedAt)
+    .sort((a, b) => (a.saleDate + a.saleTime).localeCompare(b.saleDate + b.saleTime));
+  const variants: Array<(p: PendingCardSale) => boolean> = [(p) => p.paymentType === 'credit', () => true];
+  for (const keep of variants) {
+    const group = base.filter(keep);
+    let sum = 0;
+    for (let i = 0; i < group.length; i++) {
+      sum += group[i].net;
+      if (sum + 0.01 < amount) continue;
+      if (amount >= sum * (1 - MAX_ANTICIPATION_FEE) - 0.01) return group.slice(0, i + 1).map((p) => p.id);
+      break;
+    }
+  }
+  return null;
+}
+
+export const isAnticipation = (description: string | null | undefined) => /antecip/i.test(description ?? '');
+
 /** Confere uma entrada do banco com vendas da maquininha ainda não recebidas. Devolve quantas vendas cobriu. */
 export async function matchAcquirerReceipt(
   client: PoolClient,
@@ -70,7 +112,33 @@ export async function matchAcquirerReceipt(
   postedAt: string,
   amount: number,
   singleOnly = false,
+  description?: string | null,
 ): Promise<number> {
+  if (isAnticipation(description)) {
+    const { rows } = await client.query<{ id: string; expected: Date; sale_date: Date; sale_time: string | null; net: string; payment_type: string }>(
+      `SELECT l.id, ${EXPECTED_DATE_SQL} AS expected, l.sale_date, l.sale_time, l.net_amount AS net, l.payment_type
+       FROM acquirer_settlement_line l
+       JOIN acquirer_settlement_import i ON i.id = l.import_id
+       WHERE i.store_id = $1 AND l.bank_line_id IS NULL AND l.payment_type <> 'pix'
+         AND l.sale_date BETWEEN $2::date - 1 AND $2::date`,
+      [storeId, postedAt],
+    );
+    const ids = pickAnticipation(
+      postedAt,
+      amount,
+      rows.map((r) => ({
+        id: r.id,
+        saleDate: r.sale_date.toISOString().slice(0, 10),
+        saleTime: r.sale_time ?? '',
+        expected: r.expected.toISOString().slice(0, 10),
+        net: Number(r.net),
+        paymentType: r.payment_type,
+      })),
+    );
+    if (!ids) return 0;
+    await client.query(`UPDATE acquirer_settlement_line SET bank_line_id = $1, received_on = $2 WHERE id = ANY($3::uuid[])`, [bankLineId, postedAt, ids]);
+    return ids.length;
+  }
   const { rows } = await client.query<{ id: string; expected: Date; net: string; payment_type: string }>(
     `SELECT l.id, ${EXPECTED_DATE_SQL} AS expected, l.net_amount AS net, l.payment_type
      FROM acquirer_settlement_line l
@@ -158,6 +226,40 @@ export async function improveAcquirerLinks(client: PoolClient, storeId: string):
     if (!better[0]) continue;
     await client.query(`UPDATE acquirer_settlement_line SET bank_line_id = NULL, received_on = NULL WHERE id = $1`, [r.line_id]);
     await client.query(`UPDATE acquirer_settlement_line SET bank_line_id = $1, received_on = $2 WHERE id = $3`, [r.bank_id, r.posted, better[0].id]);
+    swapped++;
+  }
+
+  // Ao contrário: entrada sem par cuja venda (mesmo valor) foi ligada a uma
+  // entrada de data mais longe (ex.: Pix de 15/12 ficou sem par porque a
+  // venda de 15/12 foi para um Pix igual de 17/12). A venda passa para a
+  // entrada mais perto; a outra volta a procurar par.
+  const { rows: loose } = await client.query<{ id: string; posted: Date; amount: string }>(
+    `SELECT b.id, b.posted_at AS posted, b.amount FROM bank_statement_line b
+     JOIN bank_statement_import bi ON bi.id = b.import_id
+     WHERE bi.store_id = $1 AND b.status = 'unmatched' AND b.amount > 0 AND COALESCE(b.description, '') !~* 'antecip'
+     ORDER BY b.posted_at
+     FOR UPDATE OF b`,
+    [storeId],
+  );
+  for (const r of loose) {
+    const { rows: taken } = await client.query<{ line_id: string; holder: string }>(
+      `SELECT l.id AS line_id, h.id AS holder
+       FROM acquirer_settlement_line l
+       JOIN acquirer_settlement_import i ON i.id = l.import_id
+       JOIN bank_statement_line h ON h.id = l.bank_line_id
+       WHERE i.store_id = $1 AND ABS(l.net_amount - $2) < ${SINGLE_TOLERANCE}
+         AND (SELECT COUNT(*) FROM acquirer_settlement_line x WHERE x.bank_line_id = h.id) = 1
+         AND ${EXPECTED_DATE_SQL} BETWEEN $3::date - ${LOOKBACK_DAYS} AND $3::date + 1
+         AND ABS(${EXPECTED_DATE_SQL} - $3::date) < ABS(${EXPECTED_DATE_SQL} - h.posted_at)
+       ORDER BY ABS(${EXPECTED_DATE_SQL} - $3::date), ABS(${EXPECTED_DATE_SQL} - h.posted_at) DESC
+       LIMIT 1
+       FOR UPDATE OF l`,
+      [storeId, Number(r.amount), r.posted],
+    );
+    if (!taken[0]) continue;
+    await client.query(`UPDATE acquirer_settlement_line SET bank_line_id = $1, received_on = $2 WHERE id = $3`, [r.id, r.posted, taken[0].line_id]);
+    await client.query(`UPDATE bank_statement_line SET status = 'matched', match_kind = 'acquirer' WHERE id = $1`, [r.id]);
+    await client.query(`UPDATE bank_statement_line SET status = 'unmatched', match_kind = NULL WHERE id = $1`, [taken[0].holder]);
     swapped++;
   }
   return swapped;

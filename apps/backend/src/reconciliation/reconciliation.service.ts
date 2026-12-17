@@ -163,7 +163,7 @@ export class ReconciliationService {
       }
     } else if (p.amount > 0) {
       // Entrada: confere com o líquido das vendas da maquininha (por venda ou o total do dia).
-      const covered = await matchAcquirerReceipt(client, storeId, lineId, p.postedAt, p.amount);
+      const covered = await matchAcquirerReceipt(client, storeId, lineId, p.postedAt, p.amount, false, p.description);
       if (covered > 0) {
         await client.query(`UPDATE bank_statement_line SET status = 'matched', match_kind = 'acquirer' WHERE id = $1`, [lineId]);
         return true;

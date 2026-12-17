@@ -294,8 +294,8 @@ export class AcquirerReconciliationService {
       await client.query('BEGIN');
       await improveAcquirerLinks(client, storeId);
       await promotePixSaleLines(client, storeId, null);
-      const { rows } = await client.query<{ id: string; posted_at: Date; amount: string }>(
-        `SELECT b.id, b.posted_at, b.amount FROM bank_statement_line b
+      const { rows } = await client.query<{ id: string; posted_at: Date; amount: string; description: string | null }>(
+        `SELECT b.id, b.posted_at, b.amount, b.description FROM bank_statement_line b
          JOIN bank_statement_import i ON i.id = b.import_id
          WHERE i.store_id = $1 AND b.status = 'unmatched' AND b.amount > 0
            AND b.posted_at BETWEEN $2::date - 1 AND $3::date + 6
@@ -304,7 +304,7 @@ export class AcquirerReconciliationService {
         [storeId, dates[0], dates[dates.length - 1]],
       );
       for (const r of rows) {
-        const covered = await matchAcquirerReceipt(client, storeId, r.id, r.posted_at.toISOString().slice(0, 10), Number(r.amount));
+        const covered = await matchAcquirerReceipt(client, storeId, r.id, r.posted_at.toISOString().slice(0, 10), Number(r.amount), false, r.description);
         if (covered > 0) await client.query(`UPDATE bank_statement_line SET status = 'matched', match_kind = 'acquirer' WHERE id = $1`, [r.id]);
       }
       await client.query('COMMIT');
