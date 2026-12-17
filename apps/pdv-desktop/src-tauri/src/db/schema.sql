@@ -70,7 +70,8 @@ CREATE TABLE IF NOT EXISTS combo_choice_option (
   group_id    TEXT NOT NULL,
   product_id  TEXT NOT NULL,
   quantity    REAL NOT NULL,
-  sort        INTEGER NOT NULL DEFAULT 0
+  sort        INTEGER NOT NULL DEFAULT 0,
+  price_delta REAL NOT NULL DEFAULT 0
 );
 
 -- ============================================================

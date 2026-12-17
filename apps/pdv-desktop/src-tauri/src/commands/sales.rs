@@ -134,6 +134,8 @@ pub struct ChoiceOption {
     pub quantity: f64,
     pub unit: String,
     pub stock: f64,
+    /// Muda o preço do copão quando escolhida (+ acréscimo, − desconto).
+    pub price_delta: f64,
 }
 
 #[derive(Debug, Serialize, Clone)]
@@ -153,7 +155,7 @@ pub fn get_combo_choices(state: State<AppState>, product_id: String) -> Result<V
 
 fn combo_choices(conn: &Connection, product_id: &str) -> Result<Vec<ChoiceGroup>, String> {
     let sql = format!(
-        "SELECT g.id, g.name, g.picks, p.id, p.name, o.quantity, p.unit, {} AS stock
+        "SELECT g.id, g.name, g.picks, p.id, p.name, o.quantity, p.unit, {} AS stock, COALESCE(o.price_delta, 0)
          FROM combo_choice_group g
          JOIN combo_choice_option o ON o.group_id = g.id
          JOIN product p ON p.id = o.product_id
@@ -162,23 +164,24 @@ fn combo_choices(conn: &Connection, product_id: &str) -> Result<Vec<ChoiceGroup>
         crate::commands::catalog::STOCK_QTY_SQL
     );
     let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
-    let rows: Vec<(String, String, i64, String, String, f64, String, f64)> = stmt
+    let rows: Vec<(String, String, i64, String, String, f64, String, f64, f64)> = stmt
         .query_map(params![product_id], |r| {
             Ok((
                 r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?,
                 r.get::<_, Option<String>>(6)?.unwrap_or_else(|| "un".into()),
                 r.get::<_, Option<f64>>(7)?.unwrap_or(0.0),
+                r.get::<_, Option<f64>>(8)?.unwrap_or(0.0),
             ))
         })
         .map_err(|e| e.to_string())?
         .collect::<Result<_, _>>()
         .map_err(|e| e.to_string())?;
     let mut groups: Vec<ChoiceGroup> = Vec::new();
-    for (gid, gname, picks, pid, pname, qty, unit, stock) in rows {
+    for (gid, gname, picks, pid, pname, qty, unit, stock, price_delta) in rows {
         if groups.last().map(|g| g.id != gid).unwrap_or(true) {
             groups.push(ChoiceGroup { id: gid.clone(), name: gname, picks: picks.max(1), options: vec![] });
         }
-        groups.last_mut().unwrap().options.push(ChoiceOption { product_id: pid, name: pname, quantity: qty, unit, stock });
+        groups.last_mut().unwrap().options.push(ChoiceOption { product_id: pid, name: pname, quantity: qty, unit, stock, price_delta });
     }
     Ok(groups)
 }

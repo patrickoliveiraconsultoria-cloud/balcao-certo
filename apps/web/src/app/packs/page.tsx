@@ -38,6 +38,9 @@ export default function PacksPage() {
   const [doses, setDoses] = useState<DoseDraft>({});
   const [manual, setManual] = useState({ productId: "", childId: "", qty: "20" });
   const [openedDraft, setOpenedDraft] = useState<Record<string, string>>({});
+  const [bottleQuery, setBottleQuery] = useState("");
+  const [bottleId, setBottleId] = useState("");
+  const [bottleMl, setBottleMl] = useState("");
 
   function saveOpened(productId: string, name: string) {
     const raw = openedDraft[productId];
@@ -126,6 +129,20 @@ export default function PacksPage() {
       () => applyPacks({ packs: [{ productId: manual.productId, childProductId: manual.childId, qty: n(manual.qty) }] }),
       "Configurado.",
     ).then(() => setManual({ productId: "", childId: "", qty: "20" }));
+  }
+
+  function addBottle() {
+    const ml = Number(bottleMl.replace(",", "."));
+    if (!bottleId) return setError("Escolha a garrafa.");
+    if (!(ml > 0)) return setError("Informe quantos ml tem a garrafa (ex.: 900, 1000, 2000).");
+    const name = setup?.products.find((p) => p.id === bottleId)?.name ?? "garrafa";
+    run(async () => {
+      const r = await applyPacks({ bottles: [{ bottleId, volumeMl: ml }] });
+      setBottleId("");
+      setBottleQuery("");
+      setBottleMl("");
+      return r;
+    }, `${name}: pronta. Agora ela aparece como "${name} — ABERTA (ml)" para usar em copões e combos.`);
   }
 
   function removePack(productId: string) {
@@ -374,6 +391,79 @@ export default function PacksPage() {
                 </button>
               </div>
             )}
+          </section>
+
+          {/* 2a. Garrafas que abrem (para copão/combo) */}
+          <section className="card space-y-3 p-5">
+            <h2 className="section-title">Garrafas que abrem em ml (copão e combo)</h2>
+            <p className="text-sm text-zinc-600">
+              Para o copão descontar ml da garrafa (gin, Old, Long One 2L, Baly 2L...), a garrafa precisa estar ligada aqui. Não
+              precisa ter produto de dose. Depois ela aparece como <strong>&quot;NOME — ABERTA (ml)&quot;</strong> na tela de Copões e
+              combos.
+            </p>
+            {setup.opened && setup.opened.some((o) => o.isBottle) && (
+              <p className="text-sm text-zinc-500">
+                Já ligadas:{" "}
+                {setup.opened
+                  .filter((o) => o.isBottle)
+                  .map((o) => `${o.name.replace(/ — ABERTA \(ml\)$/, "")}${o.fullQty ? ` (${o.fullQty} ml)` : ""}`)
+                  .join(" · ")}
+              </p>
+            )}
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="flex min-w-56 flex-1 flex-col gap-1 text-xs font-medium">
+                Procurar garrafa
+                <input
+                  value={bottleQuery}
+                  onChange={(e) => {
+                    setBottleQuery(e.target.value);
+                    setBottleId("");
+                  }}
+                  placeholder="ex.: gin qn, baly 2l, old"
+                  className="rounded border px-2 py-2 text-sm font-normal"
+                />
+              </label>
+              <label className="flex min-w-56 flex-1 flex-col gap-1 text-xs font-medium">
+                Garrafa
+                <select
+                  value={bottleId}
+                  onChange={(e) => {
+                    setBottleId(e.target.value);
+                    const n = setup.products.find((p) => p.id === e.target.value)?.name ?? "";
+                    const ml = n.match(/(\d+(?:[.,]\d+)?)\s*ml\b/i);
+                    const l = n.match(/(\d+(?:[.,]\d+)?)\s*(?:l|lt|litro|litros)\b/i);
+                    setBottleMl(ml ? ml[1] : l ? String(Math.round(Number(l[1].replace(",", ".")) * 1000)) : "1000");
+                  }}
+                  className="rounded border px-2 py-2 text-sm font-normal"
+                >
+                  <option value="">— escolher —</option>
+                  {setup.products
+                    .filter((p) => {
+                      const q = bottleQuery.trim().toLowerCase();
+                      return q.length >= 2 && p.name.toLowerCase().includes(q);
+                    })
+                    .slice(0, 40)
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-medium">
+                ml da garrafa
+                <input
+                  type="number"
+                  min={1}
+                  value={bottleMl}
+                  onChange={(e) => setBottleMl(e.target.value)}
+                  className="w-24 rounded border px-2 py-2 text-sm font-normal"
+                />
+              </label>
+              <button type="button" className="btn-brand" onClick={addBottle} disabled={saving || !bottleId}>
+                Ligar garrafa
+              </button>
+            </div>
           </section>
 
           {/* 2b. O que já está aberto hoje */}

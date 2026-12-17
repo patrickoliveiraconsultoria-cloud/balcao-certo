@@ -73,6 +73,8 @@ fn run_migrations(conn: &Connection) -> rusqlite::Result<()> {
         "ALTER TABLE app_user ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0",
         // Copão/combo: o que foi escolhido (sabor do gelo...) em cada item.
         "ALTER TABLE sale_item ADD COLUMN choices TEXT",
+        // Opção que muda o preço do copão (Red Bull à parte: +R$).
+        "ALTER TABLE combo_choice_option ADD COLUMN price_delta REAL NOT NULL DEFAULT 0",
         "ALTER TABLE sale_item ADD COLUMN choices_label TEXT",
     ];
     for sql in migrations {

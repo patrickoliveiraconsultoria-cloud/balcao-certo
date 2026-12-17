@@ -12,6 +12,7 @@ const ApplySchema = z.object({
   doses: z
     .array(z.object({ doseId: z.string().uuid(), bottleId: z.string().uuid(), ml: z.number().positive(), volumeMl: z.number().positive() }))
     .optional(),
+  bottles: z.array(z.object({ bottleId: z.string().uuid(), volumeMl: z.number().positive() })).optional(),
 });
 
 @Controller('packs')

@@ -361,9 +361,9 @@ export class ProductsService {
   async getCombo(storeId: string, comboProductId: string) {
     const items = await this.getComboItems(storeId, comboProductId);
     const { rows } = await this.pool.query<{
-      id: string; name: string; picks: number; product_id: string | null; product_name: string | null; quantity: string | null;
+      id: string; name: string; picks: number; product_id: string | null; product_name: string | null; quantity: string | null; price_delta: string | null;
     }>(
-      `SELECT g.id, g.name, g.picks, o.product_id, p.name AS product_name, o.quantity
+      `SELECT g.id, g.name, g.picks, o.product_id, p.name AS product_name, o.quantity, o.price_delta
        FROM combo_choice_group g
        JOIN product combo ON combo.id = g.combo_product_id AND combo.store_id = $1
        LEFT JOIN combo_choice_option o ON o.group_id = g.id
@@ -372,11 +372,22 @@ export class ProductsService {
        ORDER BY g.sort, g.name, o.sort, p.name`,
       [storeId, comboProductId],
     );
-    const groups: { id: string; name: string; picks: number; options: { productId: string; productName: string; quantity: number }[] }[] = [];
+    const groups: {
+      id: string;
+      name: string;
+      picks: number;
+      options: { productId: string; productName: string; quantity: number; priceDelta: number }[];
+    }[] = [];
     for (const r of rows) {
       let g = groups.find((x) => x.id === r.id);
       if (!g) groups.push((g = { id: r.id, name: r.name, picks: r.picks, options: [] }));
-      if (r.product_id) g.options.push({ productId: r.product_id, productName: r.product_name ?? '', quantity: Number(r.quantity) });
+      if (r.product_id)
+        g.options.push({
+          productId: r.product_id,
+          productName: r.product_name ?? '',
+          quantity: Number(r.quantity),
+          priceDelta: Number(r.price_delta ?? 0),
+        });
     }
     return { items, groups };
   }
@@ -387,7 +398,7 @@ export class ProductsService {
     comboProductId: string,
     dto: {
       items: { componentProductId: string; quantity: number }[];
-      groups: { name: string; picks: number; options: { productId: string; quantity: number }[] }[];
+      groups: { name: string; picks: number; options: { productId: string; quantity: number; priceDelta?: number }[] }[];
     },
     userId?: string,
   ) {
@@ -424,12 +435,10 @@ export class ProductsService {
         for (const [oi, o] of g.options.entries()) {
           if (seen.has(o.productId)) continue;
           seen.add(o.productId);
-          await client.query(`INSERT INTO combo_choice_option (group_id, product_id, quantity, sort) VALUES ($1, $2, $3, $4)`, [
-            gr[0].id,
-            o.productId,
-            o.quantity,
-            oi,
-          ]);
+          await client.query(
+            `INSERT INTO combo_choice_option (group_id, product_id, quantity, sort, price_delta) VALUES ($1, $2, $3, $4, $5)`,
+            [gr[0].id, o.productId, o.quantity, oi, Math.round((o.priceDelta ?? 0) * 100) / 100],
+          );
         }
       }
       await client.query(`UPDATE product SET is_combo = $2, version = version + 1, updated_at = now() WHERE id = $1`, [

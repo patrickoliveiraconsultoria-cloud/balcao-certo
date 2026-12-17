@@ -16,7 +16,9 @@ function lineKey(p: Product) {
 
 /** Produto com as escolhas aplicadas (nome mostra o resumo em todo lugar: carrinho, recibo). */
 function withChoice(p: Product, choice: ChosenCombo): Product {
-  return { ...p, name: `${p.name} (${choice.label})`, choice };
+  // Opção com acréscimo/desconto (Red Bull à parte...) muda o preço do copão.
+  const priceSale = Math.round((p.priceSale + (choice.priceDelta ?? 0)) * 100) / 100;
+  return { ...p, name: `${p.name} (${choice.label})`, priceSale: Math.max(priceSale, 0), choice };
 }
 
 export function SaleScreen({ session }: { session: UserSession }) {

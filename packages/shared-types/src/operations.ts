@@ -69,7 +69,14 @@ export const ComboChoiceGroupInputSchema = z.object({
   name: z.string().trim().min(1),
   picks: z.number().int().positive().max(20),
   options: z
-    .array(z.object({ productId: z.string().uuid(), quantity: z.number().positive() }))
+    .array(
+      z.object({
+        productId: z.string().uuid(),
+        quantity: z.number().positive(),
+        /** Muda o preço do copão quando esta opção é escolhida (+ acréscimo, − desconto). */
+        priceDelta: z.number().min(-100000).max(100000).optional(),
+      }),
+    )
     .min(1, "Cada escolha precisa de pelo menos uma opção"),
 });
 
@@ -84,7 +91,7 @@ export interface ComboChoiceGroup {
   id: string;
   name: string;
   picks: number;
-  options: { productId: string; productName: string; quantity: number }[];
+  options: { productId: string; productName: string; quantity: number; priceDelta: number }[];
 }
 
 export interface ComboDefinition {

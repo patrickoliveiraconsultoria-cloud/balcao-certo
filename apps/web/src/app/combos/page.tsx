@@ -9,7 +9,8 @@ import { getCombo, listProducts, setCombo, type ComboDefinition } from "@/lib/ap
 import { brl } from "@/lib/format";
 
 type FixedDraft = { productId: string; quantity: string };
-type GroupDraft = { name: string; picks: string; options: { productId: string; quantity: string }[] };
+type OptionDraft = { productId: string; quantity: string; priceDelta: string };
+type GroupDraft = { name: string; picks: string; options: OptionDraft[] };
 
 function num(v: string) {
   return Number(String(v).replace(",", "."));
@@ -72,7 +73,11 @@ export default function CombosPage() {
       def.groups.map((g) => ({
         name: g.name,
         picks: String(g.picks),
-        options: g.options.map((o) => ({ productId: o.productId, quantity: String(o.quantity) })),
+        options: g.options.map((o) => ({
+          productId: o.productId,
+          quantity: String(o.quantity),
+          priceDelta: o.priceDelta ? String(o.priceDelta) : "",
+        })),
       })),
     );
   }
@@ -112,7 +117,9 @@ export default function CombosPage() {
     const outGroups = groups.map((g) => ({
       name: g.name.trim(),
       picks: Math.round(num(g.picks)),
-      options: g.options.filter((o) => o.productId).map((o) => ({ productId: o.productId, quantity: num(o.quantity) })),
+      options: g.options
+        .filter((o) => o.productId)
+        .map((o) => ({ productId: o.productId, quantity: num(o.quantity), priceDelta: o.priceDelta.trim() ? num(o.priceDelta) : 0 })),
     }));
     if (items.some((i) => !(i.quantity > 0))) return setError("Confira as quantidades dos itens fixos.");
     for (const g of outGroups) {
@@ -120,6 +127,7 @@ export default function CombosPage() {
       if (!(g.picks > 0)) return setError(`"${g.name}": quantas escolhas? (ex.: 1 ou 3)`);
       if (g.options.length === 0) return setError(`"${g.name}": adicione as opções.`);
       if (g.options.some((o) => !(o.quantity > 0))) return setError(`"${g.name}": confira as quantidades.`);
+      if (g.options.some((o) => !Number.isFinite(o.priceDelta))) return setError(`"${g.name}": confira o acréscimo/desconto.`);
     }
     setSaving(true);
     try {
@@ -303,7 +311,7 @@ function GroupEditor({
 
   function addAll() {
     const qty = group.options[0]?.quantity ?? "1";
-    onChange({ ...group, options: [...group.options, ...matches.map((p) => ({ productId: p.id, quantity: qty }))] });
+    onChange({ ...group, options: [...group.options, ...matches.map((p) => ({ productId: p.id, quantity: qty, priceDelta: "" }))] });
     setBulk("");
   }
 
@@ -328,7 +336,10 @@ function GroupEditor({
         </label>
         <RemoveButton label="Tirar esta escolha" onClick={onRemove} />
       </div>
-      <p className="text-xs text-muted">Opções (e quanto sai do estoque a cada escolha):</p>
+      <p className="text-xs text-muted">
+        Opções: quanto sai do estoque a cada escolha e, se mudar o preço, o acréscimo (+) ou desconto (−). Ex.: Red Bull à
+        parte = 1 un de Red Bull e <strong>+8</strong> (preço do Red Bull menos o Long One que não vai).
+      </p>
       {group.options.map((o, i) => (
         <div key={i} className="flex flex-wrap items-center gap-2">
           <QtyInput
@@ -342,6 +353,21 @@ function GroupEditor({
             exclude={exclude}
             onChange={(id) => onChange({ ...group, options: group.options.map((x, j) => (j === i ? { ...x, productId: id } : x)) })}
           />
+          <label className="flex items-center gap-1 text-xs text-muted" title="Muda o preço quando esta opção é escolhida">
+            preço +/− R$
+            <input
+              type="number"
+              step="0.01"
+              inputMode="decimal"
+              value={o.priceDelta}
+              placeholder="0"
+              onChange={(e) =>
+                onChange({ ...group, options: group.options.map((x, j) => (j === i ? { ...x, priceDelta: e.target.value } : x)) })
+              }
+              className="w-20 rounded border px-2 py-2 text-sm"
+              aria-label="Acréscimo ou desconto no preço"
+            />
+          </label>
           <RemoveButton label="Tirar opção" onClick={() => onChange({ ...group, options: group.options.filter((_, j) => j !== i) })} />
         </div>
       ))}
@@ -349,7 +375,9 @@ function GroupEditor({
         <button
           type="button"
           className="btn-secondary"
-          onClick={() => onChange({ ...group, options: [...group.options, { productId: "", quantity: group.options[0]?.quantity ?? "1" }] })}
+          onClick={() =>
+            onChange({ ...group, options: [...group.options, { productId: "", quantity: group.options[0]?.quantity ?? "1", priceDelta: "" }] })
+          }
         >
           <Plus size={14} className="mr-1 inline" /> Opção
         </button>

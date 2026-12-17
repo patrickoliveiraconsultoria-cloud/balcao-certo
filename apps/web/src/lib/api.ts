@@ -890,6 +890,8 @@ export interface PackSetup {
 export interface ApplyPacksInput {
   packs?: { productId: string; childProductId: string | null; qty: number | null }[];
   doses?: { doseId: string; bottleId: string; ml: number; volumeMl: number }[];
+  /** Garrafa que abre em ml (copão/combo) sem precisar de produto de dose. */
+  bottles?: { bottleId: string; volumeMl: number }[];
 }
 
 export interface BottleReportRow {

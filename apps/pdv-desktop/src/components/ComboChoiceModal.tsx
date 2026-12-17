@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { brl } from "../format";
 import type { ChoiceGroup, ChosenCombo, Product } from "../types";
 
 /** Tira o "— ABERTA (ml)" e palavras repetidas do nome do combo pra a escolha ficar curta. */
@@ -67,6 +68,7 @@ export function ComboChoiceModal({
     if (!complete) return null;
     const totals = new Map<string, { name: string; qty: number }>();
     const labelParts: string[] = [];
+    let priceDelta = 0;
     groups.forEach((g, gi) => {
       const counts = new Map<string, number>();
       for (const id of picks[gi]) counts.set(id, (counts.get(id) ?? 0) + 1);
@@ -74,16 +76,21 @@ export function ComboChoiceModal({
         const opt = g.options.find((o) => o.productId === id)!;
         const prev = totals.get(id);
         totals.set(id, { name: opt.name, qty: (prev?.qty ?? 0) + opt.quantity * n });
-        labelParts.push(n > 1 ? `${n}x ${shortName(opt.name)}` : shortName(opt.name));
+        const delta = (opt.priceDelta ?? 0) * n;
+        priceDelta += delta;
+        const extra = delta ? ` ${delta > 0 ? "+" : "−"}${brl(Math.abs(delta))}` : "";
+        labelParts.push((n > 1 ? `${n}x ${shortName(opt.name)}` : shortName(opt.name)) + extra);
       }
     });
     const choices = [...totals.entries()]
       .map(([productId, v]) => ({ productId, name: v.name, qty: Math.round(v.qty * 1000) / 1000 }))
       .sort((a, b) => a.productId.localeCompare(b.productId));
+    priceDelta = Math.round(priceDelta * 100) / 100;
     return {
-      key: choices.map((c) => `${c.productId}:${c.qty}`).join(","),
+      key: choices.map((c) => `${c.productId}:${c.qty}`).join(",") + (priceDelta ? `|${priceDelta}` : ""),
       label: labelParts.join(", "),
       choices,
+      priceDelta,
     };
   }, [complete, groups, picks]);
 
@@ -162,6 +169,12 @@ export function ComboChoiceModal({
                         {active && oi < 9 && <span className="shortcut" style={{ marginLeft: 0, marginRight: 6 }}>{oi + 1}</span>}
                         <span style={{ flex: 1 }}>
                           {shortName(o.name)}
+                          {o.priceDelta ? (
+                            <strong style={{ marginLeft: 6, color: o.priceDelta > 0 ? "var(--danger)" : "var(--success)" }}>
+                              {o.priceDelta > 0 ? "+" : "−"}
+                              {brl(Math.abs(o.priceDelta))}
+                            </strong>
+                          ) : null}
                           {out && <small style={{ display: "block", opacity: 0.7 }}>sem estoque no sistema</small>}
                         </span>
                         {n > 0 && <strong>{g.picks > 1 ? `${n}x` : "✓"}</strong>}

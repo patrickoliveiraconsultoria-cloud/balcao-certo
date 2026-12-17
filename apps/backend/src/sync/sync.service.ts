@@ -486,7 +486,8 @@ export class SyncService {
     // Grupos de escolha do copão/combo (sabor do gelo...): snapshot completo, igual comboItems.
     const { rows: comboGroupRows } = await this.pool.query(
       `SELECT g.id, g.combo_product_id AS "comboProductId", g.name, g.picks, g.sort,
-              o.product_id AS "productId", o.quantity::float8 AS "quantity", o.sort AS "optionSort"
+              o.product_id AS "productId", o.quantity::float8 AS "quantity", o.sort AS "optionSort",
+              o.price_delta::float8 AS "priceDelta"
        FROM combo_choice_group g
        JOIN product p ON p.id = g.combo_product_id
        JOIN combo_choice_option o ON o.group_id = g.id
@@ -494,11 +495,18 @@ export class SyncService {
        ORDER BY g.sort, o.sort`,
       [storeId],
     );
-    const comboGroups: { id: string; comboProductId: string; name: string; picks: number; sort: number; options: { productId: string; quantity: number }[] }[] = [];
+    const comboGroups: {
+      id: string;
+      comboProductId: string;
+      name: string;
+      picks: number;
+      sort: number;
+      options: { productId: string; quantity: number; priceDelta: number }[];
+    }[] = [];
     for (const r of comboGroupRows) {
       let g = comboGroups.find((x) => x.id === r.id);
       if (!g) comboGroups.push((g = { id: r.id, comboProductId: r.comboProductId, name: r.name, picks: r.picks, sort: r.sort, options: [] }));
-      g.options.push({ productId: r.productId, quantity: r.quantity });
+      g.options.push({ productId: r.productId, quantity: r.quantity, priceDelta: r.priceDelta ?? 0 });
     }
 
     const { rows: customers } = await this.pool.query(

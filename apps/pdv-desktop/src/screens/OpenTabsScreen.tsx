@@ -106,7 +106,7 @@ export function OpenTabsScreen() {
         item: {
           productId: product.id,
           quantity: 1,
-          unitPrice: product.priceSale,
+          unitPrice: Math.max(Math.round((product.priceSale + (choice?.priceDelta ?? 0)) * 100) / 100, 0),
           discount: 0,
           choices: choice?.choices ?? null,
           choicesLabel: choice?.label ?? null,

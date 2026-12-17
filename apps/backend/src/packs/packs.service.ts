@@ -10,6 +10,8 @@ export interface ApplyPacksInput {
   packs?: { productId: string; childProductId: string | null; qty: number | null }[];
   /** Dose → garrafa: a dose desconta ml da garrafa aberta. */
   doses?: { doseId: string; bottleId: string; ml: number; volumeMl: number }[];
+  /** Garrafa que abre em ml (para copão/combo), mesmo sem produto de dose. */
+  bottles?: { bottleId: string; volumeMl: number }[];
 }
 
 const OPEN_SUFFIX = ' — ABERTA (ml)';
@@ -109,6 +111,10 @@ export class PacksService {
           [storeId, p.productId, clear ? null : p.childProductId, clear ? null : p.qty],
         );
         if (!rowCount) throw new NotFoundException('Produto não encontrado');
+      }
+      for (const b of input.bottles ?? []) {
+        if (!(b.volumeMl > 0)) throw new BadRequestException('Informe quantos ml tem a garrafa.');
+        await this.ensureOpenProduct(client, storeId, b.bottleId, b.volumeMl);
       }
       for (const d of input.doses ?? []) {
         if (!(d.ml > 0) || !(d.volumeMl > 0)) throw new BadRequestException('Dose e garrafa precisam ter ml maior que zero.');

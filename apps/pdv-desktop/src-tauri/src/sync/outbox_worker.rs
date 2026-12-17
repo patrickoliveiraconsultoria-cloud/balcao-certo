@@ -282,8 +282,11 @@ async fn pull_catalog(
             if let Some(options) = g["options"].as_array() {
                 for (i, o) in options.iter().enumerate() {
                     conn.execute(
-                        "INSERT INTO combo_choice_option (group_id, product_id, quantity, sort) VALUES (?1, ?2, ?3, ?4)",
-                        params![g["id"].as_str(), o["productId"].as_str(), o["quantity"].as_f64(), i as i64],
+                        "INSERT INTO combo_choice_option (group_id, product_id, quantity, sort, price_delta) VALUES (?1, ?2, ?3, ?4, ?5)",
+                        params![
+                            g["id"].as_str(), o["productId"].as_str(), o["quantity"].as_f64(), i as i64,
+                            o["priceDelta"].as_f64().unwrap_or(0.0),
+                        ],
                     )
                     .map_err(|e| e.to_string())?;
                 }

@@ -23,13 +23,15 @@ export interface ChosenCombo {
   key: string;
   label: string;
   choices: ComboChoice[];
+  /** Soma dos acréscimos/descontos das opções escolhidas (Red Bull à parte...). */
+  priceDelta: number;
 }
 
 export interface ChoiceGroup {
   id: string;
   name: string;
   picks: number;
-  options: { productId: string; name: string; quantity: number; unit: string; stock: number }[];
+  options: { productId: string; name: string; quantity: number; unit: string; stock: number; priceDelta: number }[];
 }
 
 export interface UserSession {
