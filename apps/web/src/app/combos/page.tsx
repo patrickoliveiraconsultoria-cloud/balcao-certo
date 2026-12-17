@@ -5,7 +5,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { ErrorState, Skeleton } from "@/components/ui/States";
-import { getCombo, listProducts, setCombo, type ComboDefinition } from "@/lib/api";
+import { applyPacks, getCombo, listProducts, setCombo, type ComboDefinition } from "@/lib/api";
 import { brl } from "@/lib/format";
 
 type FixedDraft = { productId: string; quantity: string };
@@ -16,8 +16,84 @@ function num(v: string) {
   return Number(String(v).replace(",", "."));
 }
 
+/** Sem acento, minúsculo e letra dobrada vira uma (baly acha BALLY). */
 function norm(s: string) {
-  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  return s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/([a-z])\1/g, "$1");
+}
+
+const OPEN_SUFFIX = " — ABERTA (ml)";
+const isOpen = (p: Product) => p.name.endsWith(OPEN_SUFFIX);
+/** Garrafa/lata fechada que se vende (não é dose, copão, combo nem garrafa aberta). */
+const isClosedItem = (p: Product) => p.active && !p.isCombo && !isOpen(p) && !/^(dose|cop[aã]o|combo)\b/i.test(p.name);
+
+/** ml da garrafa pelo nome (900ML, 1L, 2L...); senão o padrão informado. */
+function mlFromName(name: string, fallback: number) {
+  const ml = name.match(/(\d+(?:[.,]\d+)?)\s*ml\b/i);
+  if (ml) return Number(ml[1].replace(",", "."));
+  const l = name.match(/(\d+(?:[.,]\d+)?)\s*(?:l|lt|litros?)\b/i);
+  if (l) return Math.round(Number(l[1].replace(",", ".")) * 1000);
+  return fallback;
+}
+
+/** "COPAO GIN QN" → "gin qn"; "COMBO OLD STAR + BALY" → "old star". */
+function spiritOf(name: string) {
+  return norm(name)
+    .replace(/cop[aã]o|combo|\+|\bcom\b|\be\b/g, " ")
+    .replace(/\bbal[l]?y\b.*$|\blong( one)?\b.*$|\benergetico\b.*$/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+type Template = { fixed: FixedDraft[]; groups: GroupDraft[]; missing: string[] };
+
+/** Monta o começo do copão/combo com o que existe no cadastro; a pessoa só confere e ajusta. */
+function buildTemplate(kind: "copao" | "combo", combo: Product, products: Product[]): Template {
+  const missing: string[] = [];
+  const has = (p: Product, word: string) => norm(p.name).includes(norm(word));
+  const opt = (p: Product, quantity: string): OptionDraft => ({ productId: p.id, quantity, priceDelta: "" });
+  const spirit = spiritOf(combo.name);
+  const gelos = products.filter((p) => isClosedItem(p) && /^gelo\b/i.test(p.name) && !/kg|cubo|unidades/i.test(p.name));
+  const copo = products.find((p) => isClosedItem(p) && /^copo\b/i.test(p.name));
+  const canudo = products.find((p) => isClosedItem(p) && /^canudo/i.test(p.name));
+  const fixed: FixedDraft[] = [];
+  const groups: GroupDraft[] = [];
+
+  if (copo) fixed.push({ productId: copo.id, quantity: kind === "combo" ? "3" : "1" });
+  else missing.push("copo (cadastre um produto COPO)");
+
+  if (kind === "copao") {
+    if (canudo) fixed.push({ productId: canudo.id, quantity: "1" });
+    else missing.push("canudo (cadastre um produto CANUDO, se quiser baixar do estoque)");
+    const spirits = spirit ? products.filter((p) => isOpen(p) && has(p, spirit)) : [];
+    const closedNotLinked = spirit
+      ? products.filter((p) => isClosedItem(p) && has(p, spirit) && !products.some((o) => o.name === p.name + OPEN_SUFFIX))
+      : [];
+    if (spirits.length === 1) fixed.push({ productId: spirits[0].id, quantity: "150" });
+    else groups.push({ name: "Qual destilado", picks: "1", options: spirits.map((p) => opt(p, "150")) });
+    if (closedNotLinked.length > 0) missing.push(`garrafas ainda não ligadas em ml: ${closedNotLinked.map((p) => p.name).join(", ")}`);
+    groups.push({ name: "Sabor do gelo", picks: "1", options: gelos.map((p) => opt(p, "1")) });
+    const energy = products.filter((p) => isOpen(p) && (has(p, "long one") || (has(p, "baly") && /2\s*l/i.test(p.name))));
+    groups.push({ name: "Energético", picks: "1", options: energy.map((p) => opt(p, "400")) });
+  } else {
+    const bottles = spirit ? products.filter((p) => isClosedItem(p) && has(p, spirit)) : [];
+    if (bottles.length === 1) fixed.push({ productId: bottles[0].id, quantity: "1" });
+    else groups.push({ name: "Qual destilado", picks: "1", options: bottles.map((p) => opt(p, "1")) });
+    groups.push({ name: "Sabor do gelo", picks: "3", options: gelos.map((p) => opt(p, "1")) });
+    const n = norm(combo.name);
+    const long = products.find((p) => isClosedItem(p) && has(p, "long one") && /2\s*l/i.test(p.name));
+    const balys = products.filter((p) => isClosedItem(p) && has(p, "baly") && /2\s*l/i.test(p.name));
+    if (n.includes("long")) {
+      if (long) fixed.push({ productId: long.id, quantity: "1" });
+      else missing.push("Long One 2L");
+    } else {
+      groups.push({ name: "Sabor do Baly", picks: "1", options: balys.map((p) => opt(p, "1")) });
+    }
+  }
+  return { fixed, groups, missing };
 }
 
 /** Produtos que parecem copão/combo pelo nome — pra achar rápido os que ainda não foram montados. */
@@ -43,6 +119,7 @@ export default function CombosPage() {
   const [loadingCombo, setLoadingCombo] = useState(false);
   const [saving, setSaving] = useState(false);
   const [copyFrom, setCopyFrom] = useState("");
+  const [missing, setMissing] = useState<string[]>([]);
 
   const refresh = useCallback(async () => {
     try {
@@ -87,6 +164,7 @@ export default function CombosPage() {
     setNotice(null);
     setError(null);
     setCopyFrom("");
+    setMissing([]);
     setLoadingCombo(true);
     try {
       toDraft(await getCombo(id));
@@ -105,6 +183,19 @@ export default function CombosPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao copiar");
     }
+  }
+
+  function startAs(kind: "copao" | "combo") {
+    if (!selected || !products) return;
+    if ((fixed.length > 0 || groups.length > 0) && !window.confirm("Isso troca a montagem que está na tela (só vale depois de Salvar). Continuar?")) return;
+    const t = buildTemplate(kind, selected, products);
+    setFixed(t.fixed);
+    setGroups(t.groups);
+    setMissing(t.missing);
+    setError(null);
+    setNotice(
+      `Começo de ${kind === "copao" ? "copão" : "combo"} montado com o que achei no cadastro. Confira as quantidades, tire o que não vai (lixeira) e clique em Salvar montagem.`,
+    );
   }
 
   async function save() {
@@ -218,6 +309,37 @@ export default function CombosPage() {
                     </div>
                   )}
                 </div>
+
+                <div className="flex flex-wrap items-center gap-2 rounded border border-dashed p-3">
+                  <span className="text-sm font-medium">Começar pronto:</span>
+                  <button type="button" className="btn-secondary" onClick={() => startAs("copao")}>
+                    Começar como copão
+                  </button>
+                  <button type="button" className="btn-secondary" onClick={() => startAs("combo")}>
+                    Começar como combo
+                  </button>
+                  <span className="text-xs text-muted">
+                    Copão: copo, canudo, destilado em ml, 1 gelo, energético em ml. Combo: 3 copos, garrafa fechada, 3 gelos, energético.
+                  </span>
+                </div>
+                {missing.length > 0 && (
+                  <div className="rounded border border-amber-300 bg-amber-50 p-3 text-sm">
+                    <p className="font-medium">Faltou no cadastro:</p>
+                    <ul className="list-disc pl-5">
+                      {missing.map((m) => (
+                        <li key={m}>{m}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                <LinkBottles
+                  products={sorted}
+                  onLinked={async (names) => {
+                    await refresh();
+                    setNotice(`${names} ${names.includes(",") ? "ligadas" : "ligada"} em ml. Agora aparecem com "— ABERTA (ml)" nas opções.`);
+                  }}
+                  onError={setError}
+                />
 
                 {/* Itens fixos */}
                 <div className="space-y-2">
@@ -399,6 +521,70 @@ function GroupEditor({
         </p>
       )}
     </div>
+  );
+}
+
+/** Garrafa que ainda não abre em ml (não tem "— ABERTA (ml)"): liga aqui mesmo, uma ou várias de uma vez. */
+function LinkBottles({
+  products,
+  onLinked,
+  onError,
+}: {
+  products: Product[];
+  onLinked: (names: string) => Promise<void>;
+  onError: (msg: string) => void;
+}) {
+  const [word, setWord] = useState("");
+  const [ml, setMl] = useState("1000");
+  const [busy, setBusy] = useState(false);
+  const notLinked = useMemo(() => {
+    const q = norm(word.trim());
+    if (q.length < 2) return [];
+    const openNames = new Set(products.filter(isOpen).map((p) => p.name));
+    return products.filter((p) => isClosedItem(p) && p.unit !== "ml" && norm(p.name).includes(q) && !openNames.has(p.name + OPEN_SUFFIX));
+  }, [products, word]);
+
+  async function link() {
+    const fallback = num(ml);
+    if (!(fallback > 0)) return onError("Informe quantos ml tem a garrafa.");
+    setBusy(true);
+    try {
+      await applyPacks({ bottles: notLinked.map((p) => ({ bottleId: p.id, volumeMl: mlFromName(p.name, fallback) })) });
+      const names = notLinked.map((p) => p.name).join(", ");
+      setWord("");
+      await onLinked(names);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Não foi possível ligar a garrafa");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <details className="rounded border p-3 text-sm">
+      <summary className="cursor-pointer font-medium">Não acha a garrafa em ml (ex.: GIN QN MELANCIA — ABERTA)? Ligue aqui</summary>
+      <p className="mt-2 text-xs text-muted">
+        Para sair em ml no copão, a garrafa precisa estar ligada. Digite parte do nome: liga todas que ainda não estão. Não precisa ter
+        garrafa aberta agora: quando vender, o caixa pergunta se abriu uma.
+      </p>
+      <div className="mt-2 flex flex-wrap items-end gap-2">
+        <input value={word} onChange={(e) => setWord(e.target.value)} placeholder="ex.: gin qn, baly 2l" className="w-48 rounded border px-2 py-2" />
+        <label className="flex items-center gap-1 text-xs">
+          ml de cada (se o nome não diz)
+          <input type="number" min={1} value={ml} onChange={(e) => setMl(e.target.value)} className="w-20 rounded border px-2 py-2 text-sm" />
+        </label>
+        <button type="button" className="btn-brand" disabled={busy || notLinked.length === 0} onClick={link}>
+          {busy ? "Ligando..." : `Ligar ${notLinked.length || ""} garrafa(s)`}
+        </button>
+      </div>
+      {word.trim().length >= 2 && (
+        <p className="mt-2 text-xs text-muted">
+          {notLinked.length === 0
+            ? "Nenhuma garrafa por ligar com esse nome (as que já estão ligadas aparecem com — ABERTA (ml))."
+            : `Vai ligar: ${notLinked.map((p) => `${p.name} (${mlFromName(p.name, num(ml) || 1000)} ml)`).join(", ")}`}
+        </p>
+      )}
+    </details>
   );
 }
 

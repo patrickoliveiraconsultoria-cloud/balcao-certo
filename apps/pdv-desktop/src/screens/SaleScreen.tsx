@@ -219,7 +219,7 @@ export function SaleScreen({ session }: { session: UserSession }) {
     setPendingProduct(null);
     // Falta solto (ou ml na garrafa aberta) e há fechado configurado? Pergunta se abriu um.
     const inCart = cart.find((l) => lineKey(l.product) === lineKey(product))?.quantity ?? 0;
-    invoke<OpenNeeded[]>("open_needed", { productId: product.id, quantity: inCart + qty })
+    invoke<OpenNeeded[]>("open_needed", { productId: product.id, quantity: inCart + qty, choices: product.choice?.choices ?? null })
       .then((needs) => {
         const ask = needs.filter((n) => !skipOpenAsk.current.has(n.sources[0]?.childId));
         if (ask.length > 0) setOpenPrompt({ product, qty, need: ask[0] });

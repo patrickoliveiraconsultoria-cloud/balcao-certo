@@ -439,8 +439,11 @@ export default function PacksPage() {
                   <option value="">— escolher —</option>
                   {setup.products
                     .filter((p) => {
-                      const q = bottleQuery.trim().toLowerCase();
-                      return q.length >= 2 && p.name.toLowerCase().includes(q);
+                      // Sem acento e letra dobrada vira uma: "baly" acha BALLY.
+                      const n = (s: string) =>
+                        s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/([a-z])\1/g, "$1");
+                      const q = n(bottleQuery.trim());
+                      return q.length >= 2 && !p.name.endsWith(" — ABERTA (ml)") && n(p.name).includes(q);
                     })
                     .slice(0, 40)
                     .map((p) => (

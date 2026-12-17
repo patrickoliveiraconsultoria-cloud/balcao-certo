@@ -99,12 +99,22 @@ pub fn list_openable(state: State<AppState>) -> Result<Vec<OpenablePack>, String
 /// Antes de lançar `quantity` (total no carrinho) de um produto: falta solto
 /// (ou ml na garrafa aberta, no caso de dose) e existe fechado para abrir?
 #[tauri::command]
-pub fn open_needed(state: State<AppState>, product_id: String, quantity: f64) -> Result<Vec<OpenNeeded>, String> {
+pub fn open_needed(
+    state: State<AppState>,
+    product_id: String,
+    quantity: f64,
+    choices: Option<Vec<crate::models::ComboChoice>>,
+) -> Result<Vec<OpenNeeded>, String> {
     let conn = state.db.lock().map_err(|e| e.to_string())?;
-    open_needed_impl(&conn, &product_id, quantity)
+    open_needed_impl(&conn, &product_id, quantity, choices.as_deref().unwrap_or(&[]))
 }
 
-fn open_needed_impl(conn: &Connection, product_id: &str, quantity: f64) -> Result<Vec<OpenNeeded>, String> {
+fn open_needed_impl(
+    conn: &Connection,
+    product_id: &str,
+    quantity: f64,
+    choices: &[crate::models::ComboChoice],
+) -> Result<Vec<OpenNeeded>, String> {
     let is_combo: bool = conn
         .query_row("SELECT is_combo FROM product WHERE id = ?1", params![product_id], |r| r.get::<_, i64>(0))
         .optional()
@@ -112,7 +122,7 @@ fn open_needed_impl(conn: &Connection, product_id: &str, quantity: f64) -> Resul
         .map(|v| v != 0)
         .unwrap_or(false);
 
-    let needs: Vec<(String, f64)> = if is_combo {
+    let mut needs: Vec<(String, f64)> = if is_combo {
         let mut stmt = conn
             .prepare("SELECT component_product_id, quantity FROM combo_item WHERE combo_product_id = ?1")
             .map_err(|e| e.to_string())?;
@@ -125,6 +135,13 @@ fn open_needed_impl(conn: &Connection, product_id: &str, quantity: f64) -> Resul
     } else {
         vec![(product_id.to_string(), quantity)]
     };
+    // Copão: o gin/energético escolhido também sai da garrafa aberta.
+    for c in choices {
+        match needs.iter_mut().find(|(id, _)| *id == c.product_id) {
+            Some((_, q)) => *q += c.qty * quantity,
+            None => needs.push((c.product_id.clone(), c.qty * quantity)),
+        }
+    }
 
     let mut out = Vec::new();
     for (child_id, needed) in needs {
@@ -297,24 +314,36 @@ mod tests {
     }
 
     #[test]
+    fn copao_pede_abrir_garrafa_escolhida() {
+        let conn = db();
+        // Copão sem itens fixos: o gin escolhido (150 ml da garrafa aberta, que está em 0) pede abrir.
+        conn.execute("UPDATE product SET is_combo = 1 WHERE id = 'box'", []).unwrap();
+        let gin = crate::models::ComboChoice { product_id: "aberta".into(), name: None, qty: 150.0 };
+        let need = open_needed_impl(&conn, "box", 1.0, &[gin]).unwrap();
+        assert_eq!(need.len(), 1);
+        assert_eq!(need[0].needed, 150.0);
+        assert_eq!(need[0].sources[0].product_id, "old");
+    }
+
+    #[test]
     fn abrir_maco_e_garrafa() {
         let mut conn = db();
         // Sem solto: vender 2 soltos sugere abrir o maço; dose sugere abrir a garrafa.
-        let need = open_needed_impl(&conn, "solto", 2.0).unwrap();
+        let need = open_needed_impl(&conn, "solto", 2.0, &[]).unwrap();
         assert_eq!(need.len(), 1);
         assert_eq!(need[0].sources[0].product_id, "box");
-        assert_eq!(open_needed_impl(&conn, "dose", 1.0).unwrap()[0].sources[0].product_id, "old");
+        assert_eq!(open_needed_impl(&conn, "dose", 1.0, &[]).unwrap()[0].sources[0].product_id, "old");
 
         let r = open_impl(&mut conn, "box", Some("Ana")).unwrap();
         assert_eq!(r.added, 20.0);
         assert_eq!(r.leftover_before, Some(0.0));
         assert_eq!(stock_of(&conn, "solto").unwrap(), 20.0);
         assert_eq!(stock_of(&conn, "box").unwrap(), -1.0);
-        assert!(open_needed_impl(&conn, "solto", 2.0).unwrap().is_empty());
+        assert!(open_needed_impl(&conn, "solto", 2.0, &[]).unwrap().is_empty());
 
         // Garrafa: abre, "vende" 875 ml, abre outra → sobra de 125 ml vira OPEN_DIFF.
         open_impl(&mut conn, "old", None).unwrap();
-        assert!(open_needed_impl(&conn, "dose", 1.0).unwrap().is_empty());
+        assert!(open_needed_impl(&conn, "dose", 1.0, &[]).unwrap().is_empty());
         conn.execute(
             "INSERT INTO stock_movement (id, product_id, type, quantity, created_at_client) VALUES ('v', 'aberta', 'COMBO_COMPONENT_OUT', -875, '2026-01-01')",
             [],
