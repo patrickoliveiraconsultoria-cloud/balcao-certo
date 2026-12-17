@@ -120,3 +120,45 @@ export async function promotePixSaleLines(client: PoolClient, storeId: string, i
   }
   return moved;
 }
+
+/**
+ * Entrada do banco ligada a UMA venda da maquininha de outro dia (porque,
+ * quando o extrato foi importado, a venda certa ainda não tinha chegado no
+ * relatório): se agora existe venda pendente do mesmo valor e forma com data
+ * mais perto da entrada, troca — a venda antiga volta a ficar pendente.
+ */
+export async function improveAcquirerLinks(client: PoolClient, storeId: string): Promise<number> {
+  const { rows } = await client.query<{ bank_id: string; posted: Date; line_id: string; net: string; payment_type: string; dist: number }>(
+    `SELECT b.id AS bank_id, b.posted_at AS posted, l.id AS line_id, l.net_amount AS net, l.payment_type,
+            ABS(${EXPECTED_DATE_SQL} - b.posted_at) AS dist
+     FROM bank_statement_line b
+     JOIN bank_statement_import bi ON bi.id = b.import_id
+     JOIN acquirer_settlement_line l ON l.bank_line_id = b.id
+     WHERE bi.store_id = $1 AND b.match_kind = 'acquirer'
+       AND ${EXPECTED_DATE_SQL} <> b.posted_at
+       AND (SELECT COUNT(*) FROM acquirer_settlement_line x WHERE x.bank_line_id = b.id) = 1
+     ORDER BY b.posted_at
+     FOR UPDATE OF b`,
+    [storeId],
+  );
+  let swapped = 0;
+  for (const r of rows) {
+    const { rows: better } = await client.query<{ id: string }>(
+      `SELECT l.id FROM acquirer_settlement_line l
+       JOIN acquirer_settlement_import i ON i.id = l.import_id
+       WHERE i.store_id = $1 AND l.bank_line_id IS NULL AND l.payment_type = $2
+         AND ABS(l.net_amount - $3) < ${SINGLE_TOLERANCE}
+         AND ${EXPECTED_DATE_SQL} BETWEEN $4::date - ${LOOKBACK_DAYS} AND $4::date + 1
+         AND ABS(${EXPECTED_DATE_SQL} - $4::date) < $5
+       ORDER BY ABS(${EXPECTED_DATE_SQL} - $4::date), l.sale_date, l.sale_time
+       LIMIT 1
+       FOR UPDATE OF l`,
+      [storeId, r.payment_type, Number(r.net), r.posted, r.dist],
+    );
+    if (!better[0]) continue;
+    await client.query(`UPDATE acquirer_settlement_line SET bank_line_id = NULL, received_on = NULL WHERE id = $1`, [r.line_id]);
+    await client.query(`UPDATE acquirer_settlement_line SET bank_line_id = $1, received_on = $2 WHERE id = $3`, [r.bank_id, r.posted, better[0].id]);
+    swapped++;
+  }
+  return swapped;
+}
