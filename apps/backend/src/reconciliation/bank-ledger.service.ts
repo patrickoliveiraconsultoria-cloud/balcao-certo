@@ -384,11 +384,12 @@ export class BankLedgerService {
     try {
       await client.query('BEGIN');
       const row = await this.lockLine(client, storeId, lineId);
-      if (row.match_kind !== 'created' && row.match_kind !== 'transfer' && row.match_kind !== 'payment') {
+      if (!['created', 'transfer', 'payment', 'pix_sale'].includes(row.match_kind ?? '')) {
         throw new BadRequestException('Só dá para desfazer o que foi lançado ou ligado a partir do extrato.');
       }
       await client.query(`UPDATE bank_statement_line SET status = 'unmatched', match_kind = NULL, matched_transaction_id = NULL WHERE id = $1`, [lineId]);
       if (row.match_kind === 'payment') await this.unlinkPayment(client, storeId, row);
+      if (row.match_kind === 'pix_sale') await client.query(`UPDATE sale_payment SET bank_line_id = NULL WHERE bank_line_id = $1`, [lineId]);
       if (row.match_kind === 'created' && row.matched_transaction_id) {
         await this.money.reverseByReference(client, 'financial_transaction', row.matched_transaction_id);
         await client.query(`DELETE FROM account_payable_receivable WHERE store_id = $1 AND origin_reference = $2`, [storeId, `bank_line:${lineId}`]);

@@ -674,6 +674,11 @@ export function resolveAcquirerLine(lineId: string, input: ResolveAcquirerLineIn
   return authedFetch(`/acquirer-reconciliation/lines/${lineId}/resolve`, { method: "POST", body: JSON.stringify(input) });
 }
 
+/** Grava nas vendas conferidas a taxa real da maquininha (DRE certo). */
+export function fixAcquirerSaleFees(importId: string): Promise<{ fixed: number }> {
+  return authedFetch(`/acquirer-reconciliation/imports/${importId}/fix-sale-fees`, { method: "POST" });
+}
+
 export function undoAcquirerLine(lineId: string): Promise<AcquirerSettlementLine> {
   return authedFetch(`/acquirer-reconciliation/lines/${lineId}/undo`, { method: "POST" });
 }

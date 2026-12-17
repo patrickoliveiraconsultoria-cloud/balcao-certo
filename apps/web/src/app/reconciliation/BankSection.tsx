@@ -162,7 +162,8 @@ export function BankReconciliationSection() {
   const pendingSales = pending.filter(looksLikeSale);
   const toLaunch = pending.filter((l) => !looksLikeSale(l));
   const launched = lines.filter((l) => l.matchKind === "created" || l.matchKind === "transfer");
-  const settled = lines.filter((l) => l.matchKind === "payment");
+  const pixSales = lines.filter((l) => l.matchKind === "pix_sale");
+  const settled = lines.filter((l) => l.matchKind === "payment" || l.matchKind === "pix_sale");
 
   return (
     <div className="space-y-6">
@@ -195,7 +196,14 @@ export function BankReconciliationSection() {
             )}
             {settled.length > 0 && (
               <p className="flex items-center gap-1.5 text-sm text-green-700">
-                <CheckCircle2 size={15} /> {settled.length} conta(s) do financeiro conferidas/baixadas pelo extrato.
+                <CheckCircle2 size={15} />{" "}
+                {settled.length - pixSales.length > 0 && <>{settled.length - pixSales.length} conta(s) do financeiro conferidas/baixadas pelo extrato. </>}
+                {pixSales.length > 0 && (
+                  <>
+                    {pixSales.length} Pix pago(s) direto na chave da conta conferido(s) com a venda Pix do caixa (
+                    {brl(pixSales.reduce((t, l) => t + l.amount, 0))}).
+                  </>
+                )}
               </p>
             )}
             {launched.length > 0 && (
@@ -258,9 +266,10 @@ export function BankReconciliationSection() {
                 <HelpCircle size={15} /> Entradas de venda esperando o relatório da maquininha ({pendingSales.length})
               </h3>
               <p className="text-sm text-zinc-500">
-                Pix de clientes e &quot;Depósito de vendas&quot; ainda sem venda correspondente. Importe o relatório da maquininha
-                desses dias em <strong>Cartão/Pix (adquirente)</strong> — elas são conferidas sozinhas. Só lance aqui se não for venda
-                (ex.: Pix que você mesmo mandou de outra conta).
+                Pix de clientes e &quot;Depósito de vendas&quot; sem venda correspondente: nem no relatório da maquininha nem uma venda
+                Pix do mesmo valor no caixa naquele dia. Pode ser: relatório da maquininha desses dias ainda não importado; venda
+                lançada no caixa com outro valor ou como dinheiro/cartão; Pix que não é venda (você mesmo mandou de outra conta,
+                aporte, reembolso) — esse lance aqui.
               </p>
               <button onClick={() => setShowSales((v) => !v)} className="text-xs text-blue-700 hover:underline">
                 {showSales ? "esconder" : "mostrar as entradas"}
@@ -319,7 +328,13 @@ export function BankReconciliationSection() {
 
           {settled.length > 0 && (
             <div className="card space-y-3 p-5">
-              <h3 className="text-sm font-semibold">Conferidas com compras e contas já lançadas ({settled.length})</h3>
+              <h3 className="text-sm font-semibold">Conferidas com vendas Pix do caixa, compras e contas já lançadas ({settled.length})</h3>
+              {pixSales.length > 0 && (
+                <p className="text-xs text-zinc-500">
+                  &quot;Venda Pix no caixa&quot; = Pix pago direto na chave/QR da conta (não passa pela maquininha, por isso não vem no
+                  relatório dela): conferido com a venda Pix do mesmo valor no caixa, no mesmo dia. Se estiver errado, desfaça.
+                </p>
+              )}
               <div className="overflow-x-auto rounded-lg border">
                 <table className="w-full text-sm">
                   <tbody>

@@ -10,6 +10,8 @@ export interface ParsedSettlementLine {
   netAmount: number;
   depositDate: string | null; // yyyy-mm-dd
   settlementDays: number | null;
+  /** Parcelas do crédito (1 = à vista); null quando o arquivo não diz. */
+  installments?: number | null;
 }
 
 function normalizeHeader(header: string): string {
@@ -106,6 +108,7 @@ export function parseAcquirerSettlementCsv(text: string): ParsedSettlementLine[]
   const idxExternalId = firstOf(colIndex(['infinite']), colIndex(['identificador']), colIndex(['nsu']));
   const idxSaleDate = firstOf(colIndex(['data', 'venda']), colIndex(['data', 'hora']), colIndex(['data'], ['dep', 'receb', 'pagamento']));
   const idxBrand = colIndex(['bandeira']);
+  const idxInstallments = colIndex(['parcela']);
   // Formato novo: "Meio - Meio" = Pix/Débito/Crédito ("Tipo - Origem" ali é
   // só "Maquininha"). Formato antigo: a coluna "Tipo" trazia crédito/débito.
   const idxMethod = firstOf(
@@ -149,6 +152,12 @@ export function parseAcquirerSettlementCsv(text: string): ParsedSettlementLine[]
       netAmount: idxNet >= 0 ? parseAmount(cell(idxNet)) : grossAmount,
       depositDate,
       settlementDays: depositDate ? daysBetween(saleDate, depositDate) : null,
+      installments: (() => {
+        const raw = cell(idxInstallments);
+        if (/vista/i.test(raw)) return 1;
+        const n = parseInt(raw.replace(/\D/g, ''), 10);
+        return Number.isFinite(n) && n > 0 ? n : null;
+      })(),
     });
   }
 

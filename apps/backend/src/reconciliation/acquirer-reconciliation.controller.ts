@@ -59,6 +59,11 @@ export class AcquirerReconciliationController {
     return this.reconciliation.resolve(user.storeId, id, parsed.data, user.sub);
   }
 
+  @Post('imports/:id/fix-sale-fees')
+  fixSaleFees(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.reconciliation.fixSaleFees(user.storeId, id, user.sub);
+  }
+
   @Post('lines/:id/undo')
   undo(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.reconciliation.undo(user.storeId, id, user.sub);

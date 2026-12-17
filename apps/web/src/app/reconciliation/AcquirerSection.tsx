@@ -6,6 +6,7 @@ import { motion } from "framer-motion";
 import { AlertCircle, CheckCircle2, HelpCircle, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
+  fixAcquirerSaleFees,
   formatDateOnly,
   getAcquirerImport,
   getAcquirerLineCandidates,
@@ -153,7 +154,14 @@ export function AcquirerReconciliationSection() {
             )}
           </motion.div>
 
-          <FeeComparison lines={lines} />
+          <FeeComparison
+            lines={lines}
+            onFix={async () => {
+              const r = await fixAcquirerSaleFees(result.importId);
+              await reload();
+              return r.fixed;
+            }}
+          />
 
           {unmatchedLines.length > 0 && (
             <motion.div className="card space-y-3 p-5" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
@@ -295,7 +303,7 @@ export function AcquirerReconciliationSection() {
                   <th className="px-3 py-2">Bruto</th>
                   <th className="px-3 py-2">Líquido</th>
                   <th className="px-3 py-2">Taxa cobrada</th>
-                  <th className="px-3 py-2">Taxa esperada</th>
+                  <th className="px-3 py-2">Taxa cadastrada</th>
                   <th className="px-3 py-2">Recebido no banco</th>
                   <th className="px-3 py-2">Status</th>
                 </tr>
@@ -309,7 +317,7 @@ export function AcquirerReconciliationSection() {
                         {formatDateOnly(l.saleDate)} {l.saleTime}
                       </td>
                       <td className="px-3 py-2 text-zinc-500">
-                        {methodLabel(l.paymentType)}
+                        {methodWithInstallments(l)}
                         {l.cardBrand ? ` · ${l.cardBrand}` : ""}
                       </td>
                       <td className="px-3 py-2">{brl(l.grossAmount)}</td>
@@ -384,15 +392,30 @@ export function AcquirerReconciliationSection() {
   );
 }
 
-/** Taxa que a maquininha cobrou x taxa cadastrada (que o sistema usou na venda e no DRE), por forma e bandeira. */
-function FeeComparison({ lines }: { lines: AcquirerSettlementLine[] }) {
+/** Rótulo da forma com parcelas: "Crédito parcelado (3x)". */
+function methodWithInstallments(l: AcquirerSettlementLine) {
+  if (l.paymentType === "credit" && (l.installments ?? 1) > 1) return `Crédito parcelado (${l.installments}x)`;
+  return methodLabel(l.paymentType);
+}
+
+/**
+ * Taxa que a maquininha cobrou x taxa cadastrada HOJE no painel (pela forma,
+ * bandeira e parcelas do relatório). E, à parte, as vendas em que o caixa
+ * guardou outra taxa (feitas antes de cadastrar, bandeira trocada...).
+ */
+function FeeComparison({ lines, onFix }: { lines: AcquirerSettlementLine[]; onFix: () => Promise<number> }) {
+  const [fixing, setFixing] = useState(false);
+  const [fixedMsg, setFixedMsg] = useState<string | null>(null);
   const groups = new Map<string, { label: string; count: number; gross: number; charged: number; expected: number }>();
+  const noRule = new Map<string, number>();
   for (const l of lines) {
-    // Ligada à mão a uma venda lançada em outra forma (ex.: dinheiro): o
-    // sistema não calculou taxa de cartão nela, então não entra na comparação.
-    if (l.feeExpected === null || (l.systemMethod && l.systemMethod !== l.paymentType)) continue;
-    const key = `${l.paymentType}|${l.cardBrand ?? ""}`;
-    const g = groups.get(key) ?? { label: `${methodLabel(l.paymentType)}${l.cardBrand ? ` · ${l.cardBrand}` : ""}`, count: 0, gross: 0, charged: 0, expected: 0 };
+    const label = `${methodWithInstallments(l)}${l.cardBrand ? ` · ${l.cardBrand}` : ""}`;
+    if (l.feeExpected === null) {
+      if (l.feeCharged > 0.005) noRule.set(label, (noRule.get(label) ?? 0) + 1);
+      continue;
+    }
+    const key = label;
+    const g = groups.get(key) ?? { label, count: 0, gross: 0, charged: 0, expected: 0 };
     g.count++;
     g.gross += l.grossAmount;
     g.charged += l.feeCharged;
@@ -408,14 +431,48 @@ function FeeComparison({ lines }: { lines: AcquirerSettlementLine[] }) {
   });
   const diff = total.charged - total.expected;
   const noRules = total.expected < 0.005 && total.charged > 0.005;
+  // Vendas conferidas em que o caixa guardou taxa diferente da cobrada.
+  const staleSales = lines.filter(
+    (l) =>
+      l.matchedSalePaymentId &&
+      l.feeSystem != null &&
+      (!l.systemMethod || l.systemMethod === l.paymentType) &&
+      Math.abs(l.feeSystem - l.feeCharged) > FEE_TOLERANCE,
+  );
+  const staleDiff = staleSales.reduce((t, l) => t + (l.feeCharged - (l.feeSystem ?? 0)), 0);
+
+  async function fix() {
+    setFixing(true);
+    try {
+      const n = await onFix();
+      setFixedMsg(`${n} venda(s) corrigidas com a taxa real da maquininha. O DRE já mostra o desconto certo.`);
+    } catch (err) {
+      setFixedMsg(err instanceof Error ? err.message : "Não foi possível corrigir");
+    } finally {
+      setFixing(false);
+    }
+  }
 
   return (
     <motion.div className="card space-y-3 p-5" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
-      <h3 className="text-sm font-semibold">Taxas: cobrado pela maquininha x cadastrado no sistema</h3>
+      <h3 className="text-sm font-semibold">Taxas: cobrado pela maquininha x cadastrado no painel hoje</h3>
+      <p className="text-xs text-zinc-500">
+        Compara com as taxas de <strong>Configurações → Adquirentes</strong> como estão agora, pela forma, bandeira e parcelas que
+        a própria maquininha informa.
+      </p>
+      {noRule.size > 0 && (
+        <p className="flex items-start gap-1.5 text-sm text-amber-700">
+          <AlertCircle size={15} className="mt-0.5 shrink-0" />
+          <span>
+            Sem taxa cadastrada para:{" "}
+            {[...noRule.entries()].map(([k, n]) => `${k} (${n})`).join(", ")}. Cadastre em Configurações → Adquirentes (crédito
+            parcelado e cada bandeira têm taxa própria).
+          </span>
+        </p>
+      )}
       {noRules ? (
         <p className="flex items-center gap-1.5 text-sm text-red-700">
-          <AlertCircle size={15} /> O sistema calculou taxa zero nessas vendas — as taxas da maquininha não estão cadastradas em
-          Configurações financeiras. Cadastre para o DRE mostrar o desconto certo.
+          <AlertCircle size={15} /> Nenhuma taxa cadastrada bate com essas vendas. Cadastre em Configurações → Adquirentes.
         </p>
       ) : Math.abs(diff) > FEE_TOLERANCE ? (
         <p className={`flex items-center gap-1.5 text-sm ${diff > 0 ? "text-red-700" : "text-amber-700"}`}>
@@ -462,6 +519,20 @@ function FeeComparison({ lines }: { lines: AcquirerSettlementLine[] }) {
           </tbody>
         </table>
       </div>
+      {staleSales.length > 0 && (
+        <div className="space-y-2 rounded border border-amber-300 bg-amber-50 p-3 text-sm">
+          <p>
+            Em <strong>{staleSales.length} venda(s)</strong> o caixa guardou uma taxa diferente da que a maquininha cobrou (
+            {staleDiff >= 0 ? "a maquininha cobrou " : "o caixa guardou "}
+            {brl(Math.abs(staleDiff))} a mais). Acontece com venda feita antes de cadastrar/mudar a taxa, crédito parcelado lançado
+            como à vista ou bandeira errada no caixa. Por isso o DRE pode estar com o desconto da maquininha errado.
+          </p>
+          <button type="button" className="btn-secondary" disabled={fixing} onClick={fix}>
+            {fixing ? "Corrigindo..." : "Corrigir essas vendas com a taxa real da maquininha"}
+          </button>
+          {fixedMsg && <p className="text-green-700">{fixedMsg}</p>}
+        </div>
+      )}
     </motion.div>
   );
 }

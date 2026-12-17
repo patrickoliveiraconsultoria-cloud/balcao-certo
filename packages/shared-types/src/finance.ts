@@ -36,7 +36,7 @@ export const BankStatementLineSchema = z.object({
    * da maquininha; created = lançado a partir da linha (à mão ou por regra);
    * transfer = entre contas próprias (não entra no financeiro).
    */
-  matchKind: z.enum(["payment", "acquirer", "created", "transfer"]).nullable(),
+  matchKind: z.enum(["payment", "acquirer", "created", "transfer", "pix_sale"]).nullable(),
   /** Como a linha foi classificada (nome da conta do plano de contas ou descrição da conta paga). */
   classificationLabel: z.string().nullable(),
   /** Quantas vendas da maquininha esta entrada cobre (depósito por venda = 1; do dia = várias). */
@@ -211,8 +211,15 @@ export const AcquirerSettlementLineSchema = z.object({
   matchedSalePaymentId: z.string().uuid().nullable(),
   /** Taxa que a maquininha cobrou nesta venda (bruto − líquido do arquivo). */
   feeCharged: z.number(),
-  /** Taxa que o sistema calculou na venda pelas taxas cadastradas (null se não ligada a venda). */
+  /**
+   * Taxa pelas taxas cadastradas HOJE no painel, com a forma, bandeira e
+   * parcelas do relatório (null: sem taxa cadastrada para esse caso).
+   */
   feeExpected: z.number().nullable(),
+  /** Taxa que o caixa guardou na venda ligada (pode ser velha: venda feita antes de cadastrar a taxa). */
+  feeSystem: z.number().nullable().optional(),
+  /** Parcelas do crédito no relatório (null = não informado). */
+  installments: z.number().nullable().optional(),
   /** Forma em que a venda ligada foi lançada no caixa (pode diferir, se ligada à mão). */
   systemMethod: z.string().nullable(),
   resolutionNote: z.string().nullable(),

@@ -34,6 +34,33 @@ interface SettlementLineRow {
   sp_gross: string | null;
   sp_net: string | null;
   sp_amount: string | null;
+  installments: number | null;
+}
+
+/** Taxa vigente hoje por forma+bandeira ("credit_1x|visa", "pix|"). */
+export type FeeRules = Map<string, number>;
+
+/** Bandeira do relatório ("MasterCard", "Master", "VISA") no padrão do cadastro (mastercard, visa...). */
+export function normalizeBrand(raw: string | null): string | null {
+  if (!raw) return null;
+  const b = raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  for (const known of ['visa', 'master', 'elo', 'amex', 'hiper']) {
+    if (b.includes(known)) return known === 'master' ? 'mastercard' : known === 'hiper' ? 'hipercard' : known;
+  }
+  if (b.includes('american')) return 'amex';
+  return 'outra';
+}
+
+/** % cadastrado para essa venda do relatório: forma, parcelas e bandeira. Null = nada cadastrado. */
+export function rulePercent(rules: FeeRules, paymentType: string, brandRaw: string | null, installments: number | null): number | null {
+  if (paymentType === 'pix') return rules.get('pix|') ?? null;
+  const brand = normalizeBrand(brandRaw);
+  const methods = paymentType === 'debit' ? ['debit'] : (installments ?? 1) > 1 ? ['credit_installments', 'credit_1x'] : ['credit_1x'];
+  for (const m of methods) {
+    const v = rules.get(`${m}|${brand ?? ''}`) ?? rules.get(`${m}|outra`);
+    if (v != null) return v;
+  }
+  return null;
 }
 
 /** Linhas com os dados da venda ligada, para comparar a taxa cobrada com a esperada. */
@@ -44,15 +71,19 @@ const LINE_SELECT = `
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-function toLineDto(row: SettlementLineRow): AcquirerSettlementLine {
+function toLineDto(row: SettlementLineRow, rules?: FeeRules): AcquirerSettlementLine {
   const gross = Number(row.gross_amount);
   const net = Number(row.net_amount);
-  let feeExpected: number | null = null;
+  // O que o caixa guardou na venda (taxa vigente no caixa NA HORA da venda).
+  let feeSystem: number | null = null;
   if (row.matched_sale_payment_id && row.sp_amount != null) {
     const spGross = Number(row.sp_gross ?? row.sp_amount);
     const spNet = Number(row.sp_net ?? row.sp_amount);
-    feeExpected = round2(spGross - spNet);
+    feeSystem = round2(spGross - spNet);
   }
+  // O que está cadastrado HOJE para essa forma/bandeira/parcelas do relatório.
+  const pct = rules ? rulePercent(rules, row.payment_type, row.card_brand, row.installments) : null;
+  const feeExpected = rules ? (pct == null ? null : round2((gross * pct) / 100)) : feeSystem;
   return {
     id: row.id,
     externalId: row.external_id,
@@ -68,6 +99,8 @@ function toLineDto(row: SettlementLineRow): AcquirerSettlementLine {
     matchedSalePaymentId: row.matched_sale_payment_id,
     feeCharged: round2(gross - net),
     feeExpected,
+    feeSystem,
+    installments: row.installments ?? null,
     systemMethod: row.sp_method,
     resolutionNote: row.resolution_note,
     receivedOn: row.received_on?.toISOString().slice(0, 10) ?? null,
@@ -196,8 +229,8 @@ export class AcquirerReconciliationService {
 
         await client.query(
           `INSERT INTO acquirer_settlement_line
-             (import_id, external_id, sale_date, sale_time, card_brand, payment_type, gross_amount, net_amount, deposit_date, settlement_days, matched_sale_payment_id, status, bank_line_id, received_on)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+             (import_id, external_id, sale_date, sale_time, card_brand, payment_type, gross_amount, net_amount, deposit_date, settlement_days, matched_sale_payment_id, status, bank_line_id, received_on, installments)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
           [
             importId,
             p.externalId,
@@ -213,9 +246,19 @@ export class AcquirerReconciliationService {
             matchedSalePaymentId ? 'matched' : 'unmatched',
             carriedReceipt?.bank_line_id ?? null,
             carriedReceipt?.received_on ?? null,
+            p.installments ?? null,
           ],
         );
       }
+
+      // Venda Pix que a conciliação bancária já ligou direto à entrada do
+      // banco (antes deste relatório chegar): já está recebida.
+      await client.query(
+        `UPDATE acquirer_settlement_line l SET bank_line_id = sp.bank_line_id, received_on = b.posted_at::date
+         FROM sale_payment sp JOIN bank_statement_line b ON b.id = sp.bank_line_id
+         WHERE l.import_id = $1 AND l.matched_sale_payment_id = sp.id AND l.bank_line_id IS NULL`,
+        [importId],
+      );
 
       await client.query('COMMIT');
     } catch (err) {
@@ -306,7 +349,8 @@ export class AcquirerReconciliationService {
     if (!importRows[0]) throw new NotFoundException('Importação não encontrada');
 
     const { rows } = await this.pool.query<SettlementLineRow>(`${LINE_SELECT} WHERE l.import_id = $1 ORDER BY l.sale_date, l.sale_time`, [importId]);
-    const lines = rows.map(toLineDto);
+    const rules = await this.feeRules(storeId);
+    const lines = rows.map((r) => toLineDto(r, rules));
     const matchedCount = lines.filter((l) => l.status !== 'unmatched').length;
 
     // Período coberto pelo arquivo (data/hora local da maquininha). Ao reabrir
@@ -315,6 +359,68 @@ export class AcquirerReconciliationService {
     const unmatchedSalePayments = stamps.length ? await this.unmatchedSalePayments(storeId, stamps[0], stamps[stamps.length - 1]) : [];
 
     return { importId, fileName: importRows[0].file_name, matchedCount, skippedCount: 0, lines, unmatchedSalePayments };
+  }
+
+  /** Taxas vigentes hoje (a mais recente por forma+bandeira, de qualquer adquirente da loja). */
+  async feeRules(storeId: string): Promise<FeeRules> {
+    const { rows } = await this.pool.query<{ payment_method: string; card_brand: string | null; fee_percent: string }>(
+      `SELECT DISTINCT ON (fr.payment_method, COALESCE(fr.card_brand, ''))
+              fr.payment_method, fr.card_brand, fr.fee_percent
+       FROM acquirer_fee_rule fr JOIN acquirer a ON a.id = fr.acquirer_id
+       WHERE a.store_id = $1 AND fr.valid_from <= now()
+       ORDER BY fr.payment_method, COALESCE(fr.card_brand, ''), fr.valid_from DESC`,
+      [storeId],
+    );
+    return new Map(rows.map((r) => [`${r.payment_method}|${r.card_brand ?? ''}`, Number(r.fee_percent)]));
+  }
+
+  /**
+   * Vendas conferidas cuja taxa guardada no caixa difere da cobrada (venda
+   * feita antes de cadastrar a taxa, parcelado, bandeira trocada): grava na
+   * venda o líquido real da maquininha, para o DRE mostrar o desconto certo.
+   */
+  async fixSaleFees(storeId: string, importId: string, userId?: string): Promise<{ fixed: number }> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query<{ sp_id: string; before_net: string | null; gross: string; fee: string }>(
+        `SELECT sp.id AS sp_id, sp.net_amount AS before_net, COALESCE(sp.gross_amount, sp.amount) AS gross,
+                (l.gross_amount - l.net_amount) AS fee
+         FROM acquirer_settlement_line l
+         JOIN acquirer_settlement_import i ON i.id = l.import_id
+         JOIN sale_payment sp ON sp.id = l.matched_sale_payment_id
+         WHERE i.store_id = $1 AND l.import_id = $2 AND sp.method = l.payment_type
+           AND ABS(COALESCE(sp.gross_amount, sp.amount) - l.gross_amount) < 0.01
+           AND ABS((COALESCE(sp.gross_amount, sp.amount) - COALESCE(sp.net_amount, sp.amount)) - (l.gross_amount - l.net_amount)) >= 0.01
+         FOR UPDATE OF sp`,
+        [storeId, importId],
+      );
+      for (const r of rows) {
+        const gross = Number(r.gross);
+        const fee = Number(r.fee);
+        await client.query(
+          `UPDATE sale_payment SET gross_amount = $2, net_amount = $3, fee_percent_snapshot = $4 WHERE id = $1`,
+          [r.sp_id, gross, round2(gross - fee), gross > 0 ? Math.round((fee / gross) * 1e6) / 1e4 : 0],
+        );
+      }
+      await client.query('COMMIT');
+      if (rows.length > 0) {
+        await this.audit.log({
+          storeId,
+          userId,
+          entityType: 'acquirer_settlement_import',
+          entityId: importId,
+          action: 'update',
+          after: { fixedSaleFees: rows.length },
+        });
+      }
+      return { fixed: rows.length };
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 
   /** Cartão/Pix lançado no caixa dentro do período do arquivo, sem par na maquininha. */
@@ -414,7 +520,7 @@ export class AcquirerReconciliationService {
       action: 'update',
       after: { salePaymentId: input.salePaymentId ?? null, note },
     });
-    return toLineDto(await this.loadLine(this.pool, storeId, lineId));
+    return toLineDto(await this.loadLine(this.pool, storeId, lineId), await this.feeRules(storeId));
   }
 
   /**
@@ -687,6 +793,6 @@ export class AcquirerReconciliationService {
       before: { status: before.status, salePaymentId: before.matched_sale_payment_id, note: before.resolution_note },
       after: { status: 'unmatched' },
     });
-    return toLineDto(await this.loadLine(this.pool, storeId, lineId));
+    return toLineDto(await this.loadLine(this.pool, storeId, lineId), await this.feeRules(storeId));
   }
 }

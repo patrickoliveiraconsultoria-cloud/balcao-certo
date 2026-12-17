@@ -2,7 +2,7 @@ import { BadRequestException, Inject, Injectable, NotFoundException } from '@nes
 import type { BankImportResult, CreateExpenseFromLineInput } from '@pata-beer/shared-types';
 import type { Pool, PoolClient } from 'pg';
 import { AuditService } from '../audit/audit.service.js';
-import { PG_POOL } from '../database/database.module.js';
+import { PG_POOL, STORE_TIME_ZONE } from '../database/database.module.js';
 import { EXPECTED_DATE_SQL, matchAcquirerReceipt } from './acquirer-receipts.js';
 import { BankLedgerService } from './bank-ledger.service.js';
 import { parseCsvText, parseOfx, parseXlsx, type ParsedBankLine } from './ofx-csv-parser.js';
@@ -102,6 +102,29 @@ export class ReconciliationService {
    * financeiro, recebimento da maquininha, conta a pagar/receber em aberto
    * (ex.: nota de compra a prazo) ou regra lembrada. Devolve true se casou.
    */
+  /**
+   * Venda Pix do caixa com o mesmo valor, no dia do extrato (ou no anterior,
+   * venda perto da meia-noite), ainda sem entrada no banco e que não veio no
+   * relatório da maquininha. A mais perto no tempo primeiro.
+   */
+  private async matchPixSale(client: PoolClient, storeId: string, lineId: string, postedAt: string, amount: number): Promise<boolean> {
+    const { rows } = await client.query<{ id: string }>(
+      `SELECT sp.id FROM sale_payment sp
+       JOIN sale s ON s.id = sp.sale_id
+       WHERE s.store_id = $1 AND s.status = 'closed' AND sp.method = 'pix' AND sp.bank_line_id IS NULL
+         AND ABS(COALESCE(sp.gross_amount, sp.amount) - $2) < 0.01
+         AND (s.closed_at AT TIME ZONE '${STORE_TIME_ZONE}')::date BETWEEN $3::date - 1 AND $3::date
+         AND NOT EXISTS (SELECT 1 FROM acquirer_settlement_line l WHERE l.matched_sale_payment_id = sp.id)
+       ORDER BY ABS((s.closed_at AT TIME ZONE '${STORE_TIME_ZONE}')::date - $3::date), s.closed_at
+       LIMIT 1
+       FOR UPDATE OF sp`,
+      [storeId, amount, postedAt],
+    );
+    if (!rows[0]) return false;
+    await client.query(`UPDATE sale_payment SET bank_line_id = $2 WHERE id = $1`, [rows[0].id, lineId]);
+    return true;
+  }
+
   private async matchLine(
     client: PoolClient,
     storeId: string,
@@ -136,6 +159,12 @@ export class ReconciliationService {
       const covered = await matchAcquirerReceipt(client, storeId, lineId, p.postedAt, p.amount);
       if (covered > 0) {
         await client.query(`UPDATE bank_statement_line SET status = 'matched', match_kind = 'acquirer' WHERE id = $1`, [lineId]);
+        return true;
+      }
+      // Pix pago direto na chave da conta (QR da loja, fora da maquininha):
+      // não vem no relatório da maquininha. Confere com a venda Pix do caixa.
+      if (await this.matchPixSale(client, storeId, lineId, p.postedAt, p.amount)) {
+        await client.query(`UPDATE bank_statement_line SET status = 'matched', match_kind = 'pix_sale' WHERE id = $1`, [lineId]);
         return true;
       }
     } else {
@@ -212,20 +241,23 @@ export class ReconciliationService {
       amount: string;
       status: string;
       matched_transaction_id: string | null;
-      match_kind: 'payment' | 'acquirer' | 'created' | 'transfer' | null;
+      match_kind: 'payment' | 'acquirer' | 'created' | 'transfer' | 'pix_sale' | null;
       classification_label: string | null;
       acquirer_sales: string;
       acquirer_amount: string | null;
     }>(
       `SELECT b.id, b.posted_at, b.description, b.amount, b.status, b.matched_transaction_id, b.match_kind,
-              (SELECT COALESCE(
+              COALESCE((SELECT COALESCE(
                         c.name,
                         (SELECT 'Compra · ' || sp.name FROM supplier sp WHERE a.counterparty_type = 'supplier' AND sp.id = a.counterparty_id),
                         a.description)
                  FROM financial_transaction ft
                  JOIN account_payable_receivable a ON a.id = ft.account_id
                  LEFT JOIN chart_of_account c ON c.id = a.chart_of_account_id
-               WHERE ft.id = b.matched_transaction_id) AS classification_label,
+               WHERE ft.id = b.matched_transaction_id)
+              , (SELECT 'Venda Pix no caixa · ' || to_char(s.closed_at AT TIME ZONE '${STORE_TIME_ZONE}', 'DD/MM HH24:MI')
+                 FROM sale_payment sp JOIN sale s ON s.id = sp.sale_id
+                 WHERE sp.bank_line_id = b.id LIMIT 1)) AS classification_label,
               (SELECT COUNT(*) FROM acquirer_settlement_line l WHERE l.bank_line_id = b.id) AS acquirer_sales,
               (SELECT SUM(l.net_amount) FROM acquirer_settlement_line l WHERE l.bank_line_id = b.id) AS acquirer_amount
        FROM bank_statement_line b WHERE b.import_id = $1 ORDER BY b.posted_at`,
