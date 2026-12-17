@@ -1,11 +1,11 @@
 {
-  "version": "1.0.13",
-  "notes": "Avarias: na tela Estoque, registre o que quebrou, furou ou venceu",
-  "pub_date": "2026-12-16T15:55:49.037Z",
+  "version": "1.0.14",
+  "notes": "Copão e combo: opção com acréscimo no preço (Red Bull/Monster à parte)",
+  "pub_date": "2026-12-17T15:06:20.376Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSOFR1TWFjK1k2OER6czFJL1l0V3hMTHRISHNGd3pRRDRVZ1VZQURORUhzVURWUHo0OVB4eHVxWlRrRnQrd2VOaFhINzBURFlITzVXZmtIajVkZkFEYXlSb2RCQ2lCQlE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NDM2NTQ3CWZpbGU6QmFsY2FvIENlcnRvIFBEVl8xLjAuMTNfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjEuMC4xMwppbGN5N0V5T3pJYTI2WktFNTZWdTZqLy9mbW9zVEYxNmVGZGwvMjJZVVE2WWJWZUJJU1FYd0V5cENqbkV0bDcrYU9MLzZyZDNZc2hGdTdMVmVLYTJBdz09Cg==",
-      "url": "https://balcao-certo-web-two.vercel.app/pdv/Balcao-Certo-PDV_1.0.13_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSOFR1TWFjK1k2OFBqZFo0S2dHOEluYkRUdHorUW00TmZpSjUxMzdEMDJMbzZuQ09TWlhvay9TeDhTWll5TzRaOVdjVHZWSU91YU9IN3JLQUJXaVBsWDluWXZjL2Z0alEwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NTE5OTc5CWZpbGU6QmFsY2FvIENlcnRvIFBEVl8xLjAuMTRfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjEuMC4xNApWV2w4UkhkUVE5aW5FazF3ZWUwZkcwcDVLMml2WndCVGVYNTl6UjBEM294U2JxVFBlcDlkbE1kOU4wWVR4SlpFSHU0bS9zWisxaWhpc1MzRzltbU1Cdz09Cg==",
+      "url": "https://balcao-certo-web-two.vercel.app/pdv/Balcao-Certo-PDV_1.0.14_x64-setup.exe"
     }
   }
 }
