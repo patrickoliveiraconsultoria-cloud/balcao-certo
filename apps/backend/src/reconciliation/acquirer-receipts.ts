@@ -36,7 +36,8 @@ export function pickReceipt(postedAt: string, amount: number, pending: PendingRe
   const distance = (iso: string) => Math.abs((new Date(`${iso}T00:00:00Z`).getTime() - new Date(`${postedAt}T00:00:00Z`).getTime()) / 86_400_000);
 
   const singles = pending
-    .filter((p) => Math.abs(p.net - amount) < SINGLE_TOLERANCE && p.expected >= day(-LOOKBACK_DAYS) && p.expected <= day(1))
+    // Pix cai na hora: não pode ter entrado no banco antes do dia da venda.
+    .filter((p) => Math.abs(p.net - amount) < SINGLE_TOLERANCE && p.expected >= day(-LOOKBACK_DAYS) && p.expected <= (p.paymentType === 'pix' ? day(0) : day(1)))
     .sort((a, b) => distance(a.expected) - distance(b.expected));
   if (singles[0]) return [singles[0].id];
   if (singleOnly) return null;
@@ -199,7 +200,7 @@ export async function promotePixSaleLines(client: PoolClient, storeId: string, i
 export async function improveAcquirerLinks(client: PoolClient, storeId: string): Promise<number> {
   const { rows } = await client.query<{ bank_id: string; posted: Date; line_id: string; net: string; payment_type: string; dist: number }>(
     `SELECT b.id AS bank_id, b.posted_at AS posted, l.id AS line_id, l.net_amount AS net, l.payment_type,
-            ABS(${EXPECTED_DATE_SQL} - b.posted_at) AS dist
+            CASE WHEN l.payment_type = 'pix' AND ${EXPECTED_DATE_SQL} > b.posted_at THEN 99 ELSE ABS(${EXPECTED_DATE_SQL} - b.posted_at) END AS dist
      FROM bank_statement_line b
      JOIN bank_statement_import bi ON bi.id = b.import_id
      JOIN acquirer_settlement_line l ON l.bank_line_id = b.id
@@ -218,6 +219,7 @@ export async function improveAcquirerLinks(client: PoolClient, storeId: string):
        WHERE i.store_id = $1 AND l.bank_line_id IS NULL AND l.payment_type = $2
          AND ABS(l.net_amount - $3) < ${SINGLE_TOLERANCE}
          AND ${EXPECTED_DATE_SQL} BETWEEN $4::date - ${LOOKBACK_DAYS} AND $4::date + 1
+         AND (l.payment_type <> 'pix' OR ${EXPECTED_DATE_SQL} <= $4::date)
          AND ABS(${EXPECTED_DATE_SQL} - $4::date) < $5
        ORDER BY ABS(${EXPECTED_DATE_SQL} - $4::date), l.sale_date, l.sale_time
        LIMIT 1
@@ -251,7 +253,9 @@ export async function improveAcquirerLinks(client: PoolClient, storeId: string):
        WHERE i.store_id = $1 AND ABS(l.net_amount - $2) < ${SINGLE_TOLERANCE}
          AND (SELECT COUNT(*) FROM acquirer_settlement_line x WHERE x.bank_line_id = h.id) = 1
          AND ${EXPECTED_DATE_SQL} BETWEEN $3::date - ${LOOKBACK_DAYS} AND $3::date + 1
-         AND ABS(${EXPECTED_DATE_SQL} - $3::date) < ABS(${EXPECTED_DATE_SQL} - h.posted_at)
+         AND (l.payment_type <> 'pix' OR ${EXPECTED_DATE_SQL} <= $3::date)
+         AND (ABS(${EXPECTED_DATE_SQL} - $3::date) < ABS(${EXPECTED_DATE_SQL} - h.posted_at)
+              OR (l.payment_type = 'pix' AND ${EXPECTED_DATE_SQL} > h.posted_at))
        ORDER BY ABS(${EXPECTED_DATE_SQL} - $3::date), ABS(${EXPECTED_DATE_SQL} - h.posted_at) DESC
        LIMIT 1
        FOR UPDATE OF l`,
