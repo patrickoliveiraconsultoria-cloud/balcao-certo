@@ -9,7 +9,7 @@ import type {
 import type { Pool, PoolClient } from 'pg';
 import { AuditService } from '../audit/audit.service.js';
 import { PG_POOL, STORE_TIME_ZONE } from '../database/database.module.js';
-import { improveAcquirerLinks, matchAcquirerReceipt, promotePixSaleLines } from './acquirer-receipts.js';
+import { improveAcquirerLinks, matchAcquirerReceipt, promotePixSaleLines, resolveBeforeStart } from './acquirer-receipts.js';
 import { parseAcquirerSettlementCsv, type ParsedSettlementLine } from './acquirer-settlement-parser.js';
 
 const MATCH_WINDOW_DAYS = 1;
@@ -259,6 +259,7 @@ export class AcquirerReconciliationService {
          WHERE l.import_id = $1 AND l.matched_sale_payment_id = sp.id AND l.bank_line_id IS NULL`,
         [importId],
       );
+      await resolveBeforeStart(client, storeId);
 
       await client.query('COMMIT');
     } catch (err) {

@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { STORE_TIME_ZONE } from '../database/database.module.js';
 
 /**
  * Data em que o dinheiro de uma venda da maquininha deve cair: a data de
@@ -263,4 +264,25 @@ export async function improveAcquirerLinks(client: PoolClient, storeId: string):
     swapped++;
   }
   return swapped;
+}
+
+/** Data e hora da venda no relatório da maquininha (hora em texto: "20:25", "20h25"...). */
+export const SALE_TS_SQL = `(l.sale_date + (CASE WHEN l.sale_time ~ '^\\d{1,2}[:h]\\d{2}' THEN replace(substring(l.sale_time from '^\\d{1,2}[:h]\\d{2}'), 'h', ':') ELSE '00:00' END)::time)`;
+
+export const BEFORE_START_NOTE = 'Antes de começar a usar o sistema (não há venda no caixa para conferir)';
+
+/**
+ * Relatório da maquininha com vendas de antes da primeira venda no caixa
+ * (a loja começou a usar o sistema no meio do período): essas vendas não têm
+ * par no caixa e não são cobradas como "sem venda" nem como "não recebidas".
+ */
+export async function resolveBeforeStart(client: PoolClient, storeId: string): Promise<number> {
+  const { rowCount } = await client.query(
+    `UPDATE acquirer_settlement_line l SET status = 'resolved', resolution_note = $2, resolved_at = now()
+     FROM acquirer_settlement_import i
+     WHERE i.id = l.import_id AND i.store_id = $1 AND l.status = 'unmatched'
+       AND ${SALE_TS_SQL} < (SELECT MIN(s.closed_at AT TIME ZONE '${STORE_TIME_ZONE}') FROM sale s WHERE s.store_id = $1 AND s.status = 'closed')`,
+    [storeId, BEFORE_START_NOTE],
+  );
+  return rowCount ?? 0;
 }

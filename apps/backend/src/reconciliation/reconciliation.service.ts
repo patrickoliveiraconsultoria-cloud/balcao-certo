@@ -3,7 +3,7 @@ import type { BankImportResult, CreateExpenseFromLineInput } from '@pata-beer/sh
 import type { Pool, PoolClient } from 'pg';
 import { AuditService } from '../audit/audit.service.js';
 import { PG_POOL, STORE_TIME_ZONE } from '../database/database.module.js';
-import { EXPECTED_DATE_SQL, improveAcquirerLinks, matchAcquirerReceipt, promotePixSaleLines } from './acquirer-receipts.js';
+import { BEFORE_START_NOTE, EXPECTED_DATE_SQL, improveAcquirerLinks, matchAcquirerReceipt, promotePixSaleLines, resolveBeforeStart } from './acquirer-receipts.js';
 import { BankLedgerService } from './bank-ledger.service.js';
 import { parseCsvText, parseOfx, parseXlsx, type ParsedBankLine } from './ofx-csv-parser.js';
 
@@ -207,6 +207,7 @@ export class ReconciliationService {
     let matched = 0;
     try {
       await client.query('BEGIN');
+      await resolveBeforeStart(client, storeId);
       matched += await improveAcquirerLinks(client, storeId);
       matched += await promotePixSaleLines(client, storeId, importId ?? null);
       const { rows } = await client.query<{ id: string; posted_at: Date; amount: string; description: string | null }>(
@@ -351,6 +352,7 @@ export class ReconciliationService {
        JOIN acquirer_settlement_import i ON i.id = l.import_id
        WHERE i.store_id = $1 AND l.bank_line_id IS NULL
          AND ${EXPECTED_DATE_SQL} BETWEEN $2::date AND $3::date
+         AND l.resolution_note IS DISTINCT FROM $5
          AND NOT EXISTS (
            -- arquivo baixado no próprio dia: só vale o que foi vendido até 30 min antes de importar
            SELECT 1 FROM bank_statement_import bi
@@ -361,7 +363,7 @@ export class ReconciliationService {
                      > (bi.imported_at AT TIME ZONE '${STORE_TIME_ZONE}') - interval '30 minutes')
          )
        ORDER BY l.sale_date, l.sale_time`,
-      [storeId, minDate, maxDate, importId],
+      [storeId, minDate, maxDate, importId, BEFORE_START_NOTE],
     );
     return rows.map((r) => ({
       lineId: r.id,
