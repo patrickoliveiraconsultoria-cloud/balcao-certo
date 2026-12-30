@@ -76,16 +76,26 @@ export async function costEvents(db: Db, productId: string): Promise<CostEvent[]
 }
 
 /**
+ * Item em ml com menos de 10 ml é receita preenchida errado (o "1" que veio de
+ * fábrica): não dá para confiar no custo, então conta como item sem custo.
+ */
+const MIN_RECIPE_ML = 10;
+/** Garrafa que "vira" menos de 50 ml também é cadastro errado. */
+const MIN_BOTTLE_ML = 50;
+
+/**
  * Custo de copões, combos e doses pela receita: itens fixos + a 1ª opção
  * (padrão) de cada escolha. `missing` = algum item da receita está sem custo.
  */
 const COMBO_COST_SQL = `
   SELECT combo_id, ROUND(SUM(avg_cost), 4) AS avg_cost, ROUND(SUM(last_cost), 4) AS last_cost, bool_or(missing) AS missing
   FROM (
-    SELECT ci.combo_product_id AS combo_id, ci.quantity * c.cost_avg AS avg_cost, ci.quantity * c.cost_last AS last_cost, c.cost_avg <= 0 AS missing
+    SELECT ci.combo_product_id AS combo_id, ci.quantity * c.cost_avg AS avg_cost, ci.quantity * c.cost_last AS last_cost,
+           (c.cost_avg <= 0 OR (c.unit = 'ml' AND ci.quantity < ${MIN_RECIPE_ML})) AS missing
     FROM combo_item ci JOIN product c ON c.id = ci.component_product_id
     UNION ALL
-    SELECT g.combo_product_id, g.picks * o.quantity * c.cost_avg, g.picks * o.quantity * c.cost_last, c.cost_avg <= 0
+    SELECT g.combo_product_id, g.picks * o.quantity * c.cost_avg, g.picks * o.quantity * c.cost_last,
+           (c.cost_avg <= 0 OR (c.unit = 'ml' AND g.picks * o.quantity < ${MIN_RECIPE_ML}))
     FROM combo_choice_group g
     JOIN LATERAL (SELECT product_id, quantity FROM combo_choice_option WHERE group_id = g.id ORDER BY sort LIMIT 1) o ON true
     JOIN product c ON c.id = o.product_id
@@ -97,6 +107,7 @@ const CHILD_COST_SQL = `
          ROUND(p.cost_avg / p.pack_child_qty, 4) AS avg_cost, ROUND(p.cost_last / p.pack_child_qty, 4) AS last_cost
   FROM product p JOIN product c ON c.id = p.pack_child_product_id
   WHERE p.store_id = $1 AND p.deleted_at IS NULL AND c.deleted_at IS NULL AND p.pack_child_qty > 0 AND p.cost_avg > 0
+    AND NOT (c.unit = 'ml' AND p.pack_child_qty < ${MIN_BOTTLE_ML})
     AND NOT EXISTS (SELECT 1 FROM purchase_item pi WHERE pi.product_id = c.id)
   ORDER BY c.id, p.cost_changed_at DESC NULLS LAST`;
 
@@ -136,7 +147,7 @@ export async function propagateCosts(db: Db, storeId: string, productIds?: strin
      UPDATE product c SET cost_avg = calc.avg_cost, cost_last = calc.last_cost, version = c.version + 1, updated_at = now(),
             cost_changed_at = CASE WHEN c.cost_last <> calc.last_cost THEN now() ELSE c.cost_changed_at END
      FROM calc JOIN product old ON old.id = calc.combo_id
-     WHERE c.id = calc.combo_id AND c.store_id = $1 AND c.is_combo AND c.deleted_at IS NULL AND calc.avg_cost > 0
+     WHERE c.id = calc.combo_id AND c.store_id = $1 AND c.is_combo AND NOT c.pdv_hidden AND c.deleted_at IS NULL AND calc.avg_cost > 0
        AND (NOT calc.missing OR c.cost_avg <= 0)
        AND (c.cost_avg <> calc.avg_cost OR c.cost_last <> calc.last_cost)
        AND ($2::uuid[] IS NULL OR c.id = ANY($2)
@@ -165,7 +176,7 @@ export async function staleDerivedCosts(db: Db, storeId: string) {
     `WITH child AS (${CHILD_COST_SQL}), combo AS (${COMBO_COST_SQL})
      SELECT p.id, p.name, p.cost_avg::float8 AS current, x.avg_cost::float8 AS expected
      FROM (SELECT id, avg_cost, false AS missing FROM child
-           UNION ALL SELECT combo_id, avg_cost, missing FROM combo) x
+           UNION ALL SELECT combo_id, avg_cost, missing FROM combo JOIN product cp ON cp.id = combo_id AND cp.is_combo AND NOT cp.pdv_hidden) x
      JOIN product p ON p.id = x.id
      WHERE p.store_id = $1 AND p.deleted_at IS NULL AND x.avg_cost > 0 AND (NOT x.missing OR p.cost_avg <= 0) AND p.cost_avg <> x.avg_cost
      ORDER BY p.name`,
@@ -185,7 +196,7 @@ export async function comboSaleCost(
 ): Promise<{ cost: number; missing: boolean } | null> {
   const picked = choices ?? [];
   const { rows } = await db.query<{ cost: string | null; missing: boolean | null }>(
-    `SELECT SUM(x.qty * p.cost_avg) AS cost, bool_or(p.cost_avg <= 0) AS missing
+    `SELECT SUM(x.qty * p.cost_avg) AS cost, bool_or(p.cost_avg <= 0 OR (p.unit = 'ml' AND x.qty < ${MIN_RECIPE_ML})) AS missing
      FROM (SELECT component_product_id AS id, quantity AS qty FROM combo_item WHERE combo_product_id = $1
            UNION ALL SELECT * FROM unnest($2::uuid[], $3::numeric[])) x
      JOIN product p ON p.id = x.id
