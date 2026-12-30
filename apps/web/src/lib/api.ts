@@ -106,7 +106,7 @@ export interface PriceHistoryEntry {
   field: "cost" | "price";
   oldValue: number | null;
   newValue: number;
-  source: "manual" | "purchase" | "create";
+  source: "manual" | "purchase" | "create" | "derived";
   referenceId: string | null;
   userName: string | null;
   createdAt: string;
@@ -317,13 +317,79 @@ export function createPurchase(input: CreatePurchaseInput): Promise<ConfirmPurch
   return authedFetch("/purchases", { method: "POST", body: JSON.stringify(input) });
 }
 
+export interface PurchaseDetail extends Purchase {
+  items: import("@pata-beer/shared-types").PurchaseDetailItem[];
+  payments: import("@pata-beer/shared-types").PurchaseDetailPayment[];
+  openAmount: number;
+  dueDate: string | null;
+}
+
+export function getPurchase(id: string): Promise<PurchaseDetail> {
+  return authedFetch(`/purchases/${id}`);
+}
+
+export function updatePurchase(
+  id: string,
+  input: import("@pata-beer/shared-types").UpdatePurchaseInput,
+): Promise<import("@pata-beer/shared-types").PurchaseChangeResult> {
+  return authedFetch(`/purchases/${id}`, { method: "PUT", body: JSON.stringify(input) });
+}
+
+export function deletePurchase(id: string): Promise<import("@pata-beer/shared-types").PurchaseChangeResult> {
+  return authedFetch(`/purchases/${id}`, { method: "DELETE" });
+}
+
+export interface CostMarginRow {
+  productId: string;
+  productName: string;
+  stock: number;
+  price: number;
+  costLast: number;
+  costAvg: number;
+  minCost: number | null;
+  maxCost: number | null;
+  latestCost: number | null;
+  previousCost: number | null;
+  soldQty: number;
+  revenue: number;
+  cogs: number;
+}
+
+export interface CostDetail {
+  purchases: { purchaseId: string; date: string; supplierName: string | null; quantity: number; unitCost: number }[];
+  sales: { unitCost: number; quantity: number; revenue: number; firstDay: string; lastDay: string }[];
+}
+
+export interface StaleCost {
+  id: string;
+  name: string;
+  current: number;
+  expected: number;
+}
+
+export function getCostMargins(from: string, to: string): Promise<CostMarginRow[]> {
+  return authedFetch(`/reports/cost-margins?from=${from}&to=${to}`);
+}
+
+export function getCostDetail(productId: string, from: string, to: string): Promise<CostDetail> {
+  return authedFetch(`/reports/cost-margins/${productId}?from=${from}&to=${to}`);
+}
+
+export function getStaleCosts(): Promise<StaleCost[]> {
+  return authedFetch("/reports/stale-costs");
+}
+
+export function refreshCosts(): Promise<{ changed: number }> {
+  return authedFetch("/reports/stale-costs/refresh", { method: "POST" });
+}
+
 export function closeCashWithdrawal(id: string): Promise<{ ok: true }> {
   return authedFetch(`/purchases/cash-withdrawals/${id}/close`, { method: "POST" });
 }
 
 /** Retiradas do caixa (PDV) com saldo para compras (as mais perto da data primeiro). */
-export function listCashWithdrawals(date: string): Promise<import("@pata-beer/shared-types").CashWithdrawalOption[]> {
-  return authedFetch(`/purchases/cash-withdrawals?date=${encodeURIComponent(date)}`);
+export function listCashWithdrawals(date: string, editingPurchaseId?: string): Promise<import("@pata-beer/shared-types").CashWithdrawalOption[]> {
+  return authedFetch(`/purchases/cash-withdrawals?date=${encodeURIComponent(date)}${editingPurchaseId ? `&purchaseId=${editingPurchaseId}` : ""}`);
 }
 
 /**

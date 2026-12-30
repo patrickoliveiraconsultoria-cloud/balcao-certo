@@ -49,6 +49,17 @@ export const PurchaseItemInputSchema = z.object({
 
 export type PurchaseItemInput = z.infer<typeof PurchaseItemInputSchema>;
 
+/** Uma parte do pagamento feito no ato (ex.: parte Pix, parte dinheiro). */
+export const PurchasePaymentInputSchema = z.object({
+  method: z.string().min(1),
+  amount: z.number().positive(),
+  moneyAccountId: z.string().uuid().nullable().optional(),
+  /** Pago com uma retirada do caixa feita no PDV. */
+  cashMovementId: z.string().uuid().nullable().optional(),
+});
+
+export type PurchasePaymentInput = z.infer<typeof PurchasePaymentInputSchema>;
+
 export const CreatePurchaseSchema = z.object({
   supplierId: z.string().uuid(),
   invoiceNumber: z.string().nullable().optional(),
@@ -63,13 +74,68 @@ export const CreatePurchaseSchema = z.object({
   moneyAccountId: z.string().uuid().nullable().optional(),
   /** Pago com uma retirada do caixa feita no PDV: o dinheiro sai dela (substitui a despesa avulsa da retirada). */
   cashMovementId: z.string().uuid().nullable().optional(),
+  /** Pagamento dividido em várias formas. O que faltar para o total fica em aberto (dueDate). Vale no lugar de payNow. */
+  payments: z.array(PurchasePaymentInputSchema).max(10).optional(),
 });
 
 export type CreatePurchaseInput = z.infer<typeof CreatePurchaseSchema>;
 
+/** Correção de uma compra já lançada. Sem `payments`, o que já foi pago fica como está. */
+export const UpdatePurchaseSchema = z.object({
+  supplierId: z.string().uuid(),
+  invoiceNumber: z.string().nullable().optional(),
+  purchaseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  items: z.array(PurchaseItemInputSchema).min(1),
+  payments: z.array(PurchasePaymentInputSchema).max(10).optional(),
+  dueDate: z.string().nullable().optional(),
+});
+
+export type UpdatePurchaseInput = z.infer<typeof UpdatePurchaseSchema>;
+
+export interface PurchaseDetailItem {
+  id: string;
+  productId: string | null;
+  productName: string | null;
+  rawDescription: string | null;
+  quantity: number;
+  unitCost: number;
+  totalCost: number;
+}
+
+export interface PurchaseDetailPayment {
+  id: string;
+  method: string | null;
+  amount: number;
+  paidAt: string;
+  moneyAccountId: string | null;
+  moneyAccountName: string | null;
+  cashMovementId: string | null;
+  /** Já conferido com uma linha do extrato do banco. */
+  bankMatched: boolean;
+}
+
+export interface PurchaseChangeResult {
+  /** Produtos contados ou ajustados à mão depois da compra: o estoque contado vale e não foi mexido. */
+  stockKept: string[];
+}
+
 /** Paga no ato precisa dizer de qual conta saiu (controle de espécie). */
-export function purchasePaymentError(input: Pick<CreatePurchaseInput, "payNow" | "moneyAccountId" | "cashMovementId">): string | null {
+export function purchasePaymentError(
+  input: Pick<CreatePurchaseInput, "items"> & Partial<Pick<CreatePurchaseInput, "payNow" | "moneyAccountId" | "cashMovementId" | "payments">>,
+): string | null {
+  if (input.payments) {
+    if (input.payments.some((p) => !p.moneyAccountId && !p.cashMovementId)) return "Informe de onde saiu o dinheiro em cada forma de pagamento.";
+    const used = input.payments.flatMap((p) => (p.cashMovementId ? [p.cashMovementId] : []));
+    if (new Set(used).size !== used.length) return "A mesma retirada do caixa aparece duas vezes no pagamento.";
+    const paid = input.payments.reduce((s, p) => s + p.amount, 0);
+    if (paid > purchaseTotal(input.items) + 0.05) return "As formas de pagamento somam mais que o total da compra.";
+    return null;
+  }
   return input.payNow && !input.moneyAccountId && !input.cashMovementId ? "Informe de onde saiu o dinheiro (gaveta, cofre, banco ou dono)." : null;
+}
+
+export function purchaseTotal(items: Pick<PurchaseItemInput, "quantity" | "unitCost">[]): number {
+  return Math.round(items.reduce((s, i) => s + i.quantity * i.unitCost, 0) * 100) / 100;
 }
 
 /** Retirada do caixa feita no PDV que pode ter pago uma compra. */

@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Put, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
 import type { AuthenticatedUser } from '../auth/auth.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
@@ -136,6 +136,31 @@ export class ReportsController {
   @Get('purchases-by-supplier')
   purchasesBySupplier(@CurrentUser() user: AuthenticatedUser, @Query('from') from?: string, @Query('to') to?: string) {
     return this.reports.purchasesBySupplier(user.storeId, { from, to });
+  }
+
+  @Get('cost-margins')
+  costMargins(@CurrentUser() user: AuthenticatedUser, @Query('from') from?: string, @Query('to') to?: string) {
+    return this.reports.costMargins(user.storeId, { from, to });
+  }
+
+  @Get('cost-margins/:productId')
+  costDetail(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('productId', ParseUUIDPipe) productId: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    return this.reports.costDetail(user.storeId, productId, { from, to });
+  }
+
+  @Get('stale-costs')
+  staleCosts(@CurrentUser() user: AuthenticatedUser) {
+    return this.reports.staleCosts(user.storeId);
+  }
+
+  @Post('stale-costs/refresh')
+  refreshCosts(@CurrentUser() user: AuthenticatedUser) {
+    return this.reports.refreshCosts(user.storeId, user.sub);
   }
 
   @Get('stock-value')

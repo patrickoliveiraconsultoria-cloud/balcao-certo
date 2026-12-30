@@ -2,6 +2,7 @@ import { BadRequestException, Inject, Injectable, NotFoundException } from '@nes
 import type { Pool } from 'pg';
 import { LOSS_NOT_UNDONE } from '../losses/losses.service.js';
 import { PG_POOL, STORE_TIME_ZONE } from '../database/database.module.js';
+import { propagateCosts, staleDerivedCosts } from '../products/product-cost.js';
 import { suggestionMath } from './purchase-suggestion.js';
 
 interface Period {
@@ -857,6 +858,80 @@ export class ReportsService {
         saleTotal: Math.round(qty * r.unitPrice * 100) / 100,
       };
     });
+  }
+
+  /** Variação do custo de compra e margem (de hoje e das vendas do período) por produto. */
+  async costMargins(storeId: string, period: Period) {
+    const { from, to } = resolveRange(period);
+    const { rows } = await this.pool.query(
+      `WITH buys AS (
+         SELECT pi.product_id, pi.unit_cost, row_number() OVER (PARTITION BY pi.product_id ORDER BY pu.purchase_date DESC, pu.created_at DESC) AS n
+         FROM purchase_item pi JOIN purchase pu ON pu.id = pi.purchase_id
+         WHERE pu.store_id = $1 AND pu.status = 'confirmed' AND pi.unit_cost > 0
+           AND pu.purchase_date BETWEEN ($2::timestamptz AT TIME ZONE $4)::date AND ($3::timestamptz AT TIME ZONE $4)::date
+       ), b AS (
+         SELECT product_id, min(unit_cost) AS min_cost, max(unit_cost) AS max_cost,
+                max(unit_cost) FILTER (WHERE n = 1) AS latest, max(unit_cost) FILTER (WHERE n = 2) AS previous
+         FROM buys GROUP BY product_id
+       ), v AS (
+         SELECT si.product_id, sum(si.quantity) AS qty, sum(si.total) AS revenue, sum(si.quantity * si.cost_at_sale_time) AS cogs
+         FROM sale s JOIN sale_item si ON si.sale_id = s.id
+         WHERE s.store_id = $1 AND s.status = 'closed' AND s.closed_at BETWEEN $2 AND $3
+         GROUP BY si.product_id
+       )
+       SELECT p.id AS "productId", p.name AS "productName", p.stock_qty_cached::float8 AS stock, p.price_sale::float8 AS price,
+              p.cost_last::float8 AS "costLast", p.cost_avg::float8 AS "costAvg",
+              b.min_cost::float8 AS "minCost", b.max_cost::float8 AS "maxCost", b.latest::float8 AS "latestCost", b.previous::float8 AS "previousCost",
+              COALESCE(v.qty, 0)::float8 AS "soldQty", COALESCE(v.revenue, 0)::float8 AS revenue, COALESCE(v.cogs, 0)::float8 AS cogs
+       FROM product p LEFT JOIN b ON b.product_id = p.id LEFT JOIN v ON v.product_id = p.id
+       -- produto já excluído só aparece se vendeu no período, para o total bater com o DRE
+       WHERE p.store_id = $1 AND ((p.deleted_at IS NULL AND p.active AND NOT p.pdv_hidden) OR v.product_id IS NOT NULL)
+       ORDER BY p.name`,
+      [storeId, from, to, STORE_TIME_ZONE],
+    );
+    return rows;
+  }
+
+  /** Um produto: compra a compra, e as vendas separadas pelo custo que valia em cada uma. */
+  async costDetail(storeId: string, productId: string, period: Period) {
+    const { from, to } = resolveRange(period);
+    const { rows: purchases } = await this.pool.query(
+      `SELECT pu.id AS "purchaseId", to_char(pu.purchase_date, 'YYYY-MM-DD') AS date, s.name AS "supplierName",
+              pi.quantity::float8 AS quantity, pi.unit_cost::float8 AS "unitCost"
+       FROM purchase_item pi JOIN purchase pu ON pu.id = pi.purchase_id LEFT JOIN supplier s ON s.id = pu.supplier_id
+       WHERE pu.store_id = $1 AND pi.product_id = $2 AND pu.status = 'confirmed'
+         AND pu.purchase_date BETWEEN ($3::timestamptz AT TIME ZONE $5)::date AND ($4::timestamptz AT TIME ZONE $5)::date
+       ORDER BY pu.purchase_date DESC, pu.created_at DESC`,
+      [storeId, productId, from, to, STORE_TIME_ZONE],
+    );
+    const { rows: sales } = await this.pool.query(
+      `SELECT round(si.cost_at_sale_time, 2)::float8 AS "unitCost", sum(si.quantity)::float8 AS quantity, sum(si.total)::float8 AS revenue,
+              to_char(min(s.closed_at AT TIME ZONE $5), 'YYYY-MM-DD') AS "firstDay", to_char(max(s.closed_at AT TIME ZONE $5), 'YYYY-MM-DD') AS "lastDay"
+       FROM sale s JOIN sale_item si ON si.sale_id = s.id
+       WHERE s.store_id = $1 AND si.product_id = $2 AND s.status = 'closed' AND s.closed_at BETWEEN $3 AND $4
+       GROUP BY 1 ORDER BY max(s.closed_at) DESC`,
+      [storeId, productId, from, to, STORE_TIME_ZONE],
+    );
+    return { purchases, sales };
+  }
+
+  staleCosts(storeId: string) {
+    return staleDerivedCosts(this.pool, storeId);
+  }
+
+  async refreshCosts(storeId: string, userId: string) {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const changed = await propagateCosts(client, storeId, undefined, userId);
+      await client.query('COMMIT');
+      return { changed };
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 }
 

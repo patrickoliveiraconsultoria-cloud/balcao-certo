@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { AuditService } from '../audit/audit.service.js';
 import { PG_POOL } from '../database/database.module.js';
+import { propagateCosts } from '../products/product-cost.js';
 import { suggestDoses, suggestLoose, type CatalogItem } from './pack-suggestions.js';
 
 export interface ApplyPacksInput {
@@ -133,6 +134,8 @@ export class PacksService {
           [storeId, d.doseId, d.ml, openId],
         );
       }
+      const linked = [...(input.packs ?? []).map((p) => p.productId), ...(input.bottles ?? []).map((b) => b.bottleId), ...(input.doses ?? []).map((d) => d.bottleId)];
+      await propagateCosts(client, storeId, linked, userId);
       await client.query('COMMIT');
       await this.audit.log({ storeId, userId, entityType: 'product', entityId: storeId, action: 'update', after: { packSetup: input } });
       return this.setup(storeId);

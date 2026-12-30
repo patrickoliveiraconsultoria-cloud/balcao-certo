@@ -17,6 +17,7 @@ import {
 import type { PoolClient, Pool } from 'pg';
 import { PG_POOL } from '../database/database.module.js';
 import { MoneyAccountsService } from '../money-accounts/money-accounts.service.js';
+import { comboSaleCost } from '../products/product-cost.js';
 import { handoverTransfer } from './cash-ledger.js';
 
 /**
@@ -129,6 +130,9 @@ export class SyncService {
       }
       case 'sale_item': {
         const p = SaleItemEventPayloadSchema.parse(event.payload);
+        // Copão/combo/dose: o custo é o da receita com o que foi escolhido, não o do cadastro do combo.
+        const recipe = await comboSaleCost(client, p.productId, p.choices);
+        const cost = !recipe ? p.costAtSaleTime : recipe.missing ? Math.max(recipe.cost, p.costAtSaleTime) : recipe.cost;
         await client.query(
           `INSERT INTO sale_item (id, sale_id, product_id, quantity, unit_price, discount, cost_at_sale_time, total, choices, choices_label)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -140,7 +144,7 @@ export class SyncService {
             p.quantity,
             p.unitPrice,
             p.discount,
-            p.costAtSaleTime,
+            cost,
             p.total,
             p.choices ? JSON.stringify(p.choices) : null,
             p.choicesLabel ?? null,

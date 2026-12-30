@@ -2,9 +2,12 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Param,
+  ParseUUIDPipe,
   Post,
+  Put,
   Query,
   UnprocessableEntityException,
   UploadedFile,
@@ -12,7 +15,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { CreatePurchaseSchema, purchasePaymentError } from '@pata-beer/shared-types';
+import { CreatePurchaseSchema, UpdatePurchaseSchema, purchasePaymentError } from '@pata-beer/shared-types';
 import type { AuthenticatedUser } from '../auth/auth.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
@@ -46,9 +49,13 @@ export class PurchasesController {
   }
 
   @Get('cash-withdrawals')
-  cashWithdrawals(@CurrentUser() user: AuthenticatedUser, @Query('date') date?: string) {
+  cashWithdrawals(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('date') date?: string,
+    @Query('purchaseId', new ParseUUIDPipe({ optional: true })) purchaseId?: string,
+  ) {
     const day = /^\d{4}-\d{2}-\d{2}$/.test(date ?? '') ? date! : new Date().toISOString().slice(0, 10);
-    return this.purchases.cashWithdrawals(user.storeId, day);
+    return this.purchases.cashWithdrawals(user.storeId, day, purchaseId);
   }
 
   @Post('cash-withdrawals/:id/close')
@@ -60,6 +67,20 @@ export class PurchasesController {
   @Get(':id')
   findOne(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.purchases.findOne(user.storeId, id);
+  }
+
+  @Put(':id')
+  update(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const parsed = UpdatePurchaseSchema.safeParse(body);
+    if (!parsed.success) throw new UnprocessableEntityException(parsed.error.flatten());
+    const paymentError = purchasePaymentError(parsed.data);
+    if (paymentError) throw new UnprocessableEntityException(paymentError);
+    return this.purchases.update(user.storeId, user.sub, id, parsed.data);
+  }
+
+  @Delete(':id')
+  remove(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.purchases.remove(user.storeId, user.sub, id);
   }
 
   @Post()

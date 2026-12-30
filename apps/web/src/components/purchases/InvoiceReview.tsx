@@ -1,12 +1,20 @@
 "use client";
-import { MoneyAccountSelect } from "@/components/money/MoneyAccountSelect";
 
-import type { CashWithdrawalOption, ConfirmPurchaseResult, MoneyAccount, Product, PurchaseImportPreview, Supplier } from "@pata-beer/shared-types";
+import {
+  purchaseTotal,
+  type CashWithdrawalOption,
+  type ConfirmPurchaseResult,
+  type MoneyAccount,
+  type Product,
+  type PurchaseImportPreview,
+  type Supplier,
+} from "@pata-beer/shared-types";
 import { AlertTriangle, Check, CheckCircle2, Circle, Plus, Split, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { createProduct, createPurchase, createSupplier, listCashWithdrawals } from "@/lib/api";
 import { brl } from "@/lib/format";
 import { localISODate } from "@/lib/dates";
+import { newPart, PaymentParts, resolveParts, type PaymentPart } from "./PaymentParts";
 
 /** Abaixo disso o casamento por nome é incerto: a linha pede "conferido". */
 const CONFIDENT_MATCH = 0.7;
@@ -42,14 +50,6 @@ function suggestName(raw: string) {
 }
 
 type PayMode = "ato" | "prazo";
-const ATO_METHODS = [
-  { value: "dinheiro", label: "Dinheiro" },
-  { value: "pix", label: "Pix" },
-  { value: "debit", label: "Cartão de débito" },
-  { value: "credit", label: "Cartão de crédito" },
-  { value: "retirada", label: "Retirada do caixa (PDV)" },
-  { value: "transferencia", label: "Transferência" },
-];
 const PRAZO_METHODS = [
   { value: "boleto", label: "Boleto" },
   { value: "credit", label: "Cartão de crédito" },
@@ -78,17 +78,6 @@ function guessPayment(hint: string | null | undefined): { mode: PayMode; method:
   if (/d[eé]bito/.test(h)) return { mode: "ato", method: "debit" };
   if (/cr[eé]dito/.test(h)) return { mode: "prazo", method: "credit" };
   return { mode: "ato", method: "dinheiro" };
-}
-
-function defaultAccountFor(method: string, accounts: MoneyAccount[]): string {
-  const active = accounts.filter((a) => a.active);
-  const pick =
-    method === "dinheiro"
-      ? (active.find((a) => a.kind === "drawer") ?? active.find((a) => a.kind === "safe"))
-      : method === "credit"
-        ? active.find((a) => a.kind === "credit_card")
-        : active.find((a) => a.kind === "bank");
-  return pick?.id ?? "";
 }
 
 /**
@@ -151,11 +140,10 @@ export function InvoiceReview({
   });
   const [creatingRow, setCreatingRow] = useState<number | null>(null);
   const [withdrawals, setWithdrawals] = useState<CashWithdrawalOption[]>([]);
-  const [cashMovementId, setCashMovementId] = useState("");
   const guessed = guessPayment(preview.paymentHint);
   const [payMode, setPayMode] = useState<PayMode>(guessed.mode);
   const [method, setMethod] = useState(guessed.method);
-  const [moneyAccountId, setMoneyAccountId] = useState(() => defaultAccountFor(guessed.method, moneyAccounts));
+  const [parts, setParts] = useState<PaymentPart[]>(() => [newPart(guessed.mode === "ato" ? guessed.method : "dinheiro", moneyAccounts)]);
   const [dueDate, setDueDate] = useState("");
   const [totalAck, setTotalAck] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -166,12 +154,15 @@ export function InvoiceReview({
 
   const sum = rows.reduce((s, r) => s + r.noteQty * r.noteUnitCost, 0);
   const totalMismatch = preview.totalValue != null && preview.totalValue > 0 && Math.abs(sum - preview.totalValue) / preview.totalValue > 0.02;
-  const withdrawal = withdrawals.find((w) => w.id === cashMovementId);
-  const account = moneyAccounts.find((a) => a.id === moneyAccountId);
-  const accountName = withdrawal ? `retirada do caixa (${withdrawal.accountName ?? "gaveta"})` : account?.name;
-  // Não bloqueia (o saldo pode estar desatualizado), mas avisa: a gaveta não pode ficar negativa de verdade.
-  const lowBalance = payMode === "ato" && !withdrawal && account != null && account.balance < sum;
-  const withdrawalShort = !!withdrawal && withdrawal.remaining + 0.009 < sum;
+  const purchaseItems = rows.map((r) => ({
+    productId: r.productId,
+    quantity: Number((r.noteQty * r.pack).toFixed(3)),
+    unitCost: Number((r.noteUnitCost / r.pack).toFixed(4)),
+    rawDescription: r.rawDescription,
+    unitsPerPack: r.pack,
+  }));
+  const itemsTotal = purchaseTotal(purchaseItems);
+  const payment = resolveParts(parts, itemsTotal, withdrawals);
 
   // Retiradas do caixa perto da data da nota: a compra pode ter sido paga com uma delas.
   useEffect(() => {
@@ -207,13 +198,6 @@ export function InvoiceReview({
     });
   }
 
-  function changeMethod(m: string) {
-    setMethod(m);
-    if (m !== "retirada") setCashMovementId("");
-    else if (!cashMovementId && withdrawals.length === 1) setCashMovementId(withdrawals[0].id);
-    if (payMode === "ato") setMoneyAccountId(defaultAccountFor(m, moneyAccounts));
-  }
-
   async function handleCreateSupplier() {
     setCreatingSupplier(true);
     setError(null);
@@ -243,16 +227,11 @@ export function InvoiceReview({
       label: !totalMismatch ? "Soma dos itens bate com o total da nota" : `Soma (${brl(sum)}) diferente do total da nota (${brl(preview.totalValue ?? 0)})`,
     },
     {
-      ok: payMode === "ato" ? (method === "retirada" ? !!cashMovementId && !withdrawalShort : !!moneyAccountId) : !!dueDate,
+      ok: payMode === "ato" ? !payment.error && (payment.rest === 0 || !!dueDate) : !!dueDate,
       label:
         payMode === "ato"
-          ? withdrawalShort
-            ? "A retirada escolhida é menor que a compra"
-            : method === "retirada" && !cashMovementId
-              ? "Escolha a retirada do caixa que pagou"
-            : moneyAccountId || cashMovementId
-              ? `Pago no ato: sai de ${accountName}`
-              : "Diga de onde saiu o dinheiro"
+          ? (payment.error ??
+            (payment.rest > 0 ? (dueDate ? `Pago ${brl(payment.paid)}, resto com vencimento` : `Faltam ${brl(payment.rest)}: informe o vencimento do resto`) : "Pagamento definido"))
           : dueDate
             ? "Vencimento definido"
             : "Informe o vencimento",
@@ -271,17 +250,10 @@ export function InvoiceReview({
         purchaseDate,
         source: "ocr_photo",
         payNow: payMode === "ato",
-        paymentMethod: method === "retirada" ? "dinheiro" : method,
-        moneyAccountId: payMode === "ato" && method !== "retirada" ? moneyAccountId : null,
-        cashMovementId: payMode === "ato" && method === "retirada" ? cashMovementId : null,
-        dueDate: payMode === "prazo" ? dueDate : null,
-        items: rows.map((r) => ({
-          productId: r.productId,
-          quantity: Number((r.noteQty * r.pack).toFixed(3)),
-          unitCost: Number((r.noteUnitCost / r.pack).toFixed(4)),
-          rawDescription: r.rawDescription,
-          unitsPerPack: r.pack,
-        })),
+        paymentMethod: payMode === "prazo" ? method : null,
+        payments: payMode === "ato" ? payment.payments : [],
+        dueDate: dueDate || null,
+        items: purchaseItems,
       });
       onDone(result);
     } catch (err) {
@@ -481,9 +453,7 @@ export function InvoiceReview({
                   aria-checked={payMode === m}
                   onClick={() => {
                     setPayMode(m);
-                    const first = (m === "ato" ? ATO_METHODS : PRAZO_METHODS)[0].value;
-                    setMethod(first);
-                    if (m === "ato") setMoneyAccountId(defaultAccountFor(first, moneyAccounts));
+                    setMethod(PRAZO_METHODS[0].value);
                   }}
                   className={`rounded-md px-4 py-1.5 text-sm font-medium ${payMode === m ? "bg-[var(--color-brand-accent)] text-[var(--color-brand-primary)]" : "text-zinc-600"}`}
                 >
@@ -491,88 +461,35 @@ export function InvoiceReview({
                 </button>
               ))}
             </div>
-            {payMode === "ato" && method === "dinheiro" && withdrawals.length > 0 && (
+            {payMode === "ato" && parts.some((p) => p.method === "dinheiro") && withdrawals.length > 0 && (
               <p className="text-xs" style={{ color: "var(--warning)" }}>
                 Teve {withdrawals.length === 1 ? "1 retirada" : `${withdrawals.length} retiradas`} do caixa nesses dias. Se o dinheiro saiu de uma
                 delas, escolha &quot;Retirada do caixa (PDV)&quot; na forma de pagamento — senão a gaveta desconta duas vezes.
               </p>
             )}
-            {payMode === "ato" && method === "retirada" && (
-              <label className="block text-xs text-muted">
-                Qual retirada do caixa pagou esta compra?
-                {withdrawals.length === 0 && (
-                  <span className="mt-1 block font-medium" style={{ color: "var(--warning)" }}>
-                    Nenhuma retirada do caixa com saldo nos últimos 90 dias. Confira se a retirada foi feita no PDV (Caixa → Retirada) e se o
-                    caixa já sincronizou.
-                  </span>
-                )}
-                <select
-                  value={cashMovementId}
-                  onChange={(e) => setCashMovementId(e.target.value)}
-                  className="mt-1 w-full rounded border px-3 py-2 text-sm text-zinc-900"
-                  disabled={withdrawals.length === 0}
-                >
-                  <option value="">Escolha a retirada...</option>
-                  {withdrawals.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {new Date(w.createdAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · saldo{" "}
-                      {brl(w.remaining)}
-                      {w.remaining < w.amount ? ` de ${brl(w.amount)}` : ""}
-                      {w.description ? ` · ${w.description}` : ""}
-                      {w.terminalLabel ? ` · ${w.terminalLabel}` : ""}
-                      {w.employeeName ? ` (${w.employeeName})` : ""}
-                    </option>
-                  ))}
-                </select>
-                {withdrawal && !withdrawalShort && (
-                  <span className="mt-1 block text-zinc-600">
-                    A compra é abatida dessa retirada: o dinheiro sai {withdrawal.kind === "expense" ? "da gaveta" : `de ${withdrawal.accountName ?? "onde a retirada foi"}`} uma vez só.
-                    {withdrawal.remaining - sum > 0.009 ? ` Sobra ${brl(withdrawal.remaining - sum)} de saldo para as próximas compras.` : " A retirada fica toda usada."}
-                  </span>
-                )}
-                {withdrawalShort && (
-                  <span className="mt-1 flex items-center gap-1 font-medium" style={{ color: "var(--warning)" }}>
-                    <AlertTriangle size={13} aria-hidden /> O saldo da retirada ({brl(withdrawal!.remaining)}) é menor que a compra ({brl(sum)}).
-                  </span>
-                )}
-              </label>
+            {payMode === "ato" && (
+              <PaymentParts parts={parts} onChange={setParts} total={itemsTotal} accounts={moneyAccounts} withdrawals={withdrawals} onAccountCreated={onMoneyAccountCreated} />
             )}
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block text-xs text-muted">
-                Forma de pagamento
-                <select value={method} onChange={(e) => changeMethod(e.target.value)} className="mt-1 w-full rounded border px-3 py-2 text-sm text-zinc-900">
-                  {(payMode === "ato" ? ATO_METHODS : PRAZO_METHODS).map((m) => (
-                    <option key={m.value} value={m.value}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {payMode === "ato" && method === "retirada" ? null : payMode === "ato" ? (
+            {(payMode === "prazo" || payment.rest > 0) && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {payMode === "prazo" && (
+                  <label className="block text-xs text-muted">
+                    Forma de pagamento
+                    <select value={method} onChange={(e) => setMethod(e.target.value)} className="mt-1 w-full rounded border px-3 py-2 text-sm text-zinc-900">
+                      {PRAZO_METHODS.map((m) => (
+                        <option key={m.value} value={m.value}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <label className="block text-xs text-muted">
-                  Saiu de
-                  <MoneyAccountSelect
-                    accounts={moneyAccounts}
-                    value={moneyAccountId}
-                    onChange={setMoneyAccountId}
-                    onCreated={onMoneyAccountCreated}
-                    showBalance
-                    suggestKind={method === "credit" ? "credit_card" : "bank"}
-                    className="mt-1 w-full rounded border px-3 py-2 text-sm text-zinc-900"
-                  />
-                  {lowBalance && (
-                    <span className="mt-1 flex items-center gap-1 font-medium" style={{ color: "var(--warning)" }}>
-                      <AlertTriangle size={13} aria-hidden /> Saldo de {brl(account!.balance)} não cobre a compra: confira de onde saiu.
-                    </span>
-                  )}
-                </label>
-              ) : (
-                <label className="block text-xs text-muted">
-                  {method === "credit" ? "Vencimento da fatura" : "Vencimento"}
+                  {payMode === "ato" ? "Vencimento do que falta" : method === "credit" ? "Vencimento da fatura" : "Vencimento"}
                   <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="mt-1 w-full rounded border px-3 py-2 text-sm text-zinc-900" />
                 </label>
-              )}
-            </div>
+              </div>
+            )}
           </fieldset>
         </div>
 

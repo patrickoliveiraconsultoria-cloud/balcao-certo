@@ -4,17 +4,20 @@ import { ErrorState } from "@/components/ui/States";
 import { brl } from "@/lib/format";
 import type { Customer, CustomerLedgerEntry } from "@pata-beer/shared-types";
 import { motion } from "framer-motion";
-import { Pencil, Trash2, UserRound } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ChevronDown, ChevronRight, Pencil, Trash2, UserRound } from "lucide-react";
+import { Fragment, useEffect, useState } from "react";
+import { SaleDetailView } from "@/components/sales/SaleDetailView";
 import {
   addCustomerLedgerEntry,
   createCustomer,
   deleteCustomer,
   getCustomerLedger,
+  getSaleDetail,
   listCustomers,
   listEmployees,
   updateCustomer,
   type Employee,
+  type SaleDetail,
 } from "@/lib/api";
 
 export default function CustomersPage() {
@@ -33,6 +36,8 @@ export default function CustomersPage() {
   const [editing, setEditing] = useState<Customer | null>(null);
   const [ledgerFor, setLedgerFor] = useState<Customer | null>(null);
   const [ledger, setLedger] = useState<CustomerLedgerEntry[]>([]);
+  const [openSale, setOpenSale] = useState<string | null>(null);
+  const [sales, setSales] = useState<Record<string, SaleDetail | "error">>({});
   const [ledgerAmount, setLedgerAmount] = useState("");
   const [ledgerType, setLedgerType] = useState<"charge" | "payment">("payment");
 
@@ -108,7 +113,27 @@ export default function CustomersPage() {
 
   async function openLedger(customer: Customer) {
     setLedgerFor(customer);
-    setLedger(await getCustomerLedger(customer.id));
+    setLedger([]);
+    setOpenSale(null);
+    try {
+      setLedger(await getCustomerLedger(customer.id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao abrir o fiado");
+    }
+  }
+
+  async function toggleSale(entry: CustomerLedgerEntry) {
+    const saleId = entry.referenceSaleId;
+    if (!saleId) return;
+    if (openSale === entry.id) return setOpenSale(null);
+    setOpenSale(entry.id);
+    if (sales[saleId] && sales[saleId] !== "error") return;
+    try {
+      const sale = await getSaleDetail(saleId);
+      setSales((prev) => ({ ...prev, [saleId]: sale }));
+    } catch {
+      setSales((prev) => ({ ...prev, [saleId]: "error" }));
+    }
   }
 
   async function handleAddLedgerEntry() {
@@ -273,7 +298,7 @@ export default function CustomersPage() {
 
       {ledgerFor && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <motion.div className="card max-h-[90dvh] w-full max-w-lg space-y-3 overflow-y-auto p-5" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }}>
+          <motion.div className="card max-h-[90dvh] w-full max-w-2xl space-y-3 overflow-y-auto p-5" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }}>
             <div className="flex items-center justify-between">
               <h2 className="font-medium">Fiado — {ledgerFor.name}</h2>
               <span className={`font-semibold ${ledgerFor.balanceCached > 0 ? "text-red-600" : ""}`}>
@@ -299,7 +324,8 @@ export default function CustomersPage() {
               </button>
             </div>
 
-            <div className="max-h-64 overflow-y-auto rounded-lg border">
+            <p className="text-xs text-muted">Clique numa venda para ver os produtos que foram lançados.</p>
+            <div className="max-h-[55dvh] overflow-auto rounded-lg border">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b bg-zinc-50 text-left">
@@ -310,13 +336,38 @@ export default function CustomersPage() {
                 </thead>
                 <tbody>
                   {ledger.map((entry) => (
-                    <tr key={entry.id} className="border-b last:border-0">
-                      <td className="px-3 py-2">{new Date(entry.createdAt).toLocaleString("pt-BR")}</td>
-                      <td className="px-3 py-2">{entry.type === "charge" ? "Cobrança" : "Pagamento"}</td>
+                    <Fragment key={entry.id}>
+                    <tr className="border-b last:border-0">
+                      <td className="px-3 py-2">{new Date(entry.createdAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</td>
+                      <td className="px-3 py-2">
+                        {entry.referenceSaleId ? (
+                          <button
+                            type="button"
+                            onClick={() => toggleSale(entry)}
+                            aria-expanded={openSale === entry.id}
+                            className="flex items-center gap-1 font-medium underline underline-offset-2"
+                          >
+                            {openSale === entry.id ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+                            {entry.type === "charge" ? "Venda" : "Pagamento da venda"}
+                          </button>
+                        ) : entry.type === "charge" ? (
+                          "Cobrança lançada à mão"
+                        ) : (
+                          "Pagamento"
+                        )}
+                      </td>
                       <td className={`px-3 py-2 font-medium ${entry.type === "charge" ? "text-red-600" : "text-green-700"}`}>
                         {entry.type === "charge" ? "+" : "-"}{brl(entry.amount)}
                       </td>
                     </tr>
+                    {entry.referenceSaleId && openSale === entry.id && (
+                      <tr className="border-b">
+                        <td colSpan={3} className="px-3 py-2">
+                          <SaleOf sale={sales[entry.referenceSaleId]} />
+                        </td>
+                      </tr>
+                    )}
+                    </Fragment>
                   ))}
                   {ledger.length === 0 && (
                     <tr>
@@ -337,4 +388,10 @@ export default function CustomersPage() {
       )}
     </div>
   );
+}
+
+function SaleOf({ sale }: { sale: SaleDetail | "error" | undefined }) {
+  if (sale === "error") return <p className="text-sm text-red-600">Não deu para abrir esta venda. Clique de novo para tentar.</p>;
+  if (!sale) return <p className="text-sm text-muted">Abrindo venda...</p>;
+  return <SaleDetailView sale={sale} />;
 }

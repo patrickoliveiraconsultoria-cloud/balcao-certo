@@ -1,9 +1,10 @@
 "use client";
-import { MoneyAccountSelect } from "@/components/money/MoneyAccountSelect";
+import { newPart, PaymentParts, resolveParts, type PaymentPart } from "@/components/purchases/PaymentParts";
+import { PurchaseModal } from "@/components/purchases/PurchaseModal";
 import { ErrorState } from "@/components/ui/States";
 import { brl, pct } from "@/lib/format";
 
-import type { CashWithdrawalOption, MoneyAccount, Product, PurchaseImportPreview, Supplier } from "@pata-beer/shared-types";
+import { purchaseTotal, type CashWithdrawalOption, type MoneyAccount, type Product, type PurchaseImportPreview, type Supplier } from "@pata-beer/shared-types";
 import { FileSpreadsheet, Plus, Trash2, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { InvoiceReview } from "@/components/purchases/InvoiceReview";
@@ -41,11 +42,10 @@ export default function PurchasesPage() {
   const [purchaseDate, setPurchaseDate] = useState(() => localISODate());
   const [dueDate, setDueDate] = useState("");
   const [payNow, setPayNow] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState("dinheiro");
-  const [moneyAccountId, setMoneyAccountId] = useState("");
+  const [parts, setParts] = useState<PaymentPart[]>([]);
+  const [openId, setOpenId] = useState<string | null>(null);
   const [moneyAccounts, setMoneyAccounts] = useState<MoneyAccount[]>([]);
   const [withdrawals, setWithdrawals] = useState<CashWithdrawalOption[]>([]);
-  const [cashMovementId, setCashMovementId] = useState("");
   const [items, setItems] = useState<DraftItem[]>([{ productId: "", quantity: "1", unitCost: "" }]);
   const [saving, setSaving] = useState(false);
 
@@ -96,7 +96,9 @@ export default function PurchasesPage() {
     setItems((prev) => prev.filter((_, i) => i !== index));
   }
 
-  const total = items.reduce((sum, it) => sum + (Number(it.quantity) || 0) * (Number(it.unitCost) || 0), 0);
+  const total = purchaseTotal(items.map((it) => ({ quantity: Number(it.quantity) || 0, unitCost: Number(it.unitCost) || 0 })));
+  const payment = resolveParts(payNow ? parts : [], total, withdrawals);
+  const reloadAccounts = () => listMoneyAccounts().then(setMoneyAccounts).catch(() => {});
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -106,17 +108,16 @@ export default function PurchasesPage() {
     try {
       const validItems = items.filter((it) => it.productId && Number(it.quantity) > 0);
       if (validItems.length === 0) throw new Error("Adicione ao menos um item válido.");
+      if (payNow && payment.error) throw new Error(`${payment.error}.`);
 
       const fromImport = validItems.some((it) => it.rawDescription);
       const result = await createPurchase({
         supplierId,
         invoiceNumber: invoiceNumber || null,
         purchaseDate,
-        dueDate: payNow ? null : dueDate || null,
+        dueDate: dueDate || null,
         payNow,
-        paymentMethod: payNow ? (paymentMethod === "retirada" ? "dinheiro" : paymentMethod) : null,
-        moneyAccountId: payNow && paymentMethod !== "retirada" ? moneyAccountId || null : null,
-        cashMovementId: payNow && paymentMethod === "retirada" ? cashMovementId || null : null,
+        payments: payNow ? payment.payments : [],
         source: fromImport ? "ocr_photo" : "manual",
         items: validItems.map((it) => ({
           productId: it.productId,
@@ -138,11 +139,10 @@ export default function PurchasesPage() {
       setPurchaseDate(localISODate());
       setDueDate("");
       setPayNow(false);
-      setPaymentMethod("dinheiro");
-      setMoneyAccountId("");
-      setCashMovementId("");
+      setParts([]);
       setItems([{ productId: "", quantity: "1", unitCost: "" }]);
       await refresh();
+      reloadAccounts();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao registrar compra");
     } finally {
@@ -243,7 +243,7 @@ export default function PurchasesPage() {
           moneyAccounts={moneyAccounts}
           onSupplierCreated={(sup) => setSuppliers((prev) => [...prev, sup].sort((a, b) => a.name.localeCompare(b.name)))}
           onProductCreated={(p) => setProducts((prev) => [...prev, p])}
-          onMoneyAccountCreated={() => listMoneyAccounts().then(setMoneyAccounts).catch(() => {})}
+          onMoneyAccountCreated={reloadAccounts}
           onCancel={() => setImportPreview(null)}
           onDone={async (result) => {
             setImportPreview(null);
@@ -253,7 +253,7 @@ export default function PurchasesPage() {
             }
             setSuccess(message);
             await refresh();
-            listMoneyAccounts().then(setMoneyAccounts).catch(() => {});
+            reloadAccounts();
           }}
         />
       )}
@@ -285,52 +285,18 @@ export default function PurchasesPage() {
             Data da compra
             <input type="date" value={purchaseDate} onChange={(e) => setPurchaseDate(e.target.value)} className="rounded border px-3 py-2 text-sm" required />
           </label>
-          {payNow && paymentMethod === "retirada" && (
+          {(!payNow || payment.rest > 0) && (
             <label className="flex flex-col gap-1 text-xs text-zinc-500">
-              Qual retirada
-              <select value={cashMovementId} onChange={(e) => setCashMovementId(e.target.value)} className="rounded border px-3 py-2 text-sm" required>
-                <option value="">{withdrawals.length ? "Escolha a retirada..." : "Nenhuma retirada com saldo"}</option>
-                {withdrawals.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {new Date(w.createdAt).toLocaleDateString("pt-BR")} · saldo {brl(w.remaining)}
-                    {w.description ? ` · ${w.description}` : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {payNow && paymentMethod !== "retirada" && (
-            <label className="flex flex-col gap-1 text-xs text-zinc-500">
-              Saiu de
-              <MoneyAccountSelect
-                accounts={moneyAccounts}
-                value={moneyAccountId}
-                onChange={setMoneyAccountId}
-                onCreated={() => listMoneyAccounts().then(setMoneyAccounts).catch(() => {})}
-                suggestKind={paymentMethod === "credit" ? "credit_card" : "bank"}
-              />
-            </label>
-          )}
-          {payNow ? (
-            <label className="flex flex-col gap-1 text-xs text-zinc-500">
-              Forma de pagamento
-              <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} className="rounded border px-3 py-2 text-sm">
-                <option value="dinheiro">Dinheiro</option>
-                <option value="pix">Pix</option>
-                <option value="debit">Cartão débito</option>
-                <option value="credit">Cartão crédito</option>
-                <option value="retirada">Retirada do caixa (PDV)</option>
-                <option value="transferencia">Transferência</option>
-              </select>
-            </label>
-          ) : (
-            <label className="flex flex-col gap-1 text-xs text-zinc-500">
-              Vencimento (se não for pago agora)
+              {payNow ? "Vencimento do que falta" : "Vencimento (se não for pago agora)"}
               <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="rounded border px-3 py-2 text-sm" />
             </label>
           )}
           <label className="flex items-center gap-2 rounded border px-3 py-2 text-sm">
-            <input type="checkbox" checked={payNow} onChange={(e) => setPayNow(e.target.checked)} />
+            <input type="checkbox" checked={payNow} onChange={(e) => {
+                setPayNow(e.target.checked);
+                if (e.target.checked && parts.length === 0) setParts([newPart("dinheiro", moneyAccounts)]);
+              }}
+            />
             Pago no ato
           </label>
         </div>
@@ -386,6 +352,13 @@ export default function PurchasesPage() {
           </button>
         </div>
 
+        {payNow && (
+          <div className="space-y-2 border-t pt-3">
+            <p className="section-title">Como foi pago</p>
+            <PaymentParts parts={parts} onChange={setParts} total={total} accounts={moneyAccounts} withdrawals={withdrawals} onAccountCreated={reloadAccounts} />
+          </div>
+        )}
+
         <div className="flex items-center justify-between border-t pt-3">
           <span className="font-medium">Total: {brl(total)}</span>
           <button type="submit" disabled={saving} className="btn-brand">
@@ -428,6 +401,7 @@ export default function PurchasesPage() {
               <th className="px-3 py-2">Nota</th>
               <th className="px-3 py-2">Total</th>
               <th className="px-3 py-2">Origem</th>
+              <th></th>
             </tr>
           </thead>
           <tbody>
@@ -438,11 +412,16 @@ export default function PurchasesPage() {
                 <td className="px-3 py-2 text-zinc-500">{p.invoiceNumber ?? "—"}</td>
                 <td className="px-3 py-2 font-medium">{p.totalValue != null ? `${brl(p.totalValue)}` : "—"}</td>
                 <td className="px-3 py-2 text-xs text-zinc-500">{p.source === "ocr_photo" ? <span className="flex items-center gap-1"><Upload size={12} /> foto/PDF</span> : "manual"}</td>
+                <td className="px-3 py-2 text-right">
+                  <button type="button" onClick={() => setOpenId(p.id)} className="btn-secondary btn-sm whitespace-nowrap">
+                    Abrir
+                  </button>
+                </td>
               </tr>
             ))}
             {purchases.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-3 py-6 text-center text-zinc-400">
+                <td colSpan={6} className="px-3 py-6 text-center text-zinc-400">
                   Nenhuma compra registrada ainda.
                 </td>
               </tr>
@@ -450,6 +429,26 @@ export default function PurchasesPage() {
           </tbody>
         </table>
       </div>
+
+      {openId && (
+        <PurchaseModal
+          key={openId}
+          purchaseId={openId}
+          products={products}
+          suppliers={suppliers}
+          moneyAccounts={moneyAccounts}
+          onMoneyAccountCreated={reloadAccounts}
+          onClose={() => setOpenId(null)}
+          onChanged={async (message) => {
+            setOpenId(null);
+            setError(null);
+            setSuccess(message);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+            await refresh();
+            reloadAccounts();
+          }}
+        />
+      )}
     </div>
   );
 }

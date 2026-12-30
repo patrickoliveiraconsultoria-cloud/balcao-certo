@@ -7,7 +7,7 @@ import { Plus, Trash2, X } from "lucide-react";
 import { getComboItems, getPriceHistory, setComboItems as setComboItemsApi, type PriceHistoryEntry } from "@/lib/api";
 import { brl } from "@/lib/format";
 
-const SOURCE_LABEL: Record<PriceHistoryEntry["source"], string> = { manual: "manual", purchase: "nota/compra", create: "cadastro" };
+const SOURCE_LABEL: Record<PriceHistoryEntry["source"], string> = { manual: "manual", purchase: "nota/compra", create: "cadastro", derived: "receita/embalagem" };
 
 function dateBR(iso: string | null | undefined) {
   return iso ? new Date(iso).toLocaleDateString("pt-BR") : null;

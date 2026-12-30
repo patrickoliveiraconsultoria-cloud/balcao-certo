@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { AuditService } from '../audit/audit.service.js';
 import { PG_POOL } from '../database/database.module.js';
+import { propagateCosts } from './product-cost.js';
 
 interface ProductRow {
   id: string;
@@ -55,7 +56,7 @@ export class ProductsService {
       field: 'cost' | 'price';
       oldValue: number | null;
       newValue: number;
-      source: 'manual' | 'purchase' | 'create';
+      source: 'manual' | 'purchase' | 'create' | 'derived';
       referenceId: string | null;
       userName: string | null;
       createdAt: Date;
@@ -188,6 +189,7 @@ export class ProductsService {
       );
       if (!rows[0]) throw new NotFoundException('Produto não encontrado');
       await recordPriceChanges(client, storeId, id, 'manual', userId, beforeRows[0] ?? null, rows[0]);
+      if (dto.costLast != null) await propagateCosts(client, storeId, [id], userId);
 
       if (dto.barcodes) {
         await client.query(`DELETE FROM product_barcode WHERE product_id = $1`, [id]);
@@ -346,6 +348,7 @@ export class ProductsService {
                 version = version + 1, updated_at = now() WHERE id = $1`,
         [comboProductId, items.length > 0],
       );
+      await propagateCosts(client, storeId, [comboProductId]);
 
       await client.query('COMMIT');
       return this.getComboItems(storeId, comboProductId);
@@ -445,6 +448,7 @@ export class ProductsService {
         comboProductId,
         dto.items.length > 0 || dto.groups.length > 0,
       ]);
+      await propagateCosts(client, storeId, [comboProductId], userId);
       await client.query('COMMIT');
       await this.audit.log({
         storeId,
