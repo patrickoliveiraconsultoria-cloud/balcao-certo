@@ -14,6 +14,7 @@ import { useEffect, useMemo, useState } from "react";
 import { createProduct, createPurchase, createSupplier, listCashWithdrawals } from "@/lib/api";
 import { brl } from "@/lib/format";
 import { localISODate } from "@/lib/dates";
+import { ProductPicker } from "./ProductPicker";
 import { newPart, PaymentParts, resolveParts, type PaymentPart } from "./PaymentParts";
 
 /** Abaixo disso o casamento por nome é incerto: a linha pede "conferido". */
@@ -55,6 +56,16 @@ const PRAZO_METHODS = [
   { value: "credit", label: "Cartão de crédito" },
   { value: "fiado", label: "Fiado com o fornecedor" },
 ];
+
+/** Nome da embalagem como a pessoa fala, a partir da sigla da nota. */
+function packName(unit: string): { one: string; many: string; how: string; each: string } {
+  const u = unit.trim().toLowerCase().replace(/\./g, "");
+  if (/^(cx|caixa)/.test(u)) return { one: "caixa", many: "caixas", how: "Quantas", each: "cada caixa" };
+  if (/^(fd|fardo|fr)/.test(u)) return { one: "fardo", many: "fardos", how: "Quantos", each: "cada fardo" };
+  if (/^(pct|pc|pact|pacote|pt)/.test(u)) return { one: "pacote", many: "pacotes", how: "Quantos", each: "cada pacote" };
+  if (/^(dz|duzia|dúzia)/.test(u)) return { one: "dúzia", many: "dúzias", how: "Quantas", each: "cada dúzia" };
+  return { one: "fardo/caixa", many: "fardos/caixas", how: "Quantos", each: "cada fardo/caixa" };
+}
 
 const qty = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
 const today = () => localISODate();
@@ -150,7 +161,6 @@ export function InvoiceReview({
   const [error, setError] = useState<string | null>(null);
 
   const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
-  const productByName = useMemo(() => new Map(products.map((p) => [p.name.toLowerCase(), p])), [products]);
 
   const sum = rows.reduce((s, r) => s + r.noteQty * r.noteUnitCost, 0);
   const totalMismatch = preview.totalValue != null && preview.totalValue > 0 && Math.abs(sum - preview.totalValue) / preview.totalValue > 0.02;
@@ -179,10 +189,9 @@ export function InvoiceReview({
     setRows((prev) => prev.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   }
 
-  function chooseProduct(i: number, typed: string) {
-    const p = productByName.get(typed.trim().toLowerCase());
+  function chooseProduct(i: number, p: Product) {
     // Escolher o produto à mão já é a conferência: some o "incerto".
-    updateRow(i, p ? { productId: p.id, doubt: null, checked: true, catalogUnitCost: p.costLast || null } : { productId: "" });
+    updateRow(i, { productId: p.id, doubt: null, checked: true, catalogUnitCost: p.costLast || null });
   }
 
   /** Divide a linha: cria outra logo abaixo (outro sabor/variação) para repartir a quantidade. */
@@ -330,16 +339,15 @@ export function InvoiceReview({
           {/* 2. Itens */}
           <fieldset className="space-y-3">
             <legend className="section-title mb-2">2. Itens</legend>
-            <datalist id="invoice-products">
-              {products.map((p) => (
-                <option key={p.id} value={p.name} />
-              ))}
-            </datalist>
             <ul className="space-y-2">
               {rows.map((r, i) => {
                 const product = productById.get(r.productId);
                 const stockQty = r.noteQty * r.pack;
                 const stockCost = r.pack > 0 ? r.noteUnitCost / r.pack : 0;
+                const pack = packName(r.unit);
+                // Custo da unidade acima do preço de venda: quase sempre é o preço do fardo com "1 unidade".
+                const tooExpensive = !!product && product.priceSale > 0 && stockCost >= product.priceSale;
+                const packGuess = product && product.costLast > 0 && product.costLast < product.priceSale ? Math.round(r.noteUnitCost / product.costLast) : 0;
                 const needsCheck = !!r.productId && !!r.doubt && !r.checked;
                 const tone = !r.productId ? "var(--danger)" : needsCheck ? "var(--warning)" : "var(--border)";
                 return (
@@ -360,31 +368,46 @@ export function InvoiceReview({
                         </button>
                       </span>
                     </div>
-                    <div className="mt-2 grid gap-2 sm:grid-cols-[2.2fr_0.8fr_1fr_0.8fr]">
-                      <label className="block text-xs text-muted">
-                        Produto no sistema
-                        <input
-                          list="invoice-products"
-                          defaultValue={product?.name ?? ""}
-                          key={r.productId || `vazio-${i}`}
-                          onBlur={(e) => chooseProduct(i, e.target.value)}
-                          onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), chooseProduct(i, (e.target as HTMLInputElement).value))}
-                          placeholder="Digite para buscar o produto..."
-                          className="mt-1 w-full rounded border px-2 py-1.5 text-sm text-zinc-900"
-                        />
-                      </label>
-                      <label className="block text-xs text-muted">
-                        Qtd ({r.unit})
-                        <input type="number" step="0.001" min="0" value={r.noteQty} onChange={(e) => updateRow(i, { noteQty: Number(e.target.value) })} className="mt-1 w-full rounded border px-2 py-1.5 text-sm tabular-nums text-zinc-900" />
-                      </label>
-                      <label className="block text-xs text-muted">
-                        Valor por {r.unit}
-                        <input type="number" step="0.01" min="0" value={r.noteUnitCost} onChange={(e) => updateRow(i, { noteUnitCost: Number(e.target.value) })} className="mt-1 w-full rounded border px-2 py-1.5 text-sm tabular-nums text-zinc-900" />
-                      </label>
-                      <label className="block text-xs text-muted">
-                        Un. por {r.unit}
-                        <input type="number" step="1" min="1" value={r.pack} onChange={(e) => updateRow(i, { pack: Number(e.target.value) })} className="mt-1 w-full rounded border px-2 py-1.5 text-sm tabular-nums text-zinc-900" />
-                      </label>
+                    <div className="mt-2 space-y-2">
+                      <ProductPicker products={products} value={r.productId} onPick={(p) => chooseProduct(i, p)} />
+                      <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-3">
+                        <label className="block text-xs text-muted">
+                          {pack.how} {pack.many} comprou
+                          <input type="number" inputMode="decimal" step="0.001" min="0" value={r.noteQty} onChange={(e) => updateRow(i, { noteQty: Number(e.target.value) })} className="mt-1 w-full rounded border px-2 py-2 text-sm tabular-nums text-zinc-900" />
+                        </label>
+                        <label className="block text-xs text-muted">
+                          Unidades em {pack.each}
+                          <input type="number" inputMode="numeric" step="1" min="1" value={r.pack} onChange={(e) => updateRow(i, { pack: Number(e.target.value) })} className="mt-1 w-full rounded border px-2 py-2 text-sm tabular-nums text-zinc-900" />
+                        </label>
+                        <label className="col-span-2 block text-xs text-muted sm:col-span-1">
+                          {r.pack === 1 ? "Preço de 1 unidade (R$)" : `Preço de 1 ${pack.one} (R$)`}
+                          <input type="number" inputMode="decimal" step="0.01" min="0" value={r.noteUnitCost} onChange={(e) => updateRow(i, { noteUnitCost: Number(e.target.value) })} className="mt-1 w-full rounded border px-2 py-2 text-sm tabular-nums text-zinc-900" />
+                        </label>
+                      </div>
+                      <p className="rounded-lg px-3 py-2 text-sm" style={{ background: "var(--surface-sunken)" }}>
+                        {r.pack === 1 ? (
+                          <>
+                            {qty(r.noteQty)} {r.noteQty === 1 ? "unidade avulsa" : "unidades avulsas"}
+                          </>
+                        ) : (
+                          <>
+                            {qty(r.noteQty)} {r.noteQty === 1 ? pack.one : pack.many} com {qty(r.pack)} em cada
+                          </>
+                        )}{" "}
+                        = entram <b>{qty(stockQty)} no estoque</b>, custando <b>{brl(stockCost)} cada</b>. Total {brl(r.noteQty * r.noteUnitCost)}.
+                      </p>
+                      {tooExpensive && (
+                        <div className="flex flex-wrap items-center gap-2 text-sm font-medium" style={{ color: "var(--danger)" }}>
+                          <span>
+                            {brl(stockCost)} por unidade é mais do que você vende ({brl(product!.priceSale)}). Esse preço não é do fardo inteiro?
+                          </span>
+                          {packGuess >= 2 && (
+                            <button type="button" onClick={() => updateRow(i, { pack: packGuess, doubt: null, checked: true })} className="btn-secondary btn-sm">
+                              Vêm {packGuess} em {pack.each}
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                     <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                       {r.remembered && r.productId && (
@@ -398,10 +421,6 @@ export function InvoiceReview({
                           {(((stockCost - r.catalogUnitCost) / r.catalogUnitCost) * 100).toFixed(1).replace(".", ",")}%)
                         </span>
                       )}
-                      <span className="text-muted">
-                        Entra no estoque: <b className="text-zinc-900">+{qty(stockQty)} un a {brl(stockCost)}</b>
-                        {r.catalogUnitCost ? <> · cadastro hoje {brl(r.catalogUnitCost)}</> : null} · total {brl(r.noteQty * r.noteUnitCost)}
-                      </span>
                       {!r.productId && creatingRow !== i && (
                         <span className="flex items-center gap-2 font-medium" style={{ color: "var(--danger)" }}>
                           Escolha o produto ou

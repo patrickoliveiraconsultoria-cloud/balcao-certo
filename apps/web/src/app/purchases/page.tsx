@@ -1,5 +1,6 @@
 "use client";
 import { newPart, PaymentParts, resolveParts, type PaymentPart } from "@/components/purchases/PaymentParts";
+import { ProductPicker } from "@/components/purchases/ProductPicker";
 import { PurchaseModal } from "@/components/purchases/PurchaseModal";
 import { ErrorState } from "@/components/ui/States";
 import { brl, pct } from "@/lib/format";
@@ -107,6 +108,7 @@ export default function PurchasesPage() {
     setSuccess(null);
     try {
       const validItems = items.filter((it) => it.productId && Number(it.quantity) > 0);
+      if (validItems.length < items.length) throw new Error("Tem item sem produto escolhido: toque no nome certo da lista ou tire a linha.");
       if (validItems.length === 0) throw new Error("Adicione ao menos um item válido.");
       if (payNow && payment.error) throw new Error(`${payment.error}.`);
 
@@ -303,44 +305,39 @@ export default function PurchasesPage() {
 
         <div className="space-y-2">
           {items.map((item, i) => (
-            <div key={i} className="grid grid-cols-5 gap-2 sm:grid-cols-12">
-              <select
-                value={item.productId}
-                onChange={(e) => selectItemProduct(i, e.target.value)}
-                className="col-span-5 rounded border px-2 py-2 text-sm sm:col-span-6"
-                required
-              >
-                <option value="">
-                  {item.rawDescription ? `"${item.rawDescription}" — selecione o produto` : "Selecione o produto..."}
-                </option>
-                {products.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="number"
-                step="0.001"
-                placeholder="Qtd"
-                value={item.quantity}
-                onChange={(e) => updateItem(i, { quantity: e.target.value })}
-                className="col-span-2 rounded border px-2 py-2 text-sm sm:col-span-2"
-                required
-              />
-              <input
-                type="number"
-                step="0.01"
-                placeholder="Custo unit."
-                value={item.unitCost}
-                onChange={(e) => updateItem(i, { unitCost: e.target.value })}
-                className="col-span-2 rounded border px-2 py-2 text-sm sm:col-span-3"
-                required
-              />
+            <div key={i} className="grid grid-cols-[1fr_1fr_auto] items-end gap-2 border-b pb-3 sm:grid-cols-[1fr_7rem_9rem_auto]">
+              <div className="col-span-3 sm:col-span-1">
+                <ProductPicker products={products} value={item.productId} onPick={(p) => selectItemProduct(i, p.id)} label="Produto" />
+              </div>
+              <label className="block text-xs text-muted">
+                Total de unidades
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.001"
+                  value={item.quantity}
+                  onChange={(e) => updateItem(i, { quantity: e.target.value })}
+                  className="mt-1 w-full rounded border px-2 py-2 text-sm text-zinc-900"
+                  required
+                />
+              </label>
+              <label className="block text-xs text-muted">
+                Custo de 1 unidade (R$)
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.0001"
+                  min="0"
+                  value={item.unitCost}
+                  onChange={(e) => updateItem(i, { unitCost: e.target.value })}
+                  className="mt-1 w-full rounded border px-2 py-2 text-sm text-zinc-900"
+                  required
+                />
+              </label>
               <button
                 type="button"
                 onClick={() => removeItem(i)}
-                className="col-span-1 flex items-center justify-center rounded border text-zinc-500 hover:text-red-600"
+                className="flex items-center justify-center p-2.5 text-zinc-500 hover:text-red-600"
                 aria-label="Remover item"
               >
                 <Trash2 size={15} />

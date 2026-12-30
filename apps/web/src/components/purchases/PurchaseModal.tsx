@@ -5,6 +5,7 @@ import { brl } from "@/lib/format";
 import { purchaseTotal, type CashWithdrawalOption, type MoneyAccount, type Product, type Supplier } from "@pata-beer/shared-types";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { ProductPicker } from "./ProductPicker";
 import { newPart, PaymentParts, paymentMethodLabel, resolveParts, type PaymentPart } from "./PaymentParts";
 
 interface EditItem {
@@ -188,24 +189,15 @@ export function PurchaseModal({
               <p className="section-title">Itens</p>
               {items.map((it, i) => (
                 <div key={i} className="grid grid-cols-[1fr_1fr_auto] items-end gap-2 border-b pb-2 sm:grid-cols-[1fr_6rem_7rem_6rem_auto]">
-                  <label className="col-span-3 block text-xs text-muted sm:col-span-1">
-                    Produto
-                    <select value={it.productId} onChange={(e) => updateItem(i, { productId: e.target.value })} className="mt-1 w-full rounded border px-2 py-2 text-sm text-zinc-900">
-                      <option value="">Escolha o produto...</option>
-                      {it.productId && !products.some((p) => p.id === it.productId) && <option value={it.productId}>{it.productName ?? "Produto"}</option>}
-                      {products.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <div className="col-span-3 sm:col-span-1">
+                    <ProductPicker products={products} value={it.productId} fallbackName={it.productName} onPick={(p) => updateItem(i, { productId: p.id })} label="Produto" />
+                  </div>
                   <label className="block text-xs text-muted">
-                    Quantidade
+                    Unidades
                     <input type="number" step="0.001" min="0" value={it.quantity} onChange={(e) => updateItem(i, { quantity: e.target.value })} className="mt-1 w-full rounded border px-2 py-2 text-sm text-zinc-900" />
                   </label>
                   <label className="block text-xs text-muted">
-                    Custo unit. (R$)
+                    Custo de 1 un. (R$)
                     <input type="number" step="0.0001" min="0" value={it.unitCost} onChange={(e) => updateItem(i, { unitCost: e.target.value })} className="mt-1 w-full rounded border px-2 py-2 text-sm text-zinc-900" />
                   </label>
                   <span className="hidden py-2 text-right text-sm tabular-nums sm:block">{brl((Number(it.quantity) || 0) * (Number(it.unitCost) || 0))}</span>
